@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.19.1-7fdbca?style=flat-square" alt="version 0.19.1" />
+  <img src="https://img.shields.io/badge/version-0.20.0-7fdbca?style=flat-square" alt="version 0.20.0" />
 </p>
 
 <p align="center">
@@ -427,6 +427,14 @@ csv)입니다. 기본 제한은 파일당 8 MB, 전체 8 MB, 4개이며 (상한�
 서버, 각 컴퓨터의 yMux 버전이 나오고, **설정 → 원격 서버**에는 서버 버전이 나옵니다.
 yMux가 대화 보기를 지원하기에는 너무 오래된 컴퓨터는 휴대폰에 그 사실을 알려 줍니다.
 사진에는 yMux-Server 0.19.0이 필요합니다.
+
+**사진 첨부, 계정.** 휴대폰에서 프롬프트에 사진을 최대 4장(JPEG 또는 PNG, 휴대폰이
+2048 px로 줄이고 iPhone HEIC는 변환) 첨부할 수 있습니다. ymux가 파일을 다시 검사하고
+위치 같은 메타데이터를 제거한 뒤 붙여넣기 이미지 폴더(최소 1시간 보관)에 저장하고,
+텍스트 앞에 그 경로를 입력합니다. 기본값은 꺼짐입니다. **설정 → 원격 서버**의
+**연결된 기기에서 프롬프트에 사진 첨부 허용**으로 켜며, 프롬프트 권한 수준이
+필요합니다. 휴대폰은 각 에이전트 pane의 계정(이름과 색 점)도 보여 줍니다. 첨부에는
+yMux-Server 0.20.0이 필요합니다.
 
 **Codex pane.** 같은 폴더에서 대화형 Codex 세션 두 개가 실행 중이거나 Codex에서 `/new`
 또는 `/fork`를 실행한 뒤에는, 그 pane이 어느 대화에 속하는지 ymux가 알 수 없습니다.

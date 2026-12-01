@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.19.1-7fdbca?style=flat-square" alt="version 0.19.1" />
+  <img src="https://img.shields.io/badge/version-0.20.0-7fdbca?style=flat-square" alt="version 0.20.0" />
 </p>
 
 <p align="center">
@@ -442,6 +442,14 @@ def verify(secret: str, timestamp: str, body: bytes, signature: str) -> bool:
 バージョンが並び、**設定 → リモートサーバー** にはサーバーのバージョンが表示されます。
 yMux が古くて会話ビューに対応していないコンピューターは、その旨がスマートフォンに表示されます。
 画像の表示には yMux-Server 0.19.0 が必要です。
+
+**画像の添付、アカウント。** スマートフォンからプロンプトに画像を最大 4 枚 (JPEG または PNG。
+スマートフォンが 2048 px に縮小し、iPhone の HEIC は変換) 添付できます。ymux はファイルを
+あらためて検査し、位置情報などのメタデータを取り除いて、貼り付け画像のフォルダー
+(最低 1 時間保持) に保存し、テキストの前にそのパスを入力します。デフォルトはオフです。
+**設定 → リモートサーバー** の **接続した端末からプロンプトへの写真の添付を許可する** で
+オンにします。プロンプト送信のアクセスレベルが必要です。スマートフォンには各エージェント
+ペインのアカウント (名前と色の点) も表示されます。添付には yMux-Server 0.20.0 が必要です。
 
 **Codex のペイン。** 同じフォルダーで対話型の Codex セッションが 2 つ動いているとき、または
 Codex で `/new` や `/fork` を実行した後は、そのペインがどの会話に属するか ymux には判断できません。

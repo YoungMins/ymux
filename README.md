@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.19.1-7fdbca?style=flat-square" alt="version 0.19.1" />
+  <img src="https://img.shields.io/badge/version-0.20.0-7fdbca?style=flat-square" alt="version 0.20.0" />
 </p>
 
 <p align="center">
@@ -463,6 +463,15 @@ that pane). The phone lists panes grouped by workspace, with counts and a
 settings list the page, the server and each computer's yMux, and Settings →
 Remote server shows the server's version. A computer whose yMux is too old for
 the conversation view says so on the phone. Pictures need yMux-Server 0.19.0.
+
+**Picture attachments, accounts.** The phone can attach up to 4 pictures (JPEG
+or PNG; the phone shrinks them to 2048 px and converts iPhone HEIC) to a prompt.
+ymux checks each file again, strips metadata such as the location, saves it in
+the pasted-images folder (kept at least 1 hour) and types the path before the
+text. This is off by default: switch it on with **Allow connected devices to
+attach pictures to a prompt** in **Settings → Remote server**; it needs the
+prompt access level. The phone also shows each agent pane's account (name and
+colour dot). Attachments need yMux-Server 0.20.0.
 
 **Codex panes.** When two interactive Codex sessions share a folder, or after
 `/new` or `/fork` in Codex, ymux cannot tell which conversation belongs to the
