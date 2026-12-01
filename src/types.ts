@@ -344,6 +344,9 @@ export interface RemoteStatus {
   /// ...and the pictures in them (`image`); off by default, a picture cannot
   /// be redacted.
   share_images: boolean;
+  /// A device with the prompt capability may upload pictures to attach to a
+  /// prompt (`upload`); off by default.
+  accept_images: boolean;
   /// The server's version from its `ready` (display only, never stored); "" when
   /// the server sent none or the link is down.
   server_version: string;
@@ -383,6 +386,9 @@ export interface RemoteRequest {
   menu_id?: string;
   text?: string;
   queue?: boolean;
+  /// `prompt`: absolute paths of the pictures the phone attached, saved by the
+  /// desktop itself (never a path the phone chose). Typed before the text.
+  images?: string[];
   /// Epoch ms at which the backend answers the phone `timeout` and ignores a
   /// later reply: a `prompt` must not press Enter after it.
   deadline_ms?: number;
@@ -397,4 +403,8 @@ export interface RemotePane {
   status: "working" | "waiting" | "done" | "idle" | "none";
   since_ms: number;
   queued: number;
+  /// Account profile name the pane's agent runs under; omitted when none.
+  account?: string;
+  /// "#rrggbb" of that account; omitted when none or not a valid colour.
+  account_color?: string;
 }

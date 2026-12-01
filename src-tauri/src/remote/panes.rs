@@ -123,6 +123,8 @@ mod tests {
             status: status.into(),
             since_ms: 0,
             queued: 0,
+            account: String::new(),
+            account_color: String::new(),
         }
     }
 

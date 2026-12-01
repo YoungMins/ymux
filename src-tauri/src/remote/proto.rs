@@ -9,6 +9,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use super::upload;
+
 pub const VERSION: u32 = 1;
 /// Largest WebSocket frame either way.
 pub const MAX_FRAME: usize = 256 * 1024;
@@ -124,6 +126,9 @@ pub enum Op {
     Image,
     Answer,
     Interrupt,
+    /// One part of a picture for a later `prompt` (`remote::upload`). Answered
+    /// by the desktop itself, never by the page.
+    Upload,
     Prompt,
 }
 
@@ -136,6 +141,7 @@ impl Op {
             "image" => Some(Op::Image),
             "answer" => Some(Op::Answer),
             "interrupt" => Some(Op::Interrupt),
+            "upload" => Some(Op::Upload),
             "prompt" => Some(Op::Prompt),
             _ => None,
         }
@@ -149,6 +155,7 @@ impl Op {
             Op::Image => "image",
             Op::Answer => "answer",
             Op::Interrupt => "interrupt",
+            Op::Upload => "upload",
             Op::Prompt => "prompt",
         }
     }
@@ -158,7 +165,7 @@ impl Op {
         match self {
             Op::List | Op::Peek | Op::Chat | Op::Image => Cap::View,
             Op::Answer | Op::Interrupt => Cap::Respond,
-            Op::Prompt => Cap::Prompt,
+            Op::Upload | Op::Prompt => Cap::Prompt,
         }
     }
 }
@@ -338,10 +345,22 @@ pub enum Request {
     Interrupt {
         pane: String,
     },
+    /// `text` is empty only when `images` is not. `images` are distinct
+    /// upload ids ([`upload::is_upload_id`]), at most 4.
     Prompt {
         pane: String,
         text: String,
         queue: bool,
+        images: Vec<String>,
+    },
+    /// One part of a picture. Validated: ids, `idx` < parts(`size`), `data`
+    /// exactly 32 KiB (the last: what is left of `size`).
+    Upload {
+        upload: String,
+        idx: u32,
+        size: u64,
+        sha256: [u8; 32],
+        data: upload::Blob,
     },
 }
 
@@ -354,13 +373,14 @@ impl Request {
             Request::Image { .. } => Op::Image,
             Request::Answer { .. } => Op::Answer,
             Request::Interrupt { .. } => Op::Interrupt,
+            Request::Upload { .. } => Op::Upload,
             Request::Prompt { .. } => Op::Prompt,
         }
     }
 
     pub fn pane(&self) -> &str {
         match self {
-            Request::List => "",
+            Request::List | Request::Upload { .. } => "",
             Request::Peek { pane, .. }
             | Request::Chat { pane, .. }
             | Request::Image { pane, .. }
@@ -390,7 +410,12 @@ impl Request {
                        "menu_id": menu_id})
             }
             Request::Interrupt { pane } => json!({"id": id, "op": "interrupt", "pane": pane}),
-            Request::Prompt { pane, text, queue } => {
+            // Never sent to the page (the desktop answers an upload itself).
+            Request::Upload { .. } => json!({"id": id, "op": "upload"}),
+            // The upload ids stay here: the engine adds the real paths.
+            Request::Prompt {
+                pane, text, queue, ..
+            } => {
                 json!({"id": id, "op": "prompt", "pane": pane, "text": text, "queue": queue})
             }
         }
@@ -522,20 +547,90 @@ pub fn parse_request(cmd: &Value) -> Result<Request, Code> {
         Op::Interrupt => Ok(Request::Interrupt {
             pane: pane_field(cmd)?,
         }),
+        Op::Upload => {
+            let upload = obj
+                .get("upload")
+                .and_then(Value::as_str)
+                .filter(|u| upload::is_upload_id(u))
+                .ok_or(Code::BadRequest)?;
+            let idx = obj
+                .get("idx")
+                .and_then(Value::as_u64)
+                .filter(|i| *i <= upload::IDX_MAX)
+                .and_then(|i| u32::try_from(i).ok())
+                .ok_or(Code::BadRequest)?;
+            let size = obj
+                .get("size")
+                .and_then(Value::as_u64)
+                .filter(|s| (1..=upload::SIZE_MAX).contains(s))
+                .ok_or(Code::BadRequest)?;
+            let sha256: [u8; 32] = obj
+                .get("sha256")
+                .and_then(Value::as_str)
+                .filter(|s| s.len() == 43)
+                .and_then(super::keys::b64u_decode)
+                .and_then(|b| b.try_into().ok())
+                .ok_or(Code::BadRequest)?;
+            let parts = upload::parts(size);
+            if u64::from(idx) >= parts {
+                return Err(Code::BadRequest);
+            }
+            let want = if u64::from(idx) + 1 < parts {
+                upload::PART_BYTES as u64
+            } else {
+                size - (parts - 1) * upload::PART_BYTES as u64
+            };
+            // 4/3 of a part plus slack: a longer string is not even decoded.
+            let data = obj
+                .get("data")
+                .and_then(Value::as_str)
+                .filter(|d| d.len() as u64 <= want.div_ceil(3) * 4)
+                .and_then(super::keys::b64u_decode)
+                .filter(|d| d.len() as u64 == want)
+                .ok_or(Code::BadRequest)?;
+            Ok(Request::Upload {
+                upload: upload.to_string(),
+                idx,
+                size,
+                sha256,
+                data: upload::Blob::new(data),
+            })
+        }
         Op::Prompt => {
             let text = obj
                 .get("text")
                 .and_then(Value::as_str)
                 .ok_or(Code::BadRequest)?;
+            let images = match obj.get("images") {
+                None | Some(Value::Null) => Vec::new(),
+                Some(Value::Array(a)) if a.len() <= upload::IMAGES_PER_PROMPT => {
+                    let mut ids: Vec<String> = Vec::with_capacity(a.len());
+                    for v in a {
+                        let id = v
+                            .as_str()
+                            .filter(|i| upload::is_upload_id(i))
+                            .ok_or(Code::BadRequest)?;
+                        if ids.iter().any(|x| x == id) {
+                            return Err(Code::BadRequest);
+                        }
+                        ids.push(id.to_string());
+                    }
+                    ids
+                }
+                Some(_) => return Err(Code::BadRequest),
+            };
             let n = text.chars().count();
-            if n == 0 || n > PROMPT_MAX_CHARS {
+            if n > PROMPT_MAX_CHARS || (n == 0 && images.is_empty()) {
                 return Err(Code::BadRequest);
             }
             // Controls out (CR and CRLF become a newline) before anything
             // else looks at the text; what is left may still be blank.
-            let text = super::clip::clean_prompt(text);
+            let mut text = super::clip::clean_prompt(text);
             if text.trim().is_empty() {
-                return Err(Code::BadRequest);
+                if images.is_empty() {
+                    return Err(Code::BadRequest);
+                }
+                text.clear();
             }
             let queue = match obj.get("queue") {
                 None | Some(Value::Null) => false,
@@ -546,6 +641,7 @@ pub fn parse_request(cmd: &Value) -> Result<Request, Code> {
                 pane: pane_field(cmd)?,
                 text,
                 queue,
+                images,
             })
         }
     }
@@ -563,6 +659,13 @@ pub struct Pane {
     pub status: String,
     pub since_ms: u64,
     pub queued: u32,
+    /// Display name of the account profile the pane's agent runs under;
+    /// empty (and then not sent) when none applies.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub account: String,
+    /// `#rrggbb` of that account, empty (not sent) when absent or invalid.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub account_color: String,
 }
 
 // ---------------------------------------------------------- outgoing frames
@@ -694,6 +797,7 @@ pub fn panes_body(panes: &[Pane]) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::remote::keys;
 
     const P: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
@@ -775,7 +879,8 @@ mod tests {
             Request::Prompt {
                 pane: P.into(),
                 text: "hi".into(),
-                queue: false
+                queue: false,
+                images: vec![]
             }
         );
         assert_eq!(parse_request(&json!({"op":"list"})).unwrap(), Request::List);
@@ -951,6 +1056,132 @@ mod tests {
         }
     }
 
+    const UP: &str = "abcdefghijklmnop";
+
+    fn up_cmd(idx: u64, size: u64, data_len: usize) -> Value {
+        json!({"op":"upload","upload":UP,"idx":idx,"size":size,
+               "sha256":keys::b64u(&[3u8; 32]),"data":keys::b64u(&vec![7u8; data_len])})
+    }
+
+    #[test]
+    fn upload_needs_prompt_and_parses_a_whole_part() {
+        assert_eq!(Op::parse("upload"), Some(Op::Upload));
+        assert_eq!(Op::Upload.needs(), Cap::Prompt);
+        assert_eq!(Op::Upload.as_str(), "upload");
+        let r = parse_request(&up_cmd(0, 40_000, 32_768)).unwrap();
+        assert_eq!(r.op(), Op::Upload);
+        assert_eq!(r.pane(), "");
+        assert_eq!(r.event(2), json!({"id":2,"op":"upload"}));
+        let Request::Upload {
+            upload,
+            idx,
+            size,
+            sha256,
+            data,
+        } = r
+        else {
+            panic!()
+        };
+        assert_eq!((upload.as_str(), idx, size), (UP, 0, 40_000));
+        assert_eq!((sha256, data.0.len()), ([3u8; 32], 32_768));
+        // The last part holds what is left of `size`.
+        assert!(parse_request(&up_cmd(1, 40_000, 40_000 - 32_768)).is_ok());
+        // Edges: one byte; 8 MiB, last index.
+        assert!(parse_request(&up_cmd(0, 1, 1)).is_ok());
+        assert!(parse_request(&up_cmd(255, upload::SIZE_MAX, 32_768)).is_ok());
+        // Debug never prints the picture.
+        let s = format!("{:?}", parse_request(&up_cmd(0, 1, 1)).unwrap());
+        assert!(!s.contains("[7"), "{s}");
+    }
+
+    #[test]
+    fn upload_rejects_every_malformed_field() {
+        let bad = |v: Value| assert_eq!(parse_request(&v), Err(Code::BadRequest), "{v}");
+        // Wrong part length: short, long, last part not what is left.
+        bad(up_cmd(0, 40_000, 32_767));
+        bad(up_cmd(0, 40_000, 32_769));
+        bad(up_cmd(1, 40_000, 32_768));
+        bad(up_cmd(1, 40_000, 7_231));
+        bad(up_cmd(0, 10, 11));
+        bad(up_cmd(0, 10, 0));
+        // idx beyond the parts / the protocol maximum.
+        bad(up_cmd(2, 40_000, 100));
+        bad(up_cmd(256, upload::SIZE_MAX, 32_768));
+        // size bounds.
+        bad(up_cmd(0, 0, 0));
+        bad(up_cmd(0, upload::SIZE_MAX + 1, 32_768));
+        let base = up_cmd(0, 10, 10);
+        for (k, v) in [
+            ("upload", json!("short")),
+            ("upload", json!("a".repeat(33))),
+            ("upload", json!("abcdefghijklmno!")),
+            ("upload", json!(5)),
+            ("idx", json!(-1)),
+            ("idx", json!(1.5)),
+            ("idx", json!("0")),
+            ("size", json!("10")),
+            ("size", json!(-10)),
+            ("sha256", json!(keys::b64u(&[3u8; 31]))),
+            ("sha256", json!(keys::b64u(&[3u8; 33]))),
+            ("sha256", json!("!".repeat(43))),
+            ("sha256", json!(null)),
+            ("data", json!("!!!!")),
+            ("data", json!(null)),
+            ("data", json!(12)),
+            ("data", json!("A".repeat(60_000))),
+        ] {
+            let mut c = base.clone();
+            c[k] = v;
+            bad(c);
+        }
+        for k in ["upload", "idx", "size", "sha256", "data"] {
+            let mut c = base.clone();
+            c.as_object_mut().unwrap().remove(k);
+            bad(c);
+        }
+        // Padding is not b64u.
+        let mut c = base.clone();
+        c["data"] = json!(format!("{}=", keys::b64u(&[7u8; 10])));
+        bad(c);
+    }
+
+    #[test]
+    fn prompt_images_are_distinct_upload_ids_and_text_may_then_be_empty() {
+        let ids = |v: Value| parse_request(&json!({"op":"prompt","pane":P,"text":"hi","images":v}));
+        let Ok(Request::Prompt { images, .. }) = ids(json!([UP, "bcdefghijklmnopq"])) else {
+            panic!()
+        };
+        assert_eq!(images, vec![UP.to_string(), "bcdefghijklmnopq".to_string()]);
+        assert!(ids(json!([])).is_ok());
+        assert!(ids(json!(null)).is_ok());
+        let four: Vec<String> = (0..4).map(|n| format!("image-number-{n:04}")).collect();
+        assert!(ids(json!(four)).is_ok());
+        let five: Vec<String> = (0..5).map(|n| format!("image-number-{n:04}")).collect();
+        assert_eq!(ids(json!(five)), Err(Code::BadRequest));
+        assert_eq!(ids(json!([UP, UP])), Err(Code::BadRequest));
+        assert_eq!(ids(json!(["short"])), Err(Code::BadRequest));
+        assert_eq!(ids(json!([5])), Err(Code::BadRequest));
+        assert_eq!(ids(json!("abcdefghijklmnop")), Err(Code::BadRequest));
+        // Empty (or control-only, or blank) text needs a picture.
+        for t in ["", "\u{1b}", "  \n"] {
+            let c = json!({"op":"prompt","pane":P,"text":t});
+            assert_eq!(parse_request(&c), Err(Code::BadRequest), "{t:?}");
+            let c = json!({"op":"prompt","pane":P,"text":t,"images":[UP]});
+            let Ok(Request::Prompt { text, images, .. }) = parse_request(&c) else {
+                panic!("{t:?}")
+            };
+            assert_eq!((text.as_str(), images.len()), ("", 1));
+        }
+        let c = json!({"op":"prompt","pane":P,"text":"x".repeat(16_001),"images":[UP]});
+        assert_eq!(parse_request(&c), Err(Code::BadRequest));
+        // The ids never reach the page through the event.
+        let r = parse_request(&json!({"op":"prompt","pane":P,"text":"hi","images":[UP]})).unwrap();
+        assert_eq!(
+            r.event(1),
+            json!({"id":1,"op":"prompt","pane":P,"text":"hi","queue":false})
+        );
+    }
+
     #[test]
     fn unknown_server_frames_are_not_errors() {
         assert!(matches!(
@@ -972,6 +1203,7 @@ mod tests {
             pane: P.into(),
             text: "go".into(),
             queue: true,
+            images: vec!["abcdefghijklmnop".into()],
         }
         .event(7);
         assert_eq!(

@@ -277,6 +277,16 @@ fn token(s: &str, max: usize) -> String {
     }
 }
 
+/// `#rrggbb` exactly (lower-cased), else empty.
+fn hex_color(s: &str) -> String {
+    let ok = s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit());
+    if ok {
+        s.to_ascii_lowercase()
+    } else {
+        String::new()
+    }
+}
+
 fn status_of(v: Option<&Value>) -> String {
     match v.and_then(Value::as_str) {
         Some(s) if STATUSES.contains(&s) => s.to_string(),
@@ -312,6 +322,12 @@ pub fn panes(v: &Value) -> Option<Vec<Pane>> {
             continue;
         };
         let get = |k: &str| p.get(k).and_then(Value::as_str).unwrap_or("");
+        let account = label(get("account")).trim().to_string();
+        let account_color = if account.is_empty() {
+            String::new()
+        } else {
+            hex_color(get("account_color"))
+        };
         out.push(Pane {
             pane: id.to_string(),
             ws: label(get("ws")),
@@ -320,6 +336,8 @@ pub fn panes(v: &Value) -> Option<Vec<Pane>> {
             status: status_of(p.get("status")),
             since_ms: as_count(p.get("since_ms")),
             queued: u32::try_from(as_count(p.get("queued")).min(9999)).unwrap_or(0),
+            account,
+            account_color,
         });
     }
     Some(out)
@@ -400,6 +418,32 @@ fn peek(data: &Value) -> Option<Value> {
 fn result(data: &Value, allowed: &[&str]) -> Option<Value> {
     let r = data.get("result")?.as_str()?;
     allowed.contains(&r).then(|| json!({ "result": r }))
+}
+
+/// An `upload` reply as it may leave (the engine's own, checked again):
+/// `more` with a part number, `done` with a JPEG/PNG type and its size in
+/// pixels, or a bare `off` / `full` / `invalid` / `gone`.
+fn upload(data: &Value) -> Option<Value> {
+    let o = data.as_object()?;
+    match o.get("result")?.as_str()? {
+        "more" => {
+            let next = o
+                .get("next")?
+                .as_u64()
+                .filter(|n| *n <= super::upload::IDX_MAX + 1)?;
+            Some(json!({"result": "more", "next": next}))
+        }
+        "done" => {
+            let ty = o
+                .get("type")?
+                .as_str()
+                .filter(|t| matches!(*t, "image/jpeg" | "image/png"))?;
+            let dim = |k: &str| o.get(k)?.as_u64().filter(|n| (1..=65_535).contains(n));
+            Some(json!({"result": "done", "type": ty, "width": dim("width")?,
+                        "height": dim("height")?}))
+        }
+        _ => result(data, &["off", "full", "invalid", "gone"]),
+    }
 }
 
 fn is_image_type(t: &str) -> bool {
@@ -548,6 +592,9 @@ pub fn reply_data(op: Op, data: &Value) -> Option<Value> {
         Op::Image => image(data),
         Op::Answer => result(data, &["sent", "stale", "gone", "failed"]),
         Op::Interrupt => result(data, &["sent", "gone", "failed"]),
+        Op::Upload => upload(data),
+        // `refused` and `missing` are the desktop's own answers, made in the
+        // engine before the page is asked: the page can never give them.
         Op::Prompt => result(
             data,
             &["sent", "queued", "waiting", "blocked", "gone", "failed"],
@@ -712,6 +759,37 @@ mod tests {
         assert!(panes(&json!("x")).is_none());
         assert!(panes(&json!({"panes": 3})).is_none());
         assert_eq!(panes(&json!({"panes": []})).unwrap().len(), 0);
+    }
+
+    #[test]
+    fn pane_account_is_cleaned_and_color_validated() {
+        let long = "work acct ".repeat(60);
+        let v = json!([
+            {"pane":P,"account":"Work","account_color":"#E5873B"},
+            {"pane":P,"account":"Per\u{7}s\u{202e}onal\n","account_color":"red"},
+            {"pane":P,"account":long,"account_color":"#12345"},
+            {"pane":P,"account":"x","account_color":"#12345g"},
+            {"pane":P,"account":"","account_color":"#112233"},
+            {"pane":P,"account":5,"account_color":5},
+            {"pane":P}
+        ]);
+        let out = panes(&v).unwrap();
+        assert_eq!(out[0].account, "Work");
+        assert_eq!(out[0].account_color, "#e5873b");
+        assert_eq!(out[1].account, "Personal");
+        assert_eq!(out[1].account_color, "");
+        assert!((100..=LABEL_MAX).contains(&out[2].account.chars().count()));
+        assert_eq!(out[2].account_color, "");
+        assert_eq!(out[3].account_color, "");
+        assert_eq!(out[4].account, "");
+        assert_eq!(out[4].account_color, "");
+        assert_eq!(out[5].account, "");
+        let ser = serde_json::to_value(&out[6]).unwrap();
+        assert!(ser.get("account").is_none());
+        assert!(ser.get("account_color").is_none());
+        let ser = serde_json::to_value(&out[0]).unwrap();
+        assert_eq!(ser["account"], "Work");
+        assert_eq!(ser["account_color"], "#e5873b");
     }
 
     #[test]
@@ -1291,5 +1369,45 @@ mod tests {
         assert_eq!(reply_data(Op::Prompt, &json!({"result": 3})), None);
         assert_eq!(reply_data(Op::List, &json!({})), None);
         assert!(reply_data(Op::List, &json!({"panes": []})).is_some());
+    }
+
+    #[test]
+    fn upload_replies_are_rebuilt_and_bounded() {
+        let ok = |v: Value| reply_data(Op::Upload, &v);
+        assert_eq!(
+            ok(json!({"result":"more","next":3,"x":1})),
+            Some(json!({"result":"more","next":3}))
+        );
+        assert!(ok(json!({"result":"more","next":256})).is_some());
+        assert_eq!(ok(json!({"result":"more","next":257})), None);
+        assert_eq!(ok(json!({"result":"more"})), None);
+        assert_eq!(ok(json!({"result":"more","next":-1})), None);
+        assert_eq!(
+            ok(json!({"result":"done","type":"image/png","width":4,"height":3,"p":"/x"})),
+            Some(json!({"result":"done","type":"image/png","width":4,"height":3}))
+        );
+        assert!(ok(json!({"result":"done","type":"image/jpeg","width":1,"height":1})).is_some());
+        for bad in [
+            json!({"result":"done","type":"image/gif","width":4,"height":3}),
+            json!({"result":"done","type":"image/png","width":0,"height":3}),
+            json!({"result":"done","type":"image/png","width":4}),
+            json!({"result":"done","width":4,"height":3}),
+            json!({"result":"sent"}),
+            json!({"result":"missing"}),
+            json!({}),
+            json!("done"),
+        ] {
+            assert_eq!(ok(bad.clone()), None, "{bad}");
+        }
+        for r in ["off", "full", "invalid", "gone"] {
+            assert_eq!(ok(json!({"result": r})), Some(json!({"result": r})));
+        }
+    }
+
+    #[test]
+    fn the_page_can_never_answer_missing_or_refused_to_a_prompt() {
+        assert_eq!(reply_data(Op::Prompt, &json!({"result":"missing"})), None);
+        assert_eq!(reply_data(Op::Prompt, &json!({"result":"refused"})), None);
+        assert!(reply_data(Op::Prompt, &json!({"result":"waiting"})).is_some());
     }
 }

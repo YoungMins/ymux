@@ -1142,6 +1142,20 @@ export class TerminalPane implements Pane {
     return true;
   }
 
+  /// One raw write straight to the PTY, behind every pending paste (a picture
+  /// path from a remote prompt, typed like a local image paste). Rejects when
+  /// the write fails.
+  writeRaw(data: string): Promise<void> {
+    if (!this.spawned || this.exited) return Promise.reject(new Error("pane is not running"));
+    return this.queueWrite([data]);
+  }
+
+  /// Forget an earlier torn paste: `pasteFailed` is otherwise reset only by
+  /// `pasteText`, and a send of pictures with no text never calls it.
+  clearPasteFailed(): void {
+    this.pasteFailed = false;
+  }
+
   /// Resolves once the pending `pasteText` writes are out; `false` when one
   /// of them failed (nothing further should be sent after a torn paste).
   async pasteFlushed(): Promise<boolean> {

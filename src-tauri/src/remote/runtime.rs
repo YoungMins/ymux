@@ -131,6 +131,10 @@ trait Host: Send + Sync {
     fn take_work(&self) -> u64 {
         0
     }
+    /// How long a saved picture is kept (the app's paste-image retention).
+    fn paste_retention(&self) -> Duration {
+        Duration::from_secs(24 * 3600)
+    }
 }
 
 /// What a remembered transcript path was found for: agent, session id, config
@@ -330,6 +334,16 @@ impl Host for TauriHost {
         self.work.swap(0, Ordering::Relaxed)
     }
 
+    fn paste_retention(&self) -> Duration {
+        let hours = self
+            .app
+            .state::<AppState>()
+            .config
+            .snapshot()
+            .paste_image_retention_hours;
+        Duration::from_secs(u64::from(hours) * 3600)
+    }
+
     fn image(&self, pane: &str, conv: &str, id: &str, part: u32, big: bool) -> Option<Value> {
         // Both switches, read now: turning either off holds for the very next
         // request, and what was kept decoded is dropped.
@@ -413,6 +427,7 @@ struct Snapshot {
     notify_done: bool,
     share_chat: bool,
     share_images: bool,
+    accept_images: bool,
     set: PairedSet,
 }
 
@@ -569,6 +584,25 @@ impl Shared {
                         None => self.with_engine(|e| e.image_failed(id, now_ms())),
                     };
                     answered = true;
+                }
+                Out::Upload {
+                    id,
+                    bytes,
+                    size,
+                    sha,
+                } => {
+                    // Hash, length, picture check and the disk write run with
+                    // no lock held; the engine keeps its own copy meanwhile.
+                    let retention = self.host.paste_retention();
+                    let outcome = super::upload::finish(&bytes.0, size, &sha, retention);
+                    drop(bytes);
+                    self.with_engine(|e| e.upload_saved(id, outcome, now_ms()));
+                    answered = true;
+                }
+                Out::Delete(paths) => {
+                    for p in paths {
+                        crate::paste_images::delete_remote(&p);
+                    }
                 }
                 Out::PairRequest { device_id, name } => {
                     // No check number: the user types the one the phone shows.
@@ -745,6 +779,7 @@ impl Shared {
             notify_done: cfg.notify_done,
             share_chat: cfg.share_chat,
             share_images: cfg.share_images,
+            accept_images: cfg.accept_images,
             set: self.paired(&cfg.devices),
             origin,
             token,
@@ -761,6 +796,7 @@ impl Shared {
             notify_done,
             share_chat,
             share_images,
+            accept_images,
             set:
                 PairedSet {
                     usable: paired,
@@ -791,6 +827,7 @@ impl Shared {
             e.set_notify(notify_waiting, notify_done);
             e.set_share_chat(share_chat);
             e.set_share_images(share_images);
+            e.set_accept_images(accept_images);
             e.set_devices(paired);
             e.set_unusable(unreadable);
             let panes = self.latest_panes.lock().clone();
@@ -804,6 +841,7 @@ impl Shared {
             e.set_notify(notify_waiting, notify_done);
             e.set_share_chat(share_chat);
             e.set_share_images(share_images);
+            e.set_accept_images(accept_images);
             e.set_devices(paired);
             e.set_unusable(unreadable);
         }
@@ -823,7 +861,17 @@ impl Shared {
             let url = match (cfg.enabled, ws_url(&cfg.server_url)) {
                 (true, Ok(u)) => u,
                 _ => {
-                    *self.engine.lock() = None;
+                    // The link is off: no one will settle the pictures this
+                    // engine held, so their files go with it.
+                    let gone = self
+                        .engine
+                        .lock()
+                        .take()
+                        .map(|mut e| e.take_leftover_files())
+                        .unwrap_or_default();
+                    for p in gone {
+                        crate::paste_images::delete_remote(&p);
+                    }
                     self.set_link("connecting", "");
                     attempt = 0;
                     self.wait(Duration::from_secs(3600), gen);
@@ -1108,6 +1156,7 @@ pub struct RemoteStatus {
     pub notify_done: bool,
     pub share_chat: bool,
     pub share_images: bool,
+    pub accept_images: bool,
     /// The server's version from its `ready`, for display only; empty when it
     /// sent none, it was not valid, or the link is down. Never persisted.
     pub server_version: String,
@@ -1148,6 +1197,7 @@ fn status_of(sh: &Shared) -> RemoteStatus {
         notify_done: cfg.notify_done,
         share_chat: cfg.share_chat,
         share_images: cfg.share_images,
+        accept_images: cfg.accept_images,
         server_version,
         devices: cfg
             .devices
@@ -1208,6 +1258,7 @@ pub fn remote_configure(
     notify_done: bool,
     share_chat: bool,
     share_images: bool,
+    accept_images: bool,
 ) -> YmuxResult<RemoteStatus> {
     guard_local(&webview, &request, "remote_configure")?;
     let sh = &rt.shared;
@@ -1235,6 +1286,7 @@ pub fn remote_configure(
         r.notify_done = notify_done;
         r.share_chat = share_chat;
         r.share_images = share_images;
+        r.accept_images = accept_images;
     };
     // Settings changes and the worker's reads of the device set take turns
     // (see `devset.rs`). Pointing the link at another server makes the setup
@@ -1266,6 +1318,13 @@ pub fn remote_configure(
     // request.
     if !share_images || !share_chat {
         sh.host.forget_pictures();
+    }
+    // Uploads switched off: the engine drops what was staged or waiting and
+    // queues its files for deletion; the worker acts on that at its next pass
+    // (`wake` below). This thread never drains the outbox: it would drop
+    // frames meant for the socket.
+    if !accept_images {
+        sh.with_engine(|e| e.set_accept_images(false));
     }
     sh.active.store(sh.allowed && enabled, Ordering::Relaxed);
     sh.wake();

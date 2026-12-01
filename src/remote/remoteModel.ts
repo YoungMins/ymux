@@ -16,6 +16,7 @@ import type {
   Uuid,
 } from "../types";
 import { effectiveLeadStatus } from "../workspace/agentTree";
+import { agentUsesAccounts, type AccountBadge } from "../accounts/accountModel";
 
 /// What `buildPaneList` needs from the app. Closures, so the model never
 /// touches WorkspaceManager.
@@ -31,6 +32,9 @@ export interface RemoteListInput {
   /// caller). Asked only where `reportedStatus` needs it.
   dialog: (id: Uuid) => boolean;
   queued: (id: Uuid) => number;
+  /// The account badge the desktop's title row shows for the pane (effective
+  /// account), null for none. Optional: absent means no accounts.
+  account?: (id: Uuid) => AccountBadge | null;
   /// A live TerminalPane exists for the id (its workspace was hydrated).
   live: (id: Uuid) => boolean;
 }
@@ -116,7 +120,7 @@ export function buildPaneList(input: RemoteListInput): RemotePane[] {
       const ps = input.paneStatus(spec.id) ?? "idle";
       let status: RemotePane["status"] = "none";
       if (lead) status = reportedStatus(lead, ps, () => input.dialog(spec.id));
-      out.push({
+      const entry: RemotePane = {
         pane: spec.id,
         ws: ws.label,
         title: input.title(spec.id),
@@ -124,7 +128,14 @@ export function buildPaneList(input: RemoteListInput): RemotePane[] {
         status,
         since_ms: input.since(spec.id, status) ?? 0,
         queued: input.queued(spec.id),
-      });
+      };
+      // Only a Claude/Codex agent runs under an account profile.
+      const badge = lead && agentUsesAccounts(lead.kind) ? input.account?.(spec.id) : null;
+      if (badge?.name) {
+        entry.account = badge.name;
+        if (badge.color) entry.account_color = badge.color;
+      }
+      out.push(entry);
     }
   }
   return out;

@@ -22,6 +22,7 @@ use super::pairing::{Decided, Pairing, Verdict, MAX_DEVICES, TTL_S};
 use super::panes::{Throttle, Tracker};
 use super::proto::{self, Cap, Code, Op, OpenBody, Request, ServerFrame, MAX_BODY, VERSION};
 use super::session::{Decision, Incoming, Opened, Sessions};
+use super::upload::{self, Answer as UpAnswer, Blob, Outcome, Part, Step, Uploads};
 use crate::config::model::RemoteDevice;
 
 /// How long the app has to answer a command.
@@ -67,6 +68,18 @@ pub enum Out {
         /// needs a big line is `busy` without it.
         big: bool,
     },
+    /// The last part of an `upload` arrived: verify and save the picture (hash,
+    /// length, `upload_check`, `paste_images`), then hand the outcome to
+    /// [`Engine::upload_saved`]. The engine keeps its own copy of the bytes
+    /// until then, so a dropped action loses nothing but this attempt.
+    Upload {
+        id: u64,
+        bytes: Blob,
+        size: u64,
+        sha: [u8; 32],
+    },
+    /// Delete these files (best effort): staged pictures nobody can use now.
+    Delete(Vec<std::path::PathBuf>),
     /// Emit `remote://pair-request` (the proof already verified). It carries
     /// no check number: that goes to the phone, sealed, and the user types it.
     PairRequest {
@@ -127,6 +140,12 @@ struct InFlight {
     op: Op,
     pane: String,
     deadline: u64,
+    /// The upload id of an `upload` being saved; empty otherwise.
+    upload: String,
+    /// The staging that upload completed ([`Uploads::stage_gen`]).
+    stage: u64,
+    /// The pictures a `prompt` holds reserved; empty otherwise.
+    images: Vec<String>,
 }
 
 pub struct Engine {
@@ -164,6 +183,13 @@ pub struct Engine {
     /// May they also see the pictures in them (`image`)? Off until the owner
     /// switches it on: a picture cannot be redacted.
     share_images: bool,
+    /// May a device with the `prompt` capability upload pictures for a prompt?
+    /// Off until the owner switches it on.
+    accept_images: bool,
+    /// Pictures being uploaded and finished ones waiting for their prompt.
+    uploads: Uploads,
+    /// Same as `chat_times` for accepted `upload` parts.
+    upload_times: HashMap<String, Vec<u64>>,
     /// device id -> times of its recent accepted `chat` commands.
     chat_times: HashMap<String, Vec<u64>>,
     /// Same for `image` commands.
@@ -297,6 +323,9 @@ impl Engine {
             notify_done: false,
             share_chat: true,
             share_images: false,
+            accept_images: false,
+            uploads: Uploads::default(),
+            upload_times: HashMap::new(),
             chat_times: HashMap::new(),
             image_times: HashMap::new(),
             work: WorkBudget::default(),
@@ -336,6 +365,44 @@ impl Engine {
         self.share_images = on;
     }
 
+    /// Whether devices may upload pictures for a prompt. Off answers `off`,
+    /// and drops what is staged or waiting (files deleted).
+    pub fn set_accept_images(&mut self, on: bool) {
+        self.accept_images = on;
+        if !on {
+            let gone = self.uploads.drop_all();
+            self.delete_files(gone);
+        }
+    }
+
+    /// Every picture file the engine still holds or has queued for deletion,
+    /// reserved ones too; the tables are emptied. For the link being turned
+    /// off, when this engine is about to be dropped and nobody would settle them.
+    pub fn take_leftover_files(&mut self) -> Vec<std::path::PathBuf> {
+        let mut paths = self.uploads.drain_all();
+        for o in std::mem::take(&mut self.out) {
+            if let Out::Delete(p) = o {
+                paths.extend(p);
+            }
+        }
+        paths
+    }
+
+    /// Queue the deletion of files nobody can use any more.
+    fn delete_files(&mut self, paths: Vec<std::path::PathBuf>) {
+        if !paths.is_empty() {
+            self.push(Out::Delete(paths));
+        }
+    }
+
+    /// Everything a device had staged or finished, gone (it was removed, lost
+    /// the `prompt` capability, or its server changed).
+    fn drop_device_uploads(&mut self, device: &str) {
+        let gone = self.uploads.drop_device(device);
+        self.delete_files(gone);
+        self.upload_times.remove(device);
+    }
+
     /// Device ids the config holds but that cannot be used this run (their
     /// link key could not be read). `on_ready` never tells the server to
     /// remove them.
@@ -357,6 +424,9 @@ impl Engine {
             self.fail_budget.windows.remove(&id);
             self.sig_budget.windows.remove(&id);
             self.chat_times.remove(&id);
+            self.image_times.remove(&id);
+            self.work.by_device.remove(&id);
+            self.drop_device_uploads(&id);
         }
         self.links = devices
             .iter()
@@ -547,8 +617,36 @@ impl Engine {
         self.sessions.clear();
         self.online.clear();
         self.pairing = None;
-        self.inflight.clear();
+        self.clear_inflight();
         self.push(Out::Changed);
+    }
+
+    /// Forget every command waiting on the app. A prompt's pictures count as
+    /// delivered (it may have been), and an upload being saved loses its
+    /// staging (its file is deleted when the save comes back).
+    fn clear_inflight(&mut self) {
+        for (_, f) in std::mem::take(&mut self.inflight) {
+            self.settle_inflight_uploads(&f, true);
+        }
+    }
+
+    /// Settle what a finished or dropped command held: reserved pictures are
+    /// spent (`spent`) or usable again, an upload in progress is dropped.
+    fn settle_inflight_uploads(&mut self, f: &InFlight, spent: bool) {
+        if !f.images.is_empty() {
+            if spent {
+                self.uploads.consume(&f.device_id, &f.images);
+            } else if self.accept_images {
+                self.uploads.release(&f.device_id, &f.images);
+            } else {
+                // Switched off meanwhile: nobody may use them again.
+                let gone = self.uploads.consume(&f.device_id, &f.images);
+                self.delete_files(gone);
+            }
+        }
+        if f.op == Op::Upload && spent {
+            self.uploads.failed(&f.device_id, &f.upload, f.stage);
+        }
     }
 
     pub fn on_disconnect(&mut self, now: u64) {
@@ -558,7 +656,7 @@ impl Engine {
         self.sessions.clear();
         self.online.clear();
         self.pairing = None;
-        self.inflight.clear();
+        self.clear_inflight();
         self.flush_agg(now, true);
         self.push(Out::Changed);
     }
@@ -852,6 +950,12 @@ impl Engine {
                         return;
                     }
                 }
+                // A picture part is answered here, in the engine, with no slot
+                // of the app's (only the completing part may take one).
+                if matches!(request, Request::Upload { .. }) {
+                    self.on_upload(now, device_id, re, session, request);
+                    return;
+                }
                 // A poller may ask often; more than CHAT_PER_SECOND from one
                 // device in a second is `busy`, before anything is read.
                 let is_chat = matches!(request, Request::Chat { .. });
@@ -898,6 +1002,28 @@ impl Engine {
                     self.fail(device_id, re, Code::Busy);
                     return;
                 }
+                // Pictures named by a prompt must be finished, unused ones of
+                // this device; they are reserved for as long as it is out.
+                let mut images: Vec<String> = Vec::new();
+                let mut image_paths: Vec<std::path::PathBuf> = Vec::new();
+                if let Request::Prompt { images: ids, .. } = &request {
+                    if !ids.is_empty() {
+                        // Uploads switched off: nothing is reserved or typed.
+                        let reserved = if self.accept_images {
+                            self.uploads.reserve(device_id, ids)
+                        } else {
+                            None
+                        };
+                        let Some(paths) = reserved else {
+                            self.reject_note(now, device_id, "missing");
+                            let body = proto::reply_ok(re, json!({"result": "missing"}));
+                            self.emit(device_id, &body, Stamp::Session);
+                            return;
+                        };
+                        images = ids.clone();
+                        image_paths = paths;
+                    }
+                }
                 if is_chat {
                     self.chat_rate_take(now, device_id);
                 }
@@ -916,6 +1042,9 @@ impl Engine {
                         op: request.op(),
                         pane: request.pane().to_string(),
                         deadline,
+                        upload: String::new(),
+                        stage: 0,
+                        images,
                     },
                 );
                 // A conversation is read by the desktop itself; the page is
@@ -952,10 +1081,169 @@ impl Engine {
                 let mut payload = request.event(id);
                 if let Some(o) = payload.as_object_mut() {
                     o.insert("deadline_ms".into(), Value::from(deadline));
+                    // A prompt with pictures is typed, never queued: the page
+                    // gets the real paths of the saved files.
+                    if !image_paths.is_empty() {
+                        o.insert("queue".into(), Value::Bool(false));
+                        let list = image_paths
+                            .iter()
+                            .map(|p| Value::String(p.to_string_lossy().into_owned()))
+                            .collect();
+                        o.insert("images".into(), Value::Array(list));
+                    }
                 }
                 self.push(Out::Request { id, payload });
             }
         }
+    }
+
+    /// One part of a picture. Intermediate parts are answered here at once;
+    /// the last one takes an in-flight slot while the desktop checks and saves
+    /// the picture ([`Out::Upload`], then [`Engine::upload_saved`]).
+    fn on_upload(&mut self, now: u64, device_id: &str, re: u64, session: String, request: Request) {
+        let Request::Upload {
+            upload,
+            idx,
+            size,
+            sha256,
+            data,
+        } = request
+        else {
+            return;
+        };
+        if !rate_room(
+            &mut self.upload_times,
+            now,
+            device_id,
+            upload::PARTS_PER_SECOND,
+        ) {
+            self.reject_note(now, device_id, Code::Busy.as_str());
+            self.fail(device_id, re, Code::Busy);
+            return;
+        }
+        let stale = self.uploads.expire(now);
+        self.delete_files(stale);
+        if !self.accept_images {
+            rate_take(&mut self.upload_times, now, device_id);
+            self.upload_answer(now, device_id, re, &UpAnswer::Off);
+            return;
+        }
+        let part = Part {
+            upload: &upload,
+            idx,
+            size,
+            sha: &sha256,
+            data: &data.0,
+        };
+        let room = self.inflight.len() < MAX_INFLIGHT;
+        match self.uploads.part(now, device_id, &part, room) {
+            Step::Reply(a) => {
+                rate_take(&mut self.upload_times, now, device_id);
+                self.upload_answer(now, device_id, re, &a);
+            }
+            Step::Busy => {
+                self.reject_note(now, device_id, Code::Busy.as_str());
+                self.fail(device_id, re, Code::Busy);
+            }
+            Step::Complete(bytes) => {
+                rate_take(&mut self.upload_times, now, device_id);
+                let id = self.next_id;
+                self.next_id += 1;
+                let stage = self.uploads.stage_gen(device_id, &upload);
+                self.inflight.insert(
+                    id,
+                    InFlight {
+                        device_id: device_id.to_string(),
+                        session,
+                        re,
+                        op: Op::Upload,
+                        pane: String::new(),
+                        deadline: now.saturating_add(REPLY_TIMEOUT_MS),
+                        upload,
+                        stage,
+                        images: Vec::new(),
+                    },
+                );
+                self.push(Out::Upload {
+                    id,
+                    bytes,
+                    size,
+                    sha: sha256,
+                });
+            }
+        }
+    }
+
+    /// Answer an `upload` part in the current session, counted (a phone sends
+    /// many parts: no audit line each).
+    fn upload_answer(&mut self, now: u64, device_id: &str, re: u64, a: &UpAnswer) {
+        self.agg
+            .note_op(now, device_id, Op::Upload.as_str(), a.code());
+        let body = match clip::reply_data(Op::Upload, &a.data()) {
+            Some(d) => proto::reply_ok(re, d),
+            None => proto::reply_err(re, Code::Internal),
+        };
+        self.emit(device_id, &body, Stamp::Session);
+    }
+
+    /// The desktop's own answer to an [`Out::Upload`]: what checking and
+    /// saving the picture came to. An id that is no longer waiting (timed out,
+    /// device gone) deletes a file that was saved.
+    pub fn upload_saved(&mut self, id: u64, outcome: Outcome, now: u64) {
+        self.now = now;
+        if !self.inflight.get(&id).is_some_and(|f| f.op == Op::Upload) {
+            if let Outcome::Saved(s) = outcome {
+                self.delete_files(vec![s.path]);
+            }
+            return;
+        }
+        let Some(f) = self.inflight.remove(&id) else {
+            return;
+        };
+        let answer = match outcome {
+            Outcome::Saved(s) => {
+                let path = s.path.clone();
+                match self
+                    .uploads
+                    .finished(now, &f.device_id, &f.upload, f.stage, s)
+                {
+                    Some(a) => {
+                        // One line per finished picture: no hash, no path.
+                        self.audit(now, &f.device_id, Op::Upload.as_str(), "", "ok");
+                        a
+                    }
+                    None => {
+                        self.delete_files(vec![path]);
+                        UpAnswer::Gone
+                    }
+                }
+            }
+            Outcome::Invalid => {
+                self.uploads.failed(&f.device_id, &f.upload, f.stage);
+                UpAnswer::Invalid
+            }
+            Outcome::Full => {
+                self.uploads.failed(&f.device_id, &f.upload, f.stage);
+                UpAnswer::Full
+            }
+            Outcome::Failed => {
+                self.uploads.failed(&f.device_id, &f.upload, f.stage);
+                self.agg
+                    .note_op(now, &f.device_id, Op::Upload.as_str(), "internal");
+                let body = proto::reply_err(f.re, Code::Internal);
+                self.reply_in_session(&f, &body, now);
+                return;
+            }
+        };
+        if !matches!(answer, UpAnswer::Done { .. }) {
+            self.agg
+                .note_op(now, &f.device_id, Op::Upload.as_str(), answer.code());
+        }
+        let body = match clip::reply_data(Op::Upload, &answer.data()) {
+            Some(d) => proto::reply_ok(f.re, d),
+            None => proto::reply_err(f.re, Code::Internal),
+        };
+        self.reply_in_session(&f, &body, now);
     }
 
     /// Deliver a reply to a command, if the session it ran in is still the
@@ -976,7 +1264,7 @@ impl Engine {
         if self
             .inflight
             .get(&id)
-            .is_some_and(|f| matches!(f.op, Op::Chat | Op::Image))
+            .is_some_and(|f| matches!(f.op, Op::Chat | Op::Image | Op::Upload))
         {
             return;
         }
@@ -1081,6 +1369,17 @@ impl Engine {
             Some(d) => (proto::reply_ok(f.re, d), "ok"),
             None => (proto::reply_err(f.re, Code::Internal), "internal"),
         };
+        // A prompt's pictures: usable again when the prompt did not reach the
+        // pane (and its session is still the device's), spent otherwise.
+        if !f.images.is_empty() {
+            let untouched = code == "ok"
+                && matches!(
+                    data.get("result").and_then(Value::as_str),
+                    Some("waiting" | "blocked" | "gone")
+                )
+                && self.sessions.current(&f.device_id) == Some(f.session.as_str());
+            self.settle_inflight_uploads(&f, !untouched);
+        }
         // A polling phone repeats `peek` every couple of seconds: accepted
         // reads are one line per device, op and minute with a count. A write
         // keeps a line of its own: that is what an audit is for.
@@ -1114,8 +1413,11 @@ impl Engine {
             .filter(|(_, f)| now >= f.deadline)
             .map(|(id, _)| *id)
             .collect();
+        let stale = self.uploads.expire(now);
+        self.delete_files(stale);
         for id in late {
             if let Some(f) = self.inflight.remove(&id) {
+                self.settle_inflight_uploads(&f, true);
                 self.audit(
                     now,
                     &f.device_id,
@@ -1377,11 +1679,16 @@ impl Engine {
     /// one, and end that one. Its next `open` is answered at the new level.
     pub fn device_cap_changed(&mut self, device_id: &str, now: u64) {
         self.now = now;
-        let known = self
+        let cap = self
             .devices
             .iter()
             .find(|d| d.id == device_id)
-            .is_some_and(|d| Cap::parse(&d.cap).is_some());
+            .and_then(|d| Cap::parse(&d.cap));
+        // Pictures are for the `prompt` capability only.
+        if !matches!(cap, Some(c) if c >= Cap::Prompt) {
+            self.drop_device_uploads(device_id);
+        }
+        let known = cap.is_some();
         if !known {
             self.sessions.revoke(device_id);
             return;
@@ -1399,6 +1706,7 @@ impl Engine {
     pub fn device_removed(&mut self, device_id: &str, now: u64) {
         self.now = now;
         self.sessions.drop_device(device_id);
+        self.drop_device_uploads(device_id);
         self.online.retain(|_, d| d != device_id);
         self.audit(now, device_id, "unpair", "", "ok");
         if self.phase == Phase::Ready {
@@ -3130,6 +3438,550 @@ mod tests {
         let out = r.cmd(json!({"op":"list"}), NOW);
         assert!(!has_request(&out));
         assert_eq!(r.reply(&out)["code"], "busy");
+    }
+
+    // ------------------------------------------------------------- uploads
+
+    use crate::remote::upload::{Saved, PART_BYTES};
+    use crate::remote::upload_check::Kind;
+
+    const UP1: &str = "uploadnumber0001";
+    const UP2: &str = "uploadnumber0002";
+    const SMALL: u64 = 10;
+    const TWO: u64 = PART_BYTES as u64 + 10;
+
+    fn up_part(id: &str, idx: u64, size: u64) -> Value {
+        let parts = size.div_ceil(PART_BYTES as u64);
+        let want = if idx + 1 < parts {
+            PART_BYTES as u64
+        } else {
+            size - (parts - 1) * PART_BYTES as u64
+        };
+        json!({"op":"upload","upload":id,"idx":idx,"size":size,
+               "sha256":keys::b64u(&[5u8; 32]),"data":keys::b64u(&vec![7u8; want as usize])})
+    }
+
+    fn up_rig() -> Rig {
+        let mut r = Rig::new("prompt");
+        r.e.set_accept_images(true);
+        r
+    }
+
+    fn data_of(r: &mut Rig, out: &[Out]) -> Value {
+        let b = r.reply(out);
+        assert_eq!(b["ok"], true, "{b}");
+        b["data"].clone()
+    }
+
+    fn upload_out(out: &[Out]) -> Option<(u64, Blob, u64, [u8; 32])> {
+        out.iter().find_map(|o| match o {
+            Out::Upload {
+                id,
+                bytes,
+                size,
+                sha,
+            } => Some((*id, bytes.clone(), *size, *sha)),
+            _ => None,
+        })
+    }
+
+    fn saved_as(id: &str) -> Saved {
+        Saved {
+            path: std::path::PathBuf::from(format!("/x/{id}.png")),
+            kind: Kind::Png,
+            width: 4,
+            height: 3,
+        }
+    }
+
+    fn deleted(out: &[Out]) -> Vec<std::path::PathBuf> {
+        out.iter()
+            .filter_map(|o| match o {
+                Out::Delete(p) => Some(p.clone()),
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    }
+
+    /// A one-part upload, saved: the handle for `id` exists afterwards.
+    fn make_handle(r: &mut Rig, id: &str, now: u64) {
+        let out = r.cmd(up_part(id, 0, SMALL), now);
+        let (uid, ..) = upload_out(&out).expect("the last part completes");
+        r.e.upload_saved(uid, Outcome::Saved(saved_as(id)), now);
+        let out = r.e.drain();
+        assert_eq!(data_of(r, &out)["result"], "done");
+    }
+
+    fn prompt_with(r: &mut Rig, ids: &[&str], now: u64) -> Vec<Out> {
+        r.cmd(
+            json!({"op":"prompt","pane":PANE,"text":"look","queue":true,"images":ids}),
+            now,
+        )
+    }
+
+    #[test]
+    fn upload_parts_are_answered_in_order_and_the_last_is_saved_by_the_desktop() {
+        let mut r = up_rig();
+        let out = r.cmd(up_part(UP1, 0, TWO), NOW);
+        assert!(!has_request(&out), "the page is never asked");
+        assert_eq!(data_of(&mut r, &out), json!({"result":"more","next":1}));
+        // The last part takes an in-flight slot and goes to the desktop.
+        let out = r.cmd(up_part(UP1, 1, TWO), NOW + 1);
+        let (id, bytes, size, sha) = upload_out(&out).expect("save action");
+        assert_eq!((bytes.0.len() as u64, size, sha), (TWO, TWO, [5u8; 32]));
+        assert!(!has_request(&out) && frames(&out).is_empty());
+        r.e.upload_saved(id, Outcome::Saved(saved_as(UP1)), NOW + 2);
+        let out = r.e.drain();
+        let a = audits(&out);
+        assert_eq!(a.len(), 1);
+        assert_eq!(
+            (a[0].op, a[0].code, a[0].pane.as_str()),
+            ("upload", "ok", "")
+        );
+        assert_eq!(
+            data_of(&mut r, &out),
+            json!({"result":"done","type":"image/png","width":4,"height":3})
+        );
+        // Sending the last part again answers done again (the handle lives).
+        let out = r.cmd(up_part(UP1, 1, TWO), NOW + 3);
+        assert!(upload_out(&out).is_none());
+        assert_eq!(data_of(&mut r, &out)["result"], "done");
+    }
+
+    #[test]
+    fn a_duplicate_part_is_ignored_and_a_gap_stores_nothing() {
+        let mut r = up_rig();
+        let three = 2 * PART_BYTES as u64 + 10;
+        let out = r.cmd(up_part(UP1, 0, three), NOW);
+        assert_eq!(data_of(&mut r, &out)["next"], 1);
+        let out = r.cmd(up_part(UP1, 0, three), NOW);
+        assert_eq!(data_of(&mut r, &out), json!({"result":"more","next":1}));
+        let out = r.cmd(up_part(UP1, 2, three), NOW);
+        assert_eq!(data_of(&mut r, &out), json!({"result":"more","next":1}));
+        let out = r.cmd(up_part(UP1, 1, three), NOW);
+        assert_eq!(data_of(&mut r, &out)["next"], 2);
+    }
+
+    #[test]
+    fn a_part_for_an_unknown_upload_is_gone_and_a_changed_size_is_invalid() {
+        let mut r = up_rig();
+        let out = r.cmd(up_part(UP1, 1, TWO), NOW);
+        assert_eq!(data_of(&mut r, &out), json!({"result":"gone"}));
+        r.cmd(up_part(UP1, 0, TWO), NOW);
+        let out = r.cmd(up_part(UP1, 1, TWO + 1), NOW);
+        assert_eq!(data_of(&mut r, &out), json!({"result":"invalid"}));
+        // Staging dropped: part 1 is gone now.
+        let out = r.cmd(up_part(UP1, 1, TWO), NOW);
+        assert_eq!(data_of(&mut r, &out), json!({"result":"gone"}));
+    }
+
+    #[test]
+    fn staging_survives_a_session_reopen_and_a_desktop_reconnect() {
+        let mut r = up_rig();
+        r.cmd(up_part(UP1, 0, TWO), NOW);
+        r.open(NOW + 10);
+        let out = r.cmd(up_part(UP1, 0, TWO), NOW + 11);
+        assert_eq!(data_of(&mut r, &out), json!({"result":"more","next":1}));
+        r.e.on_disconnect(NOW + 20);
+        handshake(&mut r.e);
+        r.e.on_text(
+            &json!({"t":"device_online","device_id":DEV,"conn":CONN}).to_string(),
+            NOW + 21,
+        );
+        r.e.drain();
+        r.open(NOW + 22);
+        let out = r.cmd(up_part(UP1, 1, TWO), NOW + 23);
+        assert!(upload_out(&out).is_some(), "completes after the reconnect");
+    }
+
+    #[test]
+    fn uploads_are_off_by_default_and_for_low_capabilities() {
+        let mut r = Rig::new("prompt");
+        let out = r.cmd(up_part(UP1, 0, SMALL), NOW);
+        assert_eq!(data_of(&mut r, &out), json!({"result":"off"}));
+        assert!(r.e.uploads.stage_count() == 0);
+        for cap in ["view", "respond"] {
+            let mut r = Rig::new(cap);
+            r.e.set_accept_images(true);
+            let out = r.cmd(up_part(UP1, 0, SMALL), NOW);
+            let b = r.reply(&out);
+            assert_eq!(
+                (b["ok"].clone(), b["code"].clone()),
+                (json!(false), json!("forbidden"))
+            );
+            assert_eq!(r.e.uploads.stage_count(), 0);
+        }
+    }
+
+    #[test]
+    fn more_than_twelve_parts_a_second_from_one_device_are_busy_and_counted() {
+        let mut r = up_rig();
+        let size = 2 * PART_BYTES as u64;
+        for _ in 0..upload::PARTS_PER_SECOND {
+            let out = r.cmd(up_part(UP1, 0, size), NOW);
+            assert_eq!(data_of(&mut r, &out)["result"], "more");
+        }
+        let out = r.cmd(up_part(UP1, 0, size), NOW + 500);
+        let b = r.reply(&out);
+        assert_eq!(
+            (b["ok"].clone(), b["code"].clone()),
+            (json!(false), json!("busy"))
+        );
+        // The window slides.
+        let out = r.cmd(up_part(UP1, 0, size), NOW + 1_000);
+        assert_eq!(data_of(&mut r, &out)["result"], "more");
+        r.e.tick(NOW + 61_000);
+        let a = audits(&r.e.drain());
+        assert!(a.iter().any(|a| a.code == "busy" && a.count == 1), "{a:?}");
+    }
+
+    #[test]
+    fn upload_limits_answer_full() {
+        let mut r = up_rig();
+        let size = 2 * PART_BYTES as u64;
+        for n in 0..upload::STAGING_PER_DEVICE {
+            let out = r.cmd(up_part(&format!("uploadnumber{n:04}"), 0, size), NOW);
+            assert_eq!(data_of(&mut r, &out)["result"], "more");
+            // Keep the per-second rate out of the way.
+        }
+        let out = r.cmd(up_part("uploadnumber9999", 0, size), NOW);
+        assert_eq!(data_of(&mut r, &out), json!({"result":"full"}));
+    }
+
+    #[test]
+    fn staging_expires_after_120_s_idle_and_a_handle_after_30_minutes() {
+        let mut r = up_rig();
+        r.cmd(up_part(UP1, 0, TWO), NOW);
+        r.e.tick(NOW + 121_000);
+        r.e.drain();
+        let out = r.cmd(up_part(UP1, 1, TWO), NOW + 121_001);
+        assert_eq!(data_of(&mut r, &out), json!({"result":"gone"}));
+        // A finished one expires and its file is deleted.
+        make_handle(&mut r, UP2, NOW + 200_000);
+        r.e.tick(NOW + 200_000 + upload::HANDLE_TTL_MS - 1);
+        assert!(deleted(&r.e.drain()).is_empty());
+        r.e.tick(NOW + 200_000 + upload::HANDLE_TTL_MS);
+        assert_eq!(
+            deleted(&r.e.drain()),
+            vec![std::path::PathBuf::from(format!("/x/{UP2}.png"))]
+        );
+        let out = prompt_with(&mut r, &[UP2], NOW + 200_000 + upload::HANDLE_TTL_MS + 1);
+        assert!(!has_request(&out));
+        assert_eq!(data_of(&mut r, &out), json!({"result":"missing"}));
+    }
+
+    #[test]
+    fn the_page_cannot_answer_an_upload_and_a_late_save_is_deleted() {
+        let mut r = up_rig();
+        let out = r.cmd(up_part(UP1, 0, SMALL), NOW);
+        let (id, ..) = upload_out(&out).unwrap();
+        r.e.frontend_reply(id, &json!({"result":"done"}), NOW + 1);
+        assert!(frames(&r.e.drain()).is_empty());
+        // The app never answered: timeout, staging dropped.
+        r.e.tick(NOW + 5_000);
+        let out = r.e.drain();
+        assert_eq!(r.reply(&out)["code"], "timeout");
+        assert_eq!(r.e.uploads.stage_count(), 0);
+        // The save finishes late: the file is deleted, nothing is answered.
+        r.e.upload_saved(id, Outcome::Saved(saved_as(UP1)), NOW + 6_000);
+        let out = r.e.drain();
+        assert!(frames(&out).is_empty());
+        assert_eq!(deleted(&out).len(), 1);
+        assert_eq!(r.e.uploads.handle_count(), 0);
+    }
+
+    #[test]
+    fn a_refused_or_failed_save_answers_and_drops_the_staging() {
+        for (outcome, want) in [
+            (Outcome::Invalid, json!({"result":"invalid"})),
+            (Outcome::Full, json!({"result":"full"})),
+        ] {
+            let mut r = up_rig();
+            let out = r.cmd(up_part(UP1, 0, SMALL), NOW);
+            let (id, ..) = upload_out(&out).unwrap();
+            r.e.upload_saved(id, outcome, NOW + 1);
+            let out = r.e.drain();
+            assert_eq!(data_of(&mut r, &out), want);
+            assert_eq!(
+                (r.e.uploads.stage_count(), r.e.uploads.handle_count()),
+                (0, 0)
+            );
+        }
+        let mut r = up_rig();
+        let out = r.cmd(up_part(UP1, 0, SMALL), NOW);
+        let (id, ..) = upload_out(&out).unwrap();
+        r.e.upload_saved(id, Outcome::Failed, NOW + 1);
+        let out = r.e.drain();
+        assert_eq!(r.reply(&out)["code"], "internal");
+        assert_eq!(r.e.uploads.stage_count(), 0);
+    }
+
+    #[test]
+    fn a_completion_with_no_inflight_room_is_busy_and_keeps_the_part_unstored() {
+        let mut r = up_rig();
+        let size = 2 * PART_BYTES as u64;
+        r.cmd(up_part(UP1, 0, size), NOW);
+        for _ in 0..MAX_INFLIGHT {
+            assert!(has_request(&r.cmd(json!({"op":"list"}), NOW)));
+        }
+        let out = r.cmd(up_part(UP1, 1, size), NOW);
+        assert_eq!(r.reply(&out)["code"], "busy");
+        // An ordinary part still goes through with no slot.
+        let out = r.cmd(up_part(UP1, 0, size), NOW);
+        assert_eq!(data_of(&mut r, &out)["next"], 1);
+    }
+
+    #[test]
+    fn a_prompt_with_pictures_gets_their_paths_is_never_queued_and_spends_them() {
+        let mut r = up_rig();
+        make_handle(&mut r, UP1, NOW);
+        make_handle(&mut r, UP2, NOW);
+        let out = prompt_with(&mut r, &[UP1, UP2], NOW + 1);
+        let payload = out
+            .iter()
+            .find_map(|o| match o {
+                Out::Request { payload, .. } => Some(payload.clone()),
+                _ => None,
+            })
+            .expect("the page is asked");
+        assert_eq!(
+            payload["images"],
+            json!([format!("/x/{UP1}.png"), format!("/x/{UP2}.png")])
+        );
+        assert_eq!(payload["queue"], false);
+        assert_eq!(payload["text"], "look");
+        assert!(r.e.uploads.is_reserved(DEV, UP1));
+        let id = request_id(&out);
+        r.e.frontend_reply(id, &json!({"result":"sent"}), NOW + 2);
+        let out = r.e.drain();
+        assert_eq!(data_of(&mut r, &out), json!({"result":"sent"}));
+        // Spent: the file stays, the handle does not.
+        assert!(deleted(&out).is_empty());
+        let out = prompt_with(&mut r, &[UP1], NOW + 3);
+        assert!(!has_request(&out));
+        assert_eq!(data_of(&mut r, &out), json!({"result":"missing"}));
+    }
+
+    #[test]
+    fn handles_are_released_or_spent_by_what_the_page_answers() {
+        for (result, spent) in [
+            ("sent", true),
+            ("failed", true),
+            ("waiting", false),
+            ("blocked", false),
+            ("gone", false),
+        ] {
+            let mut r = up_rig();
+            make_handle(&mut r, UP1, NOW);
+            let out = prompt_with(&mut r, &[UP1], NOW + 1);
+            let id = request_id(&out);
+            // Reserved meanwhile: a second prompt cannot take it.
+            let out2 = prompt_with(&mut r, &[UP1], NOW + 1);
+            assert_eq!(data_of(&mut r, &out2)["result"], "missing");
+            r.e.frontend_reply(id, &json!({"result":result}), NOW + 2);
+            r.e.drain();
+            let out = prompt_with(&mut r, &[UP1], NOW + 3);
+            assert_eq!(has_request(&out), !spent, "{result}");
+        }
+    }
+
+    #[test]
+    fn with_uploads_off_a_prompt_with_pictures_reserves_nothing_and_a_waiting_handle_is_deleted() {
+        // A prompt naming pictures while the switch is off: missing, nothing reserved.
+        let mut r = up_rig();
+        make_handle(&mut r, UP1, NOW);
+        let out = prompt_with(&mut r, &[UP1], NOW + 1);
+        let id = request_id(&out);
+        // Switched off while the prompt is out: its handle is reserved, so it stays.
+        r.e.set_accept_images(false);
+        assert!(deleted(&r.e.drain()).is_empty());
+        assert!(r.e.uploads.is_reserved(DEV, UP1));
+        // The pane did not take it: with the switch off it is deleted, not released.
+        r.e.frontend_reply(id, &json!({"result":"waiting"}), NOW + 2);
+        let out = r.e.drain();
+        assert_eq!(
+            deleted(&out),
+            vec![std::path::PathBuf::from(format!("/x/{UP1}.png"))]
+        );
+        assert_eq!(r.e.uploads.handle_count(), 0);
+        // Another prompt naming pictures answers missing without reserving.
+        let mut r = up_rig();
+        make_handle(&mut r, UP1, NOW);
+        r.e.accept_images = false;
+        let out = prompt_with(&mut r, &[UP1], NOW + 1);
+        assert!(!has_request(&out));
+        assert_eq!(data_of(&mut r, &out), json!({"result":"missing"}));
+        assert!(!r.e.uploads.is_reserved(DEV, UP1));
+    }
+
+    #[test]
+    fn leftover_files_include_reserved_handles_and_queued_deletions() {
+        let mut r = up_rig();
+        make_handle(&mut r, UP1, NOW);
+        make_handle(&mut r, UP2, NOW);
+        prompt_with(&mut r, &[UP1], NOW + 1);
+        r.e.drain();
+        let mut gone = r.e.take_leftover_files();
+        gone.sort();
+        assert_eq!(
+            gone,
+            vec![
+                std::path::PathBuf::from(format!("/x/{UP1}.png")),
+                std::path::PathBuf::from(format!("/x/{UP2}.png")),
+            ]
+        );
+        assert_eq!(r.e.uploads.handle_count(), 0);
+    }
+
+    #[test]
+    fn a_timeout_an_internal_error_a_dropped_reply_and_a_reconnect_spend_the_handle() {
+        // timeout
+        let mut r = up_rig();
+        make_handle(&mut r, UP1, NOW);
+        prompt_with(&mut r, &[UP1], NOW + 1);
+        r.e.tick(NOW + 6_001);
+        r.e.drain();
+        assert_eq!(r.e.uploads.handle_count(), 0);
+        // internal (an answer that does not fit)
+        let mut r = up_rig();
+        make_handle(&mut r, UP1, NOW);
+        let id = request_id(&prompt_with(&mut r, &[UP1], NOW + 1));
+        r.e.frontend_reply(id, &json!({"result":"typed everything"}), NOW + 2);
+        r.e.drain();
+        assert_eq!(r.e.uploads.handle_count(), 0);
+        // the page says waiting, but the session ended meanwhile
+        let mut r = up_rig();
+        make_handle(&mut r, UP1, NOW);
+        let id = request_id(&prompt_with(&mut r, &[UP1], NOW + 1));
+        r.open(NOW + 2);
+        r.e.frontend_reply(id, &json!({"result":"waiting"}), NOW + 3);
+        r.e.drain();
+        assert_eq!(r.e.uploads.handle_count(), 0);
+        // the connection dropped
+        let mut r = up_rig();
+        make_handle(&mut r, UP1, NOW);
+        prompt_with(&mut r, &[UP1], NOW + 1);
+        r.e.on_disconnect(NOW + 2);
+        assert_eq!(r.e.uploads.handle_count(), 0);
+        let mut r = up_rig();
+        make_handle(&mut r, UP1, NOW);
+        prompt_with(&mut r, &[UP1], NOW + 1);
+        r.e.on_connect();
+        assert_eq!(r.e.uploads.handle_count(), 0);
+    }
+
+    #[test]
+    fn rust_side_rejections_never_reserve_a_handle() {
+        let mut r = up_rig();
+        make_handle(&mut r, UP1, NOW);
+        // A bang text is refused before the pictures are looked at.
+        let out = r.cmd(
+            json!({"op":"prompt","pane":PANE,"text":"!ls","images":[UP1]}),
+            NOW + 1,
+        );
+        assert_eq!(data_of(&mut r, &out)["result"], "refused");
+        assert!(!r.e.uploads.is_reserved(DEV, UP1));
+        // No in-flight room: busy, not reserved.
+        for _ in 0..MAX_INFLIGHT {
+            r.cmd(json!({"op":"list"}), NOW + 2);
+        }
+        let out = prompt_with(&mut r, &[UP1], NOW + 2);
+        assert_eq!(r.reply(&out)["code"], "busy");
+        assert!(!r.e.uploads.is_reserved(DEV, UP1));
+        // One id missing: nothing is reserved, the page is not asked.
+        let mut r = up_rig();
+        make_handle(&mut r, UP1, NOW);
+        let out = prompt_with(&mut r, &[UP1, UP2], NOW + 1);
+        assert!(!has_request(&out));
+        assert_eq!(data_of(&mut r, &out), json!({"result":"missing"}));
+        assert!(!r.e.uploads.is_reserved(DEV, UP1));
+        // Pictures only, no text.
+        let out = r.cmd(
+            json!({"op":"prompt","pane":PANE,"text":"","images":[UP1]}),
+            NOW + 2,
+        );
+        assert!(has_request(&out));
+    }
+
+    #[test]
+    fn a_handle_belongs_to_the_device_that_made_it() {
+        let mut r = up_rig();
+        make_handle(&mut r, UP1, NOW);
+        // Another device naming the same id does not find it.
+        assert!(r.e.uploads.reserve(DEV2, &[UP1.to_string()]).is_none());
+        assert!(!r.e.uploads.is_reserved(DEV, UP1));
+        assert!(r.e.uploads.reserve(DEV, &[UP1.to_string()]).is_some());
+    }
+
+    #[test]
+    fn switching_off_removing_lowering_or_changing_server_drops_uploads_and_files() {
+        let setup = || {
+            let mut r = up_rig();
+            make_handle(&mut r, UP1, NOW);
+            r.cmd(up_part(UP2, 0, TWO), NOW);
+            r
+        };
+        let path = vec![std::path::PathBuf::from(format!("/x/{UP1}.png"))];
+        // switch off
+        let mut r = setup();
+        r.e.set_accept_images(false);
+        assert_eq!(deleted(&r.e.drain()), path);
+        assert_eq!(
+            (r.e.uploads.stage_count(), r.e.uploads.handle_count()),
+            (0, 0)
+        );
+        let out = r.cmd(up_part(UP2, 1, TWO), NOW + 1);
+        assert_eq!(data_of(&mut r, &out)["result"], "off");
+        // device removed
+        let mut r = setup();
+        r.e.set_devices(vec![]);
+        r.e.device_removed(DEV, NOW + 1);
+        assert_eq!(deleted(&r.e.drain()), path);
+        assert_eq!(
+            (r.e.uploads.stage_count(), r.e.uploads.handle_count()),
+            (0, 0)
+        );
+        // capability lowered below prompt
+        let mut r = setup();
+        r.e.set_devices(vec![(device(DEV, &r.phone, "respond"), link())]);
+        r.e.device_cap_changed(DEV, NOW + 1);
+        assert_eq!(deleted(&r.e.drain()), path);
+        assert_eq!(
+            (r.e.uploads.stage_count(), r.e.uploads.handle_count()),
+            (0, 0)
+        );
+        // capability kept at prompt: nothing dropped
+        let mut r = setup();
+        r.e.set_devices(vec![(device(DEV, &r.phone, "prompt"), link())]);
+        r.e.device_cap_changed(DEV, NOW + 1);
+        assert!(deleted(&r.e.drain()).is_empty());
+        assert_eq!(
+            (r.e.uploads.stage_count(), r.e.uploads.handle_count()),
+            (1, 1)
+        );
+        // the device list replaced without it (server switch)
+        let mut r = setup();
+        r.e.set_devices(vec![]);
+        assert_eq!(deleted(&r.e.drain()), path);
+        assert_eq!(
+            (r.e.uploads.stage_count(), r.e.uploads.handle_count()),
+            (0, 0)
+        );
+    }
+
+    #[test]
+    fn a_gone_device_loses_every_per_device_budget() {
+        let mut r = pic_rig();
+        r.cmd(image_cmd(), NOW);
+        r.e.work.charge(NOW, DEV, 5);
+        r.cmd(json!({"op":"chat","pane":PANE}), NOW);
+        assert!(!r.e.image_times.is_empty() && !r.e.work.by_device.is_empty());
+        r.e.set_devices(vec![]);
+        assert!(r.e.image_times.is_empty());
+        assert!(r.e.chat_times.is_empty());
+        assert!(r.e.work.by_device.is_empty());
+        assert!(r.e.upload_times.is_empty());
     }
 
     // ------------------------------------------- frames the relay can forge

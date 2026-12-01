@@ -46,6 +46,7 @@ function input(over: Partial<RemoteListInput> & { specs: PaneSpec[]; agents?: Ag
     since: over.since ?? (() => null),
     dialog: over.dialog ?? (() => false),
     queued: over.queued ?? (() => 0),
+    account: over.account,
     live: over.live ?? (() => true),
   };
 }
@@ -56,6 +57,32 @@ const claude = (status: "working" | "waiting" | "done" | "idle", source: "hook" 
 });
 
 describe("buildPaneList", () => {
+  it("reports the account badge only for a Claude/Codex agent pane", () => {
+    const other = (kind: string) => ({
+      lead: { kind, status: "idle" as const, source: "process" as const, tool: null },
+      subagents: [],
+    });
+    const codex = other("codex");
+    const gemini = other("gemini");
+    const list = buildPaneList(
+      input({
+        specs: [term("a"), term("b"), term("c"), term("d"), term("e")],
+        agents: { a: claude("idle"), b: codex, c: gemini, d: claude("idle") },
+        account: (id) =>
+          id === "d" ? { id: "x", name: "Plain", color: "" } : { id: "w", name: "Work", color: "#e5873b" },
+      }) as RemoteListInput,
+    );
+    expect(list.map((p) => [p.account, p.account_color])).toEqual([
+      ["Work", "#e5873b"],
+      ["Work", "#e5873b"],
+      [undefined, undefined],
+      ["Plain", undefined],
+      [undefined, undefined],
+    ]);
+    const none = buildPaneList(input({ specs: [term("a")], agents: { a: claude("idle") }, account: () => null }));
+    expect("account" in none[0]).toBe(false);
+  });
+
   it("reports each lead's status, kind, since and queue length", () => {
     const list = buildPaneList(
       input({
@@ -439,14 +466,16 @@ function fakeHost(opts: {
       enqueued.push(text);
       return true;
     },
-    send: async (_id, text, notAfterMs) => {
+    send: async (_id, text, notAfterMs, images) => {
       sent.push(text);
       deadlines.push(notAfterMs);
+      imagesSent.push(images);
       return opts.send ?? "sent";
     },
   };
 }
 const deadlines: (number | undefined)[] = [];
+const imagesSent: (readonly string[] | undefined)[] = [];
 
 const req = (r: Record<string, unknown>) => ({ id: 1, ...r }) as never;
 
@@ -847,6 +876,53 @@ describe("prompt", () => {
     expect(await p(fakeHost({ terminals: T(), phase: "waiting" }))).toEqual({ result: "blocked" });
     expect(await p(fakeHost({}))).toEqual({ result: "gone" });
     expect(await p(fakeHost({ terminals: T(), phase: "none" }))).toEqual({ result: "gone" });
+  });
+
+  describe("with pictures", () => {
+    const PICS = ["C:\\cache\\ymux\\paste-images\\remote-1-aa.png", "C:\\cache\\ymux\\paste-images\\remote-2-bb.jpg"];
+    const withPics = (host: RemoteHost, over: Record<string, unknown> = {}) =>
+      handleRequest(host, req({ op: "prompt", pane: "a", text: "look", queue: false, images: PICS, ...over }));
+
+    it("hands the paths to the send and lets the text be empty", async () => {
+      imagesSent.length = 0;
+      const host = fakeHost({ terminals: T() });
+      expect(await withPics(host)).toEqual({ result: "sent" });
+      expect(imagesSent).toEqual([PICS]);
+      expect(await withPics(host, { text: "" })).toEqual({ result: "sent" });
+      expect(host.sent).toEqual(["look", ""]);
+      // No pictures: still no empty prompt, and nothing passed along.
+      imagesSent.length = 0;
+      expect(await p(host, false, "")).toEqual({ result: "failed" });
+      expect(await p(host)).toEqual({ result: "sent" });
+      expect(imagesSent).toEqual([undefined]);
+    });
+
+    it("never queues: a busy agent is waiting, and nothing is typed", async () => {
+      const host = fakeHost({ terminals: T(), phase: "working" });
+      expect(await withPics(host, { queue: true })).toEqual({ result: "waiting" });
+      const behind = fakeHost({ terminals: T(), queued: 2 });
+      expect(await withPics(behind, { queue: true })).toEqual({ result: "waiting" });
+      expect(host.sent).toEqual([]);
+      expect(host.enqueued).toEqual([]);
+      expect(behind.sent).toEqual([]);
+    });
+
+    it("runs the same pre-checks first: gone, blocked, past deadline", async () => {
+      expect(await withPics(fakeHost({}))).toEqual({ result: "gone" });
+      expect(await withPics(fakeHost({ terminals: T(), phase: "none" }))).toEqual({ result: "gone" });
+      expect(await withPics(fakeHost({ terminals: { a: fakeTerm([], "trust") } }))).toEqual({ result: "blocked" });
+      const host = fakeHost({ terminals: T() });
+      expect(await withPics(host, { deadline_ms: Date.now() - 1 })).toEqual({ result: "failed" });
+      expect(host.sent).toEqual([]);
+    });
+
+    it("refuses malformed picture lists", async () => {
+      const host = fakeHost({ terminals: T() });
+      expect(await withPics(host, { images: ["a", "b", "c", "d", "e"] })).toEqual({ result: "failed" });
+      expect(await withPics(host, { images: [""] })).toEqual({ result: "failed" });
+      expect(await withPics(host, { images: [5] })).toEqual({ result: "failed" });
+      expect(host.sent).toEqual([]);
+    });
   });
 
   it("rejects empty and oversized text", async () => {

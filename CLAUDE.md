@@ -681,8 +681,10 @@ With `remote.enabled`, ymux holds an outbound WebSocket to the user's own
 relay server (protocol: `yMux-Server/PROTOCOL.md`). A paired phone can list
 agent panes, read a pane's screen, read a pane's agent conversation (`chat`)
 and, if the owner switched it on, the pictures in it (`image`), answer a menu
-option, send Escape and send a prompt. That is all: there is no
-op for raw keys, new or closed panes, or files, and an unknown op is
+option, send Escape and send a prompt, which, if the owner switched it on, may
+carry pictures the phone uploaded (`upload`). That is all: there is no
+op for raw keys, new or closed panes, or reading files (the only file op is
+`upload` of JPEG/PNG pictures for a prompt), and an unknown op is
 `unknown_op`. Code is `src-tauri/src/remote/`.
 
 - **The relay is not trusted, even to read.** Every body between a paired
@@ -877,6 +879,74 @@ op for raw keys, new or closed panes, or files, and an unknown op is
   always served, a miss on a big line is `busy`). A tail poll (`after: end`)
   reads no big line again and is not `busy`, unless what is new is itself a
   big line; the window sliding past restores everything.
+- **Uploads (`upload`) put pictures into a `prompt`; a third, default-OFF
+  switch.** `Config::remote.accept_images` (backend-owned, set only by
+  `remote_configure`, never in `merge_layouts_from`, no `CONFIG_VERSION`
+  bump; Settings toggle in `RemoteSection.ts`, strings in `remoteStrings.ts`)
+  gates it: off answers `{"result":"off"}` with nothing allocated, and
+  switching it off drops all staging and unused handles and deletes their
+  files. Op `upload` needs capability `prompt` (`forbidden` before any state).
+  Fields: `upload` (16..32 `[A-Za-z0-9_-]`, per-device namespace), `idx`
+  0..=255, `size` 1..=8 MiB, `sha256` (b64u of 32 bytes), `data` (b64u of one
+  32 KiB part; the last holds the rest); `proto::parse_request` checks the
+  shape and the exact part length. The pure state is `remote/upload.rs`
+  (`Uploads`, clock passed in): parts are appended in order into memory keyed
+  by (authenticated device, upload id), lazily grown (doubling, but capacity
+  never past the declared `size`), never allocated from `size`; each staging
+  has a generation, and the save result's `finished` / `failed` act only on
+  the staging they were started for (a newer one under the same key is never
+  bound or removed); a part for a staging being saved is `busy` and changes
+  nothing; a duplicate (idx < next) or a gap (idx > next) stores nothing and
+  answers `more/next`; `idx > 0` with no staging is `gone`; a changed size or
+  hash is `invalid` and drops it; after `done` any part answers `done` again
+  while the handle lives. Staging survives a session reopen and a desktop
+  reconnect (memory only, gone with the run). Limits: 12 accepted parts per
+  device per second (`busy`, counted), 4 uploads in progress per device / 8
+  in all, 16 / 32 MiB reserved by declared size, 120 s idle and 10 min
+  absolute, 16 finished unused handles per device with a 30 min TTL (file
+  deleted on expiry), 60 files and 64 MiB completed per device per rolling
+  hour (uploads in progress count at their declared size toward the handle,
+  file and byte limits), and `paste_images::save_remote`'s disk cap (`full`). Intermediate parts
+  are answered in the engine with no in-flight slot; the completing part takes
+  one and, like `chat` / `image`, goes `Out::Upload` -> `Shared::handle` ->
+  `upload::finish` (sha256 + length, `upload_check::check`, `save_remote` with
+  the configured retention, all with no lock held) -> `Engine::upload_saved`;
+  the page is never asked, and `frontend_reply` ignores an upload id. The
+  engine keeps the staged bytes (`Arc`) until the result is back, so a dropped
+  `Out` loses only that attempt; a result for an id no longer waiting deletes
+  its file (`Out::Delete`). `prompt` takes optional `images` (0..4 distinct
+  upload ids; text may then be empty): after the `!` check and the in-flight
+  capacity check each id must be a finished, unused handle of THIS device,
+  else `{"result":"missing"}` without asking the page (the page can never
+  answer `missing`, like `refused`: `clip::reply_data` does not allow it);
+  the handles are reserved, `queue` is forced false and the request event
+  carries `images: [absolute paths]`. A reserved handle is released on the
+  page results `waiting` / `blocked` / `gone` and every Rust-side rejection
+  (but with uploads switched off a `prompt` naming pictures is `missing`
+  without reserving, and a handle that would be released is deleted instead),
+  and spent (removed, file kept for the agent; the paste-images retention
+  prunes it) on `sent` / `failed` / `timeout` / `internal`, a reply dropped
+  because its session ended, and `on_connect` / `on_disconnect`. The page
+  (`remoteOps.prompt` -> `sendToPane`'s `images`, `terminal/paste.ts`
+  `sendRemoteImages`) runs the usual pre-checks, plans every path with
+  `decideImagePaste` (any refusal is `failed` before a byte is written), types
+  each quoted path plus a space as its own raw write 150 ms apart (like a local
+  clipboard image paste), then pastes the text and submits; past the deadline
+  after the paths nothing more is typed; `stillFit` (agent still fit, no
+  dialog or menu on screen) is re-checked before every path write and a
+  failure is `failed`. `upload_check` accepts at most 4096 px per side and
+  12 000 000 pixels (`MAX_SIDE` / `MAX_PIXELS`), checks JPEG DQT / DHT / DRI
+  layouts, and passes the zlib stream, PLTE / tRNS, Huffman data and table
+  contents verbatim (metadata is stripped; it is a structural filter, not a
+  guarantee the bytes are harmless). The link going off (engine dropped in
+  `run`) deletes every staged and unused-handle file first
+  (`Engine::take_leftover_files`); `remote_configure` never drains the outbox
+  from the command thread, the worker does. Device removal, a capability below
+  `prompt`, the switch going off and a server switch drop staging and unused
+  handles (files deleted; `set_devices` also forgets the per-device chat /
+  image / work / upload budgets). Audit: parts and rejections are counted via
+  `note_op(device, "upload", code)`, one individual line per finished upload
+  (no hash, no path); `Debug` of staging and `Blob` prints sizes only.
 - **What a pane's `status` and `since_ms` mean to a phone.** A pane's `status`
   is the agent's real status, never the PC's `attention` (unseen) flag, which
   nothing on the phone could clear (`remoteModel::reportedStatus`). A hook lead
@@ -1035,18 +1105,18 @@ pnpm test              # Full suite: fmt + tsc + clippy + tests
 bash scripts/test.sh
 ```
 
-### Test count (Rust 1411 on Windows + frontend 1435)
+### Test count (Rust 1483 on Windows + frontend 1448)
 
-Measured 2026-11-26 on Windows with `cargo test --no-default-features --lib -p ymux`
-(1411 passed, 0 failed, 10 ignored), `cargo test -p ytheme -p ypath` and
+Measured 2026-12-02 on Windows with `cargo test --no-default-features --lib -p ymux`
+(1483 passed, 0 failed, 10 ignored), `cargo test -p ytheme -p ypath` and
 `npx vitest run`.
 
 | Crate | Tests | What they cover |
 |-------|-------|-----------------|
-| ymux_lib | 1411 pass + 10 ignored on Windows (without `desktop`) | Remote server link (`remote/`: frames and signed strings, P-256 keys + pairing proof, ECDH/HKDF link key and sealing, session authorisation, clip/redact, audit log, engine, conversation pictures (`image` op, `chat/pics.rs`), vectors copied from yMux-Server's `fixtures/`), Config model + TOML round-trip, PTY, OSC 7 (incl. `CwdChange` respelling dedupe), shell detect, macOS shell integration, updater, sysmonitor, git log/branch/worktree porcelain (non-ASCII + cross-source path comparison, real-git round-trip), filesystem + text-file commands (`fsx`, `fsops`, `textfile`: EOL/BOM round-trip), command guards (`ipc_guard`), resumable agent sessions (`agent_sessions.rs`, `agent_scan_disk.rs`: resume-argv building, selector stripping, transcript disk scan), agent registry (`agents.rs`), process-tree agent scan (`agent_scan.rs`), Claude Code http-hook settings merge + `y` migration (`agent_hooks.rs`), hook receiver auth/parsing/port choice + live listener (`hook_http.rs`) |
+| ymux_lib | 1483 pass + 10 ignored on Windows (without `desktop`) | Remote server link (`remote/`: frames and signed strings, P-256 keys + pairing proof, ECDH/HKDF link key and sealing, session authorisation, clip/redact, audit log, engine, conversation pictures (`image` op, `chat/pics.rs`), phone picture uploads (`upload` op, `upload.rs`, `upload_check.rs`), vectors copied from yMux-Server's `fixtures/`), Config model + TOML round-trip, PTY, OSC 7 (incl. `CwdChange` respelling dedupe), shell detect, macOS shell integration, updater, sysmonitor, git log/branch/worktree porcelain (non-ASCII + cross-source path comparison, real-git round-trip), filesystem + text-file commands (`fsx`, `fsops`, `textfile`: EOL/BOM round-trip), command guards (`ipc_guard`), resumable agent sessions (`agent_sessions.rs`, `agent_scan_disk.rs`: resume-argv building, selector stripping, transcript disk scan), agent registry (`agents.rs`), process-tree agent scan (`agent_scan.rs`), Claude Code http-hook settings merge + `y` migration (`agent_hooks.rs`), hook receiver auth/parsing/port choice + live listener (`hook_http.rs`) |
 | ytheme | 9 | Theme TOML round-trip, hex parsing, defaults |
 | ypath | 6 | NFC folding, drive/UNC/verbatim/WSL case rules, POSIX case sensitivity, backslash as a POSIX filename character |
-| _frontend_ | 1435 (106 files) | vitest: remote server page side (`src/remote/`, `RemoteSection`, `logicalLines`), layout tree, pane tabs, agent tree model, file dock (`cwdFollow`, `dockModel`), files pane models, editor models (EOL, close guard, drafts, keymap, headless CM6), git pane models (graph lanes, keys), bottom-anchored prompt, IME, pane status, workspace reorder, drop paths, viewport sync, scrollback, platform shortcut mapping, Settings shortcut list vs. main.ts's keydown handler (`shortcutList.test.ts`) |
+| _frontend_ | 1448 (106 files) | vitest: remote server page side (`src/remote/`, `RemoteSection`, `logicalLines`), layout tree, pane tabs, agent tree model, file dock (`cwdFollow`, `dockModel`), files pane models, editor models (EOL, close guard, drafts, keymap, headless CM6), git pane models (graph lanes, keys), bottom-anchored prompt, IME, pane status, workspace reorder, drop paths, viewport sync, scrollback, platform shortcut mapping, Settings shortcut list vs. main.ts's keydown handler (`shortcutList.test.ts`) |
 
 The 8 Windows-only `pty::osc7::tests` failures noted in earlier versions of
 this section no longer occur: the Windows run is clean.

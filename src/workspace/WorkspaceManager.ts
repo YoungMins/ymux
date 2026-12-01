@@ -89,7 +89,8 @@ import { laneBranches, newRunId } from "../fanout/lanes";
 import { attachNode, fanoutLayout } from "../fanout/layout";
 import { laneAgents, laneSpec, plainAgentCommand } from "../fanout/plan";
 import { fill, gitErrorText } from "../git/worktreeFlow";
-import { shellFamilyFromExecutable, type ShellFamily } from "../terminal/shellQuote";
+import { isWslExecutable, shellFamilyFromExecutable, type ShellFamily } from "../terminal/shellQuote";
+import { sendRemoteImages } from "../terminal/paste";
 import { showContextMenu, type ContextMenuEntry } from "../menu/ContextMenu";
 import { moveItem } from "./reorder";
 import {
@@ -2837,6 +2838,7 @@ export class WorkspaceManager {
           return this.remoteDialogs.stable(id);
         },
         queued: (id) => this.promptQueues.count(id),
+        account: (id) => this.accountBadgeOnly(id),
         live: (id) => term(id) !== null,
       };
     };
@@ -2873,8 +2875,8 @@ export class WorkspaceManager {
         this.queueChanged(id);
         return true;
       },
-      send: (id, text, notAfterMs) =>
-        this.sendToPane(id, text, true, undefined, { from: null, kind: "prompt" }, false, notAfterMs),
+      send: (id, text, notAfterMs, images) =>
+        this.sendToPane(id, text, true, undefined, { from: null, kind: "prompt" }, false, notAfterMs, images),
     };
   }
 
@@ -3532,6 +3534,10 @@ export class WorkspaceManager {
     /// in by then stays unsubmitted, so a phone told "no answer" cannot find
     /// the prompt running anyway.
     notAfterMs?: number,
+    /// Saved pictures from a phone's prompt (absolute paths): each is typed as
+    /// a quoted path, like a local image paste, before `text`. Nothing is
+    /// written when any path cannot be typed into this pane's shell.
+    images?: readonly string[],
   ): Promise<"sent" | "pasted" | "waiting" | "no-paste" | "gone" | "failed"> {
     const pane = this.findPaneById(paneId);
     if (!(pane instanceof TerminalPane)) return "gone";
@@ -3546,9 +3552,33 @@ export class WorkspaceManager {
     if (refusal) return refusal;
     // A dialog (trust, select menu) needs the user: a paste could answer it.
     if (pane.screenBlock() !== null) return "waiting";
-    if (!pane.pasteText(text)) return "no-paste";
-    if (!(await pane.pasteFlushed())) return "failed";
-    if (origin) this.deliverToOffice(origin.from, paneId, origin.kind, text);
+    if (images && images.length > 0) {
+      // The same readiness a text paste needs, checked before anything is typed.
+      if (!pane.bracketedPaste) return "no-paste";
+      const exe = this.paneShellExecutable(paneId);
+      // A torn paste from earlier must not break this prompt's flush.
+      pane.clearPasteFailed();
+      const sent = await sendRemoteImages({
+        paths: images,
+        family: shellFamilyFromExecutable(exe),
+        wsl: isWslExecutable(exe),
+        text,
+        write: (d) => pane.writeRaw(d),
+        sleep: (ms) => new Promise<void>((r) => setTimeout(r, ms)),
+        inTime,
+        stillFit: () => fit() === null && pane.screenBlock() === null,
+        pasteText: (s) => pane.pasteText(s),
+        flushed: () => pane.pasteFlushed(),
+      });
+      if (sent === "failed" || sent === "no-paste") return sent;
+      if (origin) this.deliverToOffice(origin.from, paneId, origin.kind, text || images.join(" "));
+      // The deadline passed after the paths: they stay typed, unsubmitted.
+      if (sent === "late") return "pasted";
+    } else {
+      if (!pane.pasteText(text)) return "no-paste";
+      if (!(await pane.pasteFlushed())) return "failed";
+      if (origin) this.deliverToOffice(origin.from, paneId, origin.kind, text);
+    }
     if (shouldFocusAfterSend(focus, this.workspaceOfPane(paneId), this.activeId)) {
       await this.focusPane(paneId);
     } else {
@@ -3557,7 +3587,7 @@ export class WorkspaceManager {
     if (!submit) return "pasted";
     const entered = await pane.submitAfterPaste(
       300,
-      () => inTime() && fit() === null && pane.screenBlock(text) === null,
+      () => inTime() && fit() === null && pane.screenBlock(text || undefined) === null,
       () => this.agentSnapshotAt,
     );
     return entered ? "sent" : "pasted";

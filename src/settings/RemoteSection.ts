@@ -147,6 +147,13 @@ export function renderRemoteSection(host: HTMLElement): () => void {
   imageChecks.appendChild(shareImages.wrap);
   chatBlock.appendChild(imageChecks);
   chatBlock.appendChild(note(t("settings.remote.shareImagesHint")));
+  // The other direction: pictures a phone with the prompt permission attaches
+  // to a prompt. Independent of conversation sharing.
+  const acceptImages = checkbox(t("settings.remote.acceptImages"));
+  const acceptChecks = el("div", "act-checks");
+  acceptChecks.appendChild(acceptImages.wrap);
+  chatBlock.appendChild(acceptChecks);
+  chatBlock.appendChild(note(t("settings.remote.acceptImagesHint")));
   host.appendChild(chatBlock);
 
   // ── Devices ─────────────────────────────────────────────────────────
@@ -283,6 +290,7 @@ export function renderRemoteSection(host: HTMLElement): () => void {
     shareChat.box.checked = s.share_chat;
     shareImages.box.checked = s.share_images;
     shareImages.box.disabled = !s.share_chat;
+    acceptImages.box.checked = s.accept_images;
     tokenNote.textContent = t(s.has_token ? "settings.remote.tokenSet" : "settings.remote.tokenNone");
     clearToken.hidden = !s.has_token;
     const line = statusLine(s);
@@ -321,6 +329,7 @@ export function renderRemoteSection(host: HTMLElement): () => void {
       notifyDone: nDone.box.checked,
       shareChat: shareChat.box.checked,
       shareImages: shareImages.box.checked,
+      acceptImages: acceptImages.box.checked,
     });
 
   save.addEventListener("click", () => {
@@ -377,6 +386,7 @@ export function renderRemoteSection(host: HTMLElement): () => void {
         notifyDone: nDone.box.checked,
         shareChat: shareChat.box.checked,
         shareImages: shareImages.box.checked,
+        acceptImages: acceptImages.box.checked,
       })
       .then(paint)
       .catch((e) => {
@@ -388,6 +398,7 @@ export function renderRemoteSection(host: HTMLElement): () => void {
   nDone.box.addEventListener("change", onNotify);
   shareChat.box.addEventListener("change", onNotify);
   shareImages.box.addEventListener("change", onNotify);
+  acceptImages.box.addEventListener("change", onNotify);
 
   pairBtn.addEventListener("click", () => {
     void (async () => {

@@ -5,7 +5,7 @@
 //! protocol code, `web/scripts/e2e-*.ts` in the yMux-Server repo); the two
 //! rendezvous through small files in `YMUX_E2E_DIR`.
 //!
-//! Three `#[ignore]`d tests, all started by scripts of the yMux-Server repo:
+//! Four `#[ignore]`d tests, all started by scripts of the yMux-Server repo:
 //!
 //! - `live_pair_session_commands_reconnect_removal` (`scripts/e2e.ps1`): one
 //!   desktop, one device, every rejection path of PROTOCOL.md, exact counts of
@@ -25,6 +25,15 @@
 //!   desktop -> device: `pair-url.txt`, `h.stopped`, `h.started`,
 //!   `h.removed`; device -> desktop: `pair-check-device.txt`, `d.session`,
 //!   `d.stop`, `d.start`, `d.remove`, `d.done`.
+//! - `live_upload_pictures_for_a_prompt` (`scripts/e2e.ps1`): one desktop with
+//!   `accept_images` on and one `prompt` device that uploads pictures (PROTOCOL.md
+//!   5.2): parts, a duplicate, a resume after a session reopen, a prompt naming
+//!   the ids (the page gets real, stripped files), `missing`, `off`, `forbidden`.
+//!   desktop -> device: `pair-url.txt`, `h.reopened`, `h.off`, `h.on`,
+//!   `h.capview`, `h.caprespond`; device -> desktop: `pair-check-device.txt`,
+//!   `d.session`, `d.reopen`, `d.prompted`, `d.off`, `d.on`, `d.capview`,
+//!   `d.caprespond`, `d.done`. The files go to the real paste-images folder
+//!   (no override exists); the test deletes the ones it saved.
 //! - `demo_fake_desktop` (`scripts/demo.ps1`): a desktop with sample data that
 //!   stays up until killed, for looking at the PWA.
 //!
@@ -571,8 +580,9 @@ impl Fake {
             server_url: s.base.to_string(),
             desktop_id,
             name: s.name.into(),
-            // The fake desktop always shares pictures.
+            // The fake desktop always shares pictures and takes uploads.
             share_images: true,
+            accept_images: true,
             ..RemoteConfig::default()
         });
         let secrets = Arc::new(SecretStore::new(&s.dir.join("desktop")));
@@ -707,10 +717,14 @@ impl Fake {
     }
 
     fn lower_cap_to_view(&self) {
+        self.set_cap("view");
+    }
+
+    fn set_cap(&self, cap: &str) {
         let devices = {
             let mut cfg = self.host.cfg.lock();
             for d in cfg.devices.iter_mut() {
-                d.cap = "view".into();
+                d.cap = cap.into();
             }
             cfg.devices.clone()
         };
@@ -1082,6 +1096,148 @@ fn live_fleet_member() {
     fake.set_link(false);
 }
 
+// --------------------------------------------------------------------- upload
+
+/// The marker codes of a JPEG up to its first scan.
+fn jpeg_codes(b: &[u8]) -> Vec<u8> {
+    let (mut codes, mut i) = (Vec::new(), 2);
+    while i + 4 <= b.len() && b[i] == 0xFF {
+        let code = b[i + 1];
+        codes.push(code);
+        if code == 0xDA {
+            break;
+        }
+        i += 2 + usize::from(u16::from_be_bytes([b[i + 2], b[i + 3]]));
+    }
+    codes
+}
+
+#[test]
+#[ignore = "needs a running yMux-Server and the device script; use scripts/e2e.ps1"]
+fn live_upload_pictures_for_a_prompt() {
+    let base = env("YMUX_E2E_URL");
+    let dir = PathBuf::from(env("YMUX_E2E_DIR"));
+    let before = remote_files();
+    let fake = Fake::start(Start {
+        base: &base,
+        token: &env("YMUX_E2E_TOKEN"),
+        dir: &dir,
+        name: "E2E PC",
+        page: Canned::new("U", single_panes("working", 0)),
+        reopen_after_pair: false,
+        typing: Typing::Device,
+    });
+    fake.wait_connected();
+    fake.publish();
+    fake.open_pairing();
+    wait_file(&dir, "d.session");
+    assert_eq!(fake.host.cfg().devices[0].cap, "prompt");
+
+    // A session reopen between two parts of one picture: the staging stays.
+    // (Not `set_link(false)`: switching the link off drops the whole engine,
+    // staging included.)
+    wait_file(&dir, "d.reopen");
+    let device = fake.host.cfg().devices[0].id.clone();
+    fake.sh
+        .with_engine(|e| e.device_cap_changed(&device, now_ms()));
+    touch(&dir, "h.reopened");
+
+    // Both prompts are in: only they reached the page. Uploads never do.
+    wait_file(&dir, "d.prompted");
+    fake.assert_counts("after the prompts", &[("prompt", 2)]);
+    let seen = fake.seen.lock().clone();
+    let prompts: Vec<&Value> = seen.iter().filter(|p| p["op"] == "prompt").collect();
+    assert_eq!(prompts[0]["text"], "look at this");
+    assert_eq!(prompts[1]["text"], "");
+    let fixture = include_bytes!("../fixtures_upload/canvas_edge.jpg");
+    let want = crate::remote::upload_check::check(fixture)
+        .expect("fixture")
+        .bytes;
+    let dir_real = std::fs::canonicalize(crate::paste_images::paste_images_dir()).unwrap();
+    let mut saved = Vec::new();
+    for p in &prompts {
+        assert_eq!(p["queue"], false, "a prompt with pictures is never queued");
+        let paths = p["images"].as_array().expect("images reach the page");
+        assert_eq!(paths.len(), 1);
+        let path = PathBuf::from(paths[0].as_str().unwrap());
+        assert!(path.is_absolute(), "{path:?}");
+        assert!(path.is_file(), "{path:?} exists");
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(
+            name.starts_with("remote-") && name.ends_with(".jpg"),
+            "{name}"
+        );
+        assert_eq!(
+            std::fs::canonicalize(path.parent().unwrap()).unwrap(),
+            dir_real,
+            "in the paste-images dir"
+        );
+        let bytes = std::fs::read(&path).unwrap();
+        assert_eq!(&bytes[..2], &[0xFF, 0xD8], "a JPEG");
+        let codes = jpeg_codes(&bytes);
+        assert!(
+            codes.iter().all(|c| !matches!(c, 0xE1..=0xEF | 0xFE)),
+            "no APP1/EXIF/COM left: {codes:x?}"
+        );
+        assert!(!bytes.windows(4).any(|w| w == b"Exif"));
+        // The device padded the fixture with an EXIF APP1 and COMs; what is
+        // saved is the fixture rebuilt, byte for byte.
+        assert_eq!(bytes, want, "stripped to the fixture's own bytes");
+        saved.push(path);
+    }
+    assert_ne!(saved[0], saved[1], "two pictures, two files");
+
+    // The switch off: nothing is stored and the device is told `off`.
+    wait_file(&dir, "d.off");
+    fake.host.cfg.lock().accept_images = false;
+    fake.sh.with_engine(|e| e.set_accept_images(false));
+    touch(&dir, "h.off");
+    wait_file(&dir, "d.on");
+    fake.host.cfg.lock().accept_images = true;
+    fake.sh.with_engine(|e| e.set_accept_images(true));
+    touch(&dir, "h.on");
+
+    // `view` and `respond` devices are `forbidden`.
+    wait_file(&dir, "d.capview");
+    fake.set_cap("view");
+    touch(&dir, "h.capview");
+    wait_file(&dir, "d.caprespond");
+    fake.set_cap("respond");
+    touch(&dir, "h.caprespond");
+
+    wait_file(&dir, "d.done");
+    fake.assert_counts("at the end", &[("prompt", 2)]);
+    // Removing the device deletes its unused handles (the small picture);
+    // the two spent ones are left to the folder's retention: remove ours.
+    fake.remove_device();
+    wait_until("the unused handle's file to be deleted", || {
+        remote_files()
+            .difference(&before)
+            .all(|p| saved.iter().any(|s| s.file_name() == p.file_name()))
+    });
+    fake.set_link(false);
+    for p in &saved {
+        crate::paste_images::delete_remote(p);
+    }
+    assert_eq!(remote_files(), before, "the folder is as we found it");
+}
+
+/// The `remote-*` files in the paste-images folder (the folder cannot be
+/// pointed elsewhere, so the test cleans up after itself).
+fn remote_files() -> std::collections::BTreeSet<PathBuf> {
+    let dir = crate::paste_images::paste_images_dir();
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with("remote-"))
+        })
+        .collect()
+}
+
 // ----------------------------------------------------------------------- demo
 
 #[derive(Clone)]
@@ -1284,8 +1440,20 @@ impl PageLogic for DemoPage {
                 .lock()
                 .iter()
                 .map(|p| {
-                    json!({"pane": p.pane, "ws": p.ws, "title": p.title, "kind": p.kind,
-                           "status": p.status, "since_ms": p.since_ms, "queued": p.queued})
+                    let mut v = json!({"pane": p.pane, "ws": p.ws, "title": p.title, "kind": p.kind,
+                           "status": p.status, "since_ms": p.since_ms, "queued": p.queued});
+                    // Two of the agent panes run under a ymux account profile.
+                    let account = match &p.pane[p.pane.len() - 12..] {
+                        "000000000001" if p.pane.starts_with("d1") => Some(("Work", "#3b82f6")),
+                        "000000000002" if p.pane.starts_with("d1") => Some(("Personal", "#f59e0b")),
+                        "000000000001" => Some(("Personal", "#f59e0b")),
+                        _ => None,
+                    };
+                    if let Some((name, color)) = account {
+                        v["account"] = json!(name);
+                        v["account_color"] = json!(color);
+                    }
+                    v
                 })
                 .collect(),
         )

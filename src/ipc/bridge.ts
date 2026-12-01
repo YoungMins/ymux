@@ -806,6 +806,7 @@ export const remoteApi = {
     notifyDone: boolean;
     shareChat: boolean;
     shareImages: boolean;
+    acceptImages: boolean;
   }): Promise<RemoteStatus> => call("remote_configure", c),
   /// Empty clears the stored token.
   setToken: (token: string): Promise<RemoteStatus> => call("remote_set_token", { token }),

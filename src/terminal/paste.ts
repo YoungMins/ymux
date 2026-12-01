@@ -252,3 +252,70 @@ export async function runPaste(r: PasteRun): Promise<void> {
     // Clipboard access denied — silent fail.
   }
 }
+
+/// Gap between two typed picture paths, so the agent's input takes each one
+/// before the next arrives (the same pacing a user's repeated Ctrl+V has).
+export const IMAGE_GAP_MS = 150;
+
+/// What a prompt sent from a phone with pictures needs from its pane.
+export interface RemoteImageSend {
+  /// Absolute paths of the saved pictures (from the desktop, never the phone).
+  paths: readonly string[];
+  family: ShellFamily;
+  wsl: boolean;
+  /// The prompt text; may be empty when there are pictures.
+  text: string;
+  /// One raw PTY write, behind everything already pending on the pane.
+  write: (data: string) => Promise<void>;
+  sleep: (ms: number) => Promise<void>;
+  /// False once the request's deadline has passed.
+  inTime: () => boolean;
+  /// Re-checked before every raw path write: the agent is still the one asked
+  /// for and no dialog or menu is on the screen (what `pasteText` checks).
+  stillFit: () => boolean;
+  /// Frame `text` as a bracketed paste; false = nothing was written.
+  pasteText: (text: string) => boolean;
+  /// Resolves true when every pending paste write is out.
+  flushed: () => Promise<boolean>;
+}
+
+/// `ok`: paths and text are in. `failed`: a path cannot be typed into this
+/// shell, a write was rejected, or the pane stopped being fit (a dialog came up). `no-paste`: the text could not be pasted.
+/// `late`: the deadline passed after the paths went in; nothing more is typed
+/// (and so the caller must not press Enter).
+export type RemoteImageResult = "ok" | "failed" | "no-paste" | "late";
+
+/// Every path quoted for the pane's shell, each followed by one space, or
+/// `null` when any of them cannot be typed (nothing must be written then).
+export function planImagePaths(paths: readonly string[], family: ShellFamily, wsl: boolean): string[] | null {
+  const out: string[] = [];
+  for (const p of paths) {
+    const d = decideImagePaste(p, family, wsl);
+    if (d.kind !== "image") return null;
+    out.push(`${d.write} `);
+  }
+  return out;
+}
+
+/// Type the pictures the way a local clipboard image paste does (each quoted
+/// path as its own raw write, IMAGE_GAP_MS apart), then the text as one
+/// bracketed paste. The caller submits (Enter) only on `ok`.
+export async function sendRemoteImages(s: RemoteImageSend): Promise<RemoteImageResult> {
+  const plan = planImagePaths(s.paths, s.family, s.wsl);
+  if (plan === null || plan.length === 0) return "failed";
+  try {
+    for (const w of plan) {
+      // A dialog may have come up during the previous gap: a path typed now
+      // could answer it.
+      if (!s.stillFit()) return "failed";
+      await s.write(w);
+      await s.sleep(IMAGE_GAP_MS);
+    }
+  } catch {
+    return "failed";
+  }
+  if (!s.inTime()) return "late";
+  if (s.text.trim() === "") return (await s.flushed()) ? "ok" : "failed";
+  if (!s.pasteText(s.text)) return "no-paste";
+  return (await s.flushed()) ? "ok" : "failed";
+}

@@ -176,6 +176,10 @@ pub struct RemoteConfig {
     /// redacted (rule 17) and a screenshot may show a secret. Only meaningful
     /// while `share_chat` is on.
     pub share_images: bool,
+    /// A paired device with the `prompt` capability may upload pictures to
+    /// attach to a prompt (`upload`). OFF by default: the files land in the
+    /// paste-images folder and their paths are typed into an agent.
+    pub accept_images: bool,
     /// The server accepted this desktop's key at least once.
     pub registered: bool,
     pub devices: Vec<RemoteDevice>,
@@ -192,6 +196,7 @@ impl Default for RemoteConfig {
             notify_done: false,
             share_chat: true,
             share_images: false,
+            accept_images: false,
             registered: false,
             devices: Vec::new(),
         }
@@ -1448,6 +1453,11 @@ mod tests {
         let pics: Config =
             toml::from_str("version = 7\n[remote]\nshare_images = true\n").expect("parse");
         assert!(pics.remote.share_images && pics.remote.share_chat);
+        // Uploads from a phone are off unless chosen too.
+        assert!(!parsed.remote.accept_images && !old.remote.accept_images);
+        let up: Config =
+            toml::from_str("version = 7\n[remote]\naccept_images = true\n").expect("parse");
+        assert!(up.remote.accept_images);
         let config = Config {
             remote: RemoteConfig {
                 enabled: true,
@@ -1458,6 +1468,7 @@ mod tests {
                 notify_done: true,
                 share_chat: false,
                 share_images: true,
+                accept_images: true,
                 registered: true,
                 devices: vec![
                     RemoteDevice {

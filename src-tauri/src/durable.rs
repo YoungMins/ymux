@@ -85,7 +85,7 @@ pub fn write_atomic_with(
 
 /// `fs::rename`, retried a few times on Windows when the target is briefly
 /// held open by an antivirus scanner or indexer (`PermissionDenied`).
-fn rename_retrying(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn rename_retrying(from: &Path, to: &Path) -> io::Result<()> {
     retry_denied(
         cfg!(windows),
         5,

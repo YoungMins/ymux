@@ -5,6 +5,7 @@ import type { RemoteStatus } from "../types";
 const calls: string[] = [];
 const shared: boolean[] = [];
 const pictures: boolean[] = [];
+const uploads: boolean[] = [];
 let status: RemoteStatus;
 
 vi.mock("../ipc/bridge", () => ({
@@ -12,10 +13,11 @@ vi.mock("../ipc/bridge", () => ({
   onRemoteStatus: () => Promise.resolve(() => {}),
   remoteApi: {
     status: () => Promise.resolve(status),
-    configure: (c: { serverUrl: string; shareChat: boolean; shareImages: boolean }) => {
+    configure: (c: { serverUrl: string; shareChat: boolean; shareImages: boolean; acceptImages: boolean }) => {
       calls.push(`configure:${c.serverUrl}`);
       shared.push(c.shareChat);
       pictures.push(c.shareImages);
+      uploads.push(c.acceptImages);
       status = { ...status, server_url: c.serverUrl };
       return Promise.resolve(status);
     },
@@ -49,6 +51,7 @@ function base(over: Partial<RemoteStatus> = {}): RemoteStatus {
     notify_done: false,
     share_chat: true,
     share_images: false,
+    accept_images: false,
     server_version: "",
     devices: [],
     pairing: null,
@@ -64,6 +67,27 @@ describe("Settings -> Remote server", () => {
     calls.length = 0;
     shared.length = 0;
     pictures.length = 0;
+    uploads.length = 0;
+  });
+
+  it("has a switch for pictures a phone attaches to a prompt: off by default, independent, applies at once", async () => {
+    status = base({ share_chat: false, accept_images: false });
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const stop = renderRemoteSection(host);
+    await tick();
+    const row = [...host.querySelectorAll("label")].find((l) => /attach pictures to a prompt/i.test(l.textContent ?? ""));
+    expect(row).toBeDefined();
+    expect(host.textContent).toMatch(/Needs the prompt permission/);
+    const box = row!.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    expect(box.checked).toBe(false);
+    expect(box.disabled).toBe(false);
+    box.checked = true;
+    box.dispatchEvent(new Event("change"));
+    await tick();
+    await tick();
+    expect(uploads).toEqual([true]);
+    stop();
   });
 
   it("shows the server version next to the connection state, and nothing when there is none", async () => {

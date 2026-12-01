@@ -3,13 +3,17 @@ import {
   CHUNK_SIZE,
   DIRECT_LIMIT,
   claimPasteEvent,
+  IMAGE_GAP_MS,
   decideImagePaste,
   pasteKeyOwner,
+  planImagePaths,
   preparePaste,
   runPaste,
   sanitizePaste,
+  sendRemoteImages,
   type PasteEventLike,
   type PasteRun,
+  type RemoteImageSend,
 } from "./paste";
 
 const START = "\x1b[200~";
@@ -437,5 +441,116 @@ describe("a terminal paste event end to end", () => {
     // stopped (xterm's own `paste` listener never runs).
     expect(log).toContain("preventDefault");
     expect(log).toContain("stopImmediatePropagation");
+  });
+});
+
+describe("pictures from a phone's prompt", () => {
+  const A = "C:\\Users\\John Smith\\paste-images\\remote-1-a.png";
+  const B = "C:\\Users\\John Smith\\paste-images\\remote-2-b.jpg";
+
+  /// Every effect in the order it happened.
+  function rig(over: Partial<RemoteImageSend> = {}) {
+    const log: string[] = [];
+    const s: RemoteImageSend = {
+      paths: [A, B],
+      family: "powershell",
+      wsl: false,
+      text: "look at these",
+      write: async (d) => void log.push(`write:${d}`),
+      sleep: async (ms) => void log.push(`sleep:${ms}`),
+      inTime: () => true,
+      stillFit: () => true,
+      pasteText: (t) => {
+        log.push(`paste:${t}`);
+        return true;
+      },
+      flushed: async () => {
+        log.push("flushed");
+        return true;
+      },
+      ...over,
+    };
+    return { s, log };
+  }
+
+  it("types each quoted path as its own write with a trailing space, then pastes the text", async () => {
+    const { s, log } = rig();
+    expect(await sendRemoteImages(s)).toBe("ok");
+    expect(log).toEqual([
+      `write:'${A}' `,
+      `sleep:${IMAGE_GAP_MS}`,
+      `write:'${B}' `,
+      `sleep:${IMAGE_GAP_MS}`,
+      "paste:look at these",
+      "flushed",
+    ]);
+    expect(IMAGE_GAP_MS).toBe(150);
+  });
+
+  it("with no text it types the paths only", async () => {
+    const { s, log } = rig({ text: "" });
+    expect(await sendRemoteImages(s)).toBe("ok");
+    expect(log.filter((l) => l.startsWith("paste:"))).toEqual([]);
+    expect(log.filter((l) => l.startsWith("write:"))).toHaveLength(2);
+  });
+
+  it("writes nothing at all when any path cannot be typed into this shell", async () => {
+    const { s, log } = rig({ paths: [A, "/tmp/a\nb.png"], family: "posix" });
+    expect(await sendRemoteImages(s)).toBe("failed");
+    expect(log).toEqual([]);
+    // A WSL pane needs a /mnt view of the path: a UNC one has none.
+    const wsl = rig({ paths: ["\\\\server\\share\\x.png"], wsl: true });
+    expect(await sendRemoteImages(wsl.s)).toBe("failed");
+    expect(wsl.log).toEqual([]);
+    // A blank path or an empty list is never a write.
+    expect(await sendRemoteImages(rig({ paths: [" "] }).s)).toBe("failed");
+    expect(await sendRemoteImages(rig({ paths: [] }).s)).toBe("failed");
+  });
+
+  it("quotes for a WSL pane through its /mnt view", () => {
+    expect(planImagePaths(["C:\\Users\\a b\\x.png"], "posix", true)).toEqual(["'/mnt/c/Users/a b/x.png' "]);
+  });
+
+  it("leaves the text out once the deadline has passed after the paths", async () => {
+    let inTime = true;
+    const { s, log } = rig({ inTime: () => inTime });
+    const w = s.write;
+    s.write = async (d) => {
+      await w(d);
+      inTime = false;
+    };
+    expect(await sendRemoteImages(s)).toBe("late");
+    expect(log.some((l) => l.startsWith("paste:"))).toBe(false);
+  });
+
+  it("aborts before the next path when a dialog or menu appeared", async () => {
+    let fit = true;
+    const { s, log } = rig({ stillFit: () => fit });
+    const w = s.write;
+    s.write = async (d) => {
+      await w(d);
+      fit = false;
+    };
+    expect(await sendRemoteImages(s)).toBe("failed");
+    expect(log.filter((l) => l.startsWith("write:"))).toHaveLength(1);
+    expect(log.some((l) => l.startsWith("paste:"))).toBe(false);
+    // Not fit from the start: nothing is written.
+    const none = rig({ stillFit: () => false });
+    expect(await sendRemoteImages(none.s)).toBe("failed");
+    expect(none.log).toEqual([]);
+  });
+
+  it("reports a rejected write and a failed paste", async () => {
+    expect(
+      await sendRemoteImages(
+        rig({
+          write: async () => {
+            throw new Error("pty gone");
+          },
+        }).s,
+      ),
+    ).toBe("failed");
+    expect(await sendRemoteImages(rig({ pasteText: () => false }).s)).toBe("no-paste");
+    expect(await sendRemoteImages(rig({ flushed: async () => false }).s)).toBe("failed");
   });
 });

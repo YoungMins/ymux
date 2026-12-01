@@ -24,6 +24,8 @@ pub mod pairing;
 pub mod panes;
 pub mod proto;
 pub mod session;
+pub mod upload;
+pub mod upload_check;
 
 /// Vectors produced by the yMux-Server repo (`fixtures/`), checked against
 /// this side's encoders, signer and authoriser.

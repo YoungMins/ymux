@@ -61,10 +61,12 @@ export interface RemoteHost {
   enqueue(id: Uuid, text: string): boolean;
   /// `sendToPane` without focusing or switching workspace.
   /// `notAfterMs` (epoch ms): Enter is not pressed after it.
+  /// `images`: absolute paths of saved pictures, typed before the text.
   send(
     id: Uuid,
     text: string,
     notAfterMs?: number,
+    images?: readonly string[],
   ): Promise<"sent" | "pasted" | "waiting" | "no-paste" | "gone" | "failed">;
 }
 
@@ -188,8 +190,17 @@ export async function prompt(
   /// reply (`deadline_ms` of the request). Nothing is submitted after it.
   deadlineMs?: number,
   now: () => number = Date.now,
+  /// Absolute paths of the pictures the phone attached (saved by the desktop).
+  /// A prompt with pictures is never queued: a busy agent is `waiting`.
+  images: readonly string[] = [],
 ): Promise<PromptResult> {
-  if (typeof text !== "string" || text.trim() === "" || text.length > MAX_PROMPT_CHARS) return "failed";
+  const withImages = images.length > 0;
+  if (!Array.isArray(images) || images.length > 4 || images.some((p) => typeof p !== "string" || p.trim() === "")) {
+    return "failed";
+  }
+  if (typeof text !== "string" || text.length > MAX_PROMPT_CHARS) return "failed";
+  // Text may be empty only when there are pictures.
+  if (text.trim() === "" && !withImages) return "failed";
   if (deadlineMs !== undefined && now() >= deadlineMs) return "failed";
   const term = host.terminal(id);
   if (!term) return "gone";
@@ -197,10 +208,10 @@ export async function prompt(
   if (phase === "none") return "gone";
   if (phase === "waiting" || term.screenBlock() !== null) return "blocked";
   if (phase === "working" || host.queued(id) > 0) {
-    if (!queue) return "waiting";
+    if (!queue || withImages) return "waiting";
     return host.enqueue(id, text) ? "queued" : "failed";
   }
-  return mapSendResult(await host.send(id, text, deadlineMs));
+  return mapSendResult(await host.send(id, text, deadlineMs, withImages ? images : undefined));
 }
 
 const FAILURE: Record<RemoteRequest["op"], unknown> = {
@@ -232,6 +243,8 @@ export async function handleRequest(host: RemoteHost, req: RemoteRequest): Promi
             req.text ?? "",
             req.queue === true,
             typeof req.deadline_ms === "number" ? req.deadline_ms : undefined,
+            Date.now,
+            req.images ?? [],
           ),
         };
       default:
