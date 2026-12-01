@@ -481,111 +481,85 @@ CHẾ ĐỘ VĂN PHÒNG Nhấn Ctrl+Shift+O để xem không gian làm việc nh
 ĐIỀU KHIỂN TỪ XA Máy chủ từ xa (mặc định tắt): xem và điều khiển các agent từ điện thoại qua relay yMux-Server do chính bạn đặt trên tên miền HTTPS của mình. Từ trình duyệt trên điện thoại (có thể cài như ứng dụng web), bạn xem được mọi agent và trạng thái của chúng, đọc màn hình của một agent, trả lời menu và câu hỏi cấp quyền, dừng agent và gửi prompt. Với Claude Code và Codex, điện thoại hiển thị cuộc trò chuyện dạng chat, có bảng và khối mã được định dạng; một công tắc đưa về chế độ xem màn hình cũ, và có thể tắt trong Cài đặt. Hình ảnh trong cuộc trò chuyện cũng có thể hiện trên điện thoại (mặc định tắt, bật trong Cài đặt), và điện thoại liệt kê các ngăn theo nhóm không gian làm việc. Mỗi điện thoại có một trong ba mức truy cập: chỉ xem, xem và trả lời, hoặc xem, trả lời và gửi prompt. Chỉ máy tính này mới cho phép từng lệnh. Nội dung giữa điện thoại và máy tính được mã hóa đầu cuối, nên relay không đọc được.
 
 yMux miễn phí và mã nguồn mở: https://github.com/YoungMins/ymux"
-ReleaseNotes,3,Text,,"Codex conversations show on the phone again. Codex 0.160 and later changed how its session files are marked, so yMux no longer recognised them. The same fix brings back Codex session resume after a restart and Codex entries in the activity log.
+ReleaseNotes,3,Text,,"The phone can now attach pictures to a prompt: up to 4 JPEG or PNG pictures. The phone shrinks them (an iPhone HEIC picture is converted on the phone); yMux checks each file again, removes metadata such as the location, saves it in the pasted-images folder and types its path before your text. Pictures are kept for at least 1 hour.
 
-The phone's list no longer keeps a “needs an answer” badge after the question was answered. A Codex or Gemini approval prompt now shows as “needs an answer”. The “x minutes ago” now counts from when the shown status began.
+This is off by default. Switch it on with “Allow connected devices to attach pictures to a prompt” in Settings > Remote server. It needs the phone's access level to include sending prompts.
 
-The phone stays up to date while the yMux window is minimised or hidden to the tray.
+The phone's list now shows which account each agent pane runs under, with its name and colour dot. Fixed: two pasted pictures saved in the same millisecond could get the same file name, and pasted .jpg pictures are now cleaned up too.
 
-Codex's own injected context (hooks, skills, browser and IDE context) is no longer shown as your message. When two interactive Codex sessions run in the same folder, yMux shows the screen instead of guessing which conversation belongs to the pane.
+Update both yMux on each computer and yMux-Server (redeploy it): picture attachments need yMux-Server 0.20.0.","이제 휴대폰에서 프롬프트에 사진을 첨부할 수 있습니다. JPEG 또는 PNG 최대 4장입니다. 휴대폰이 사진을 줄여 보내고(iPhone HEIC는 휴대폰에서 변환), yMux는 파일을 다시 검사해 위치 같은 메타데이터를 지운 뒤 붙여넣기 이미지 폴더에 저장하고 텍스트 앞에 그 경로를 입력합니다. 사진은 최소 1시간 보관됩니다.
 
-No server update is needed: yMux-Server 0.19.0 stays.","Codex 대화가 휴대폰에 다시 대화로 표시됩니다. Codex 0.160 이후 버전에서 세션 파일의 표시 방식이 바뀌어 yMux가 알아보지 못했는데, 이를 고쳤습니다. 같은 수정으로 재시작 후 Codex 세션 이어하기와 활동 로그의 Codex 항목도 돌아옵니다.
+기본값은 꺼짐입니다. 설정 > 원격 서버의 “연결된 기기에서 프롬프트에 사진 첨부 허용”으로 켭니다. 휴대폰의 권한 수준에 프롬프트 전송이 포함되어야 합니다.
 
-질문에 답한 뒤에도 휴대폰 목록에 “답변 필요” 배지가 남던 문제를 고쳤습니다. Codex나 Gemini의 승인 요청도 이제 “답변 필요”로 표시됩니다. 목록의 “몇 분 전”은 지금 표시된 상태가 시작된 때부터 셉니다.
+휴대폰 목록에 각 에이전트 pane이 어느 계정으로 실행 중인지 이름과 색 점으로 표시됩니다. 수정: 같은 밀리초에 저장된 붙여넣기 사진 둘이 같은 파일 이름을 받을 수 있던 문제를 고쳤고, 붙여넣은 .jpg 사진도 이제 함께 정리됩니다.
 
-yMux 창을 최소화하거나 트레이로 숨겨도 휴대폰 화면은 계속 최신으로 유지됩니다.
+각 컴퓨터의 yMux와 yMux-Server를 모두 업데이트하세요(서버는 다시 배포). 사진 첨부에는 yMux-Server 0.20.0이 필요합니다.","スマートフォンからプロンプトに写真を添付できるようになりました。JPEG または PNG を最大 4 枚です。スマートフォンが縮小して送り（iPhone の HEIC はスマートフォンで変換）、yMux はファイルをあらためて検査し、位置情報などのメタデータを取り除いて、貼り付け画像のフォルダーに保存し、テキストの前にそのパスを入力します。写真は最低 1 時間保持されます。
 
-Codex가 스스로 넣는 문맥(훅, 스킬, 브라우저와 IDE 문맥)은 더 이상 사용자의 메시지로 표시되지 않습니다. 같은 폴더에서 대화형 Codex 세션이 둘 실행 중이면, yMux는 어느 대화인지 추측하지 않고 화면을 보여 줍니다.
+デフォルトはオフです。設定 > リモートサーバーの「接続した端末からプロンプトへの写真の添付を許可する」でオンにします。スマートフォンのアクセスレベルにプロンプト送信が含まれている必要があります。
 
-서버 업데이트는 필요 없습니다. yMux-Server 0.19.0을 그대로 쓰면 됩니다.","Codex の会話が、スマートフォンでふたたび会話として表示されます。Codex 0.160 以降でセッションファイルの印の付け方が変わり、yMux が認識できなくなっていました。この修正で、再起動後の Codex セッションの再開と、アクティビティログの Codex の項目も元に戻ります。
+スマートフォンの一覧に、各エージェントペインがどのアカウントで動いているかを名前と色の点で表示します。修正: 同じミリ秒に保存された貼り付け画像 2 枚が同じファイル名になることがありました。また、貼り付けた .jpg の画像も整理されるようになりました。
 
-質問に答えたあとも、スマートフォンの一覧に「対応が必要」バッジが残る問題を修正しました。Codex や Gemini の承認プロンプトも「対応が必要」と表示されます。一覧の「○分前」は、表示中の状態が始まった時点から数えます。
+各コンピューターの yMux と yMux-Server の両方を更新してください（サーバーは再デプロイ）。写真の添付には yMux-Server 0.20.0 が必要です。","手机现在可以在提示中附加图片：最多 4 张 JPEG 或 PNG。手机会先缩小图片（iPhone 的 HEIC 图片在手机上转换）；yMux 会再次检查每个文件，移除位置等元数据，保存到粘贴图片文件夹，并把路径输入到你的文字之前。图片至少保留 1 小时。
 
-yMux のウィンドウを最小化したりトレイに隠したりしても、スマートフォンの表示は最新のままです。
+此功能默认关闭。请在“设置 > 远程服务器”中开启“允许已连接的设备在提示中附加图片”。手机的访问级别需要包含发送提示。
 
-Codex 自身が差し込むコンテキスト（フック、スキル、ブラウザーや IDE のコンテキスト）は、あなたのメッセージとして表示されなくなりました。同じフォルダーで対話型の Codex セッションが 2 つ動いているときは、どの会話か推測せず、画面を表示します。
+手机的列表现在会显示每个智能体窗格使用的账户，包括名称和颜色圆点。修复：在同一毫秒保存的两张粘贴图片可能得到相同的文件名；粘贴的 .jpg 图片现在也会被清理。
 
-サーバーの更新は不要です。yMux-Server は 0.19.0 のままです。","Codex 的对话又能在手机上以对话形式显示了。Codex 0.160 及更高版本改变了会话文件的标记方式，yMux 因此不再识别它们。这次修复同时恢复了重启后的 Codex 会话续接，以及活动日志中的 Codex 条目。
+请同时更新每台电脑上的 yMux 和 yMux-Server（需重新部署）：图片附件需要 yMux-Server 0.20.0。","फ़ोन अब प्रॉम्प्ट में तस्वीरें जोड़ सकता है: अधिकतम 4 JPEG या PNG तस्वीरें। फ़ोन उन्हें छोटा करता है (iPhone की HEIC तस्वीर फ़ोन पर ही बदली जाती है); yMux हर फ़ाइल को फिर से जाँचता है, लोकेशन जैसा मेटाडेटा हटाता है, उसे पेस्ट की गई तस्वीरों के फ़ोल्डर में सहेजता है और आपके टेक्स्ट से पहले उसका पाथ लिख देता है। तस्वीरें कम से कम 1 घंटे रखी जाती हैं।
 
-回答问题后，手机列表不再保留“需要回答”徽标。Codex 或 Gemini 的批准提示现在也显示为“需要回答”。列表中的“x 分钟前”现在从当前所示状态开始的时间算起。
+यह डिफ़ॉल्ट रूप से बंद है। इसे सेटिंग > रिमोट सर्वर में “जुड़े हुए डिवाइस को प्रॉम्प्ट में तस्वीरें जोड़ने की अनुमति दें” से चालू करें। इसके लिए फ़ोन के एक्सेस स्तर में प्रॉम्प्ट भेजना शामिल होना चाहिए।
 
-yMux 窗口最小化或隐藏到托盘时，手机上的内容仍会保持最新。
+फ़ोन की सूची अब दिखाती है कि हर एजेंट पेन किस खाते से चल रहा है, खाते के नाम और रंगीन बिंदु के साथ। सुधार: एक ही मिलीसेकंड में सहेजी गई दो पेस्ट की गई तस्वीरों को एक ही फ़ाइल नाम मिल सकता था, और पेस्ट की गई .jpg तस्वीरें भी अब साफ़ की जाती हैं।
 
-Codex 自己注入的上下文（钩子、技能、浏览器和 IDE 上下文）不再显示为你的消息。当同一文件夹中运行两个交互式 Codex 会话时，yMux 会显示屏幕内容，而不是猜测该窗格属于哪个对话。
+हर कंप्यूटर पर yMux और yMux-Server दोनों अपडेट करें (सर्वर को दोबारा डिप्लॉय करें): तस्वीर जोड़ने के लिए yMux-Server 0.20.0 चाहिए।","Ahora el móvil puede adjuntar imágenes a un prompt: hasta 4 imágenes JPEG o PNG. El móvil las reduce (una imagen HEIC de iPhone se convierte en el móvil); yMux vuelve a comprobar cada archivo, elimina metadatos como la ubicación, lo guarda en la carpeta de imágenes pegadas y escribe su ruta antes de tu texto. Las imágenes se conservan al menos 1 hora.
 
-无需更新服务器：yMux-Server 保持 0.19.0。","Codex की बातचीत फ़ोन पर फिर से बातचीत के रूप में दिखती है। Codex 0.160 और उसके बाद के संस्करणों में सेशन फ़ाइलों को चिह्नित करने का तरीका बदल गया था, इसलिए yMux उन्हें पहचान नहीं पाता था। इसी सुधार से रीस्टार्ट के बाद Codex सेशन का फिर से शुरू होना और गतिविधि लॉग में Codex की प्रविष्टियाँ भी लौट आती हैं।
+Está desactivado por defecto. Actívalo con «Permitir que los dispositivos conectados adjunten imágenes a un prompt» en Ajustes > Servidor remoto. Requiere que el nivel de acceso del móvil incluya enviar prompts.
 
-सवाल का जवाब देने के बाद अब फ़ोन की सूची में “जवाब चाहिए” बैज नहीं रहता। Codex या Gemini का अनुमोदन प्रॉम्प्ट अब “जवाब चाहिए” के रूप में दिखता है। सूची में “x मिनट पहले” अब उस समय से गिना जाता है जब दिख रही स्थिति शुरू हुई थी।
+La lista del móvil ahora muestra con qué cuenta se ejecuta cada panel de agente, con su nombre y un punto de color. Corregido: dos imágenes pegadas guardadas en el mismo milisegundo podían recibir el mismo nombre de archivo, y las imágenes .jpg pegadas ahora también se limpian.
 
-yMux विंडो छोटी करने या ट्रे में छिपाने पर भी फ़ोन अप-टू-डेट रहता है।
+Actualiza tanto yMux en cada equipo como yMux-Server (vuelve a desplegarlo): adjuntar imágenes requiere yMux-Server 0.20.0.","Le téléphone peut maintenant joindre des images à un prompt : jusqu’à 4 images JPEG ou PNG. Le téléphone les réduit (une image HEIC d’iPhone est convertie sur le téléphone) ; yMux revérifie chaque fichier, retire les métadonnées comme la position, l’enregistre dans le dossier des images collées et saisit son chemin avant votre texte. Les images sont conservées au moins 1 heure.
 
-Codex का अपना जोड़ा हुआ संदर्भ (हुक, स्किल, ब्राउज़र और IDE संदर्भ) अब आपके संदेश के रूप में नहीं दिखता। जब एक ही फ़ोल्डर में दो इंटरैक्टिव Codex सेशन चल रहे हों, तो yMux अंदाज़ा नहीं लगाता कि पेन किस बातचीत का है, और स्क्रीन दिखाता है।
+C’est désactivé par défaut. Activez-le avec « Autoriser les appareils connectés à joindre des images à un prompt » dans Paramètres > Serveur distant. Le niveau d’accès du téléphone doit inclure l’envoi de prompts.
 
-सर्वर अपडेट की ज़रूरत नहीं है: yMux-Server 0.19.0 ही रहेगा।","Las conversaciones de Codex vuelven a mostrarse como conversación en el móvil. Codex 0.160 y posteriores cambiaron la forma de marcar sus archivos de sesión, y yMux dejó de reconocerlos. La misma corrección recupera la reanudación de sesiones de Codex tras reiniciar y las entradas de Codex en el registro de actividad.
+La liste du téléphone indique maintenant sous quel compte tourne chaque volet d’agent, avec son nom et un point de couleur. Corrigé : deux images collées enregistrées dans la même milliseconde pouvaient recevoir le même nom de fichier, et les images .jpg collées sont maintenant nettoyées aussi.
 
-La lista del móvil ya no conserva la insignia «necesita una respuesta» después de responder la pregunta. Una solicitud de aprobación de Codex o Gemini ahora aparece como «necesita una respuesta». El «hace x minutos» cuenta desde que empezó el estado que se muestra.
+Mettez à jour yMux sur chaque ordinateur et yMux-Server (redéployez-le) : la jointure d’images demande yMux-Server 0.20.0.","يستطيع الهاتف الآن إرفاق صور بالمطالبة: حتى 4 صور بصيغة JPEG أو PNG. يصغّرها الهاتف (وتُحوَّل صورة HEIC من iPhone على الهاتف)، ويعيد yMux فحص كل ملف ويزيل البيانات الوصفية مثل الموقع، ثم يحفظه في مجلد الصور الملصقة ويكتب مساره قبل نصك. تُحفظ الصور لمدة ساعة واحدة على الأقل.
 
-El móvil se mantiene al día mientras la ventana de yMux está minimizada u oculta en la bandeja.
+هذه الميزة متوقفة افتراضيًا. فعّلها من خيار «السماح للأجهزة المتصلة بإرفاق صور بالمطالبة» في الإعدادات > الخادم البعيد. ويجب أن يشمل مستوى وصول الهاتف إرسال المطالبات.
 
-El contexto que Codex inyecta por sí mismo (hooks, skills, contexto del navegador y del IDE) ya no se muestra como un mensaje tuyo. Si hay dos sesiones interactivas de Codex en la misma carpeta, yMux muestra la pantalla en lugar de adivinar a qué conversación pertenece el panel.
+تعرض قائمة الهاتف الآن الحساب الذي يعمل به كل جزء من أجزاء الوكلاء، باسمه ونقطة ملونة. تم الإصلاح: كان يمكن أن تحصل صورتان ملصقتان حُفظتا في الميلي ثانية نفسها على اسم الملف نفسه، وصار تنظيف الصور الملصقة بصيغة .jpg يتم أيضًا.
 
-No hace falta actualizar el servidor: yMux-Server sigue en la 0.19.0.","Les conversations Codex s’affichent de nouveau comme une conversation sur le téléphone. Codex 0.160 et les versions suivantes ont changé la façon de marquer leurs fichiers de session, et yMux ne les reconnaissait plus. La même correction rétablit la reprise des sessions Codex après un redémarrage et les entrées Codex du journal d’activité.
+حدّث yMux على كل جهاز كمبيوتر وyMux-Server معًا (أعد نشر الخادم): إرفاق الصور يتطلب yMux-Server 0.20.0.","O celular agora pode anexar imagens a um prompt: até 4 imagens JPEG ou PNG. O celular as reduz (uma imagem HEIC do iPhone é convertida no celular); o yMux confere cada arquivo de novo, remove metadados como a localização, salva na pasta de imagens coladas e digita o caminho antes do seu texto. As imagens são mantidas por pelo menos 1 hora.
 
-La liste du téléphone ne garde plus le badge « besoin d’une réponse » une fois la question traitée. Une demande d’approbation de Codex ou Gemini s’affiche maintenant comme « besoin d’une réponse ». Le « il y a x minutes » compte depuis le début de l’état affiché.
+Vem desativado por padrão. Ative em “Permitir que dispositivos conectados anexem imagens a um prompt” em Configurações > Servidor remoto. O nível de acesso do celular precisa incluir enviar prompts.
 
-Le téléphone reste à jour quand la fenêtre de yMux est réduite ou masquée dans la zone de notification.
+A lista do celular agora mostra com qual conta cada painel de agente está rodando, com o nome e um ponto colorido. Corrigido: duas imagens coladas salvas no mesmo milissegundo podiam receber o mesmo nome de arquivo, e as imagens .jpg coladas agora também são limpas.
 
-Le contexte que Codex injecte lui-même (hooks, skills, contexte du navigateur et de l’IDE) n’est plus affiché comme votre message. Quand deux sessions Codex interactives tournent dans le même dossier, yMux affiche l’écran au lieu de deviner à quelle conversation appartient le volet.
+Atualize o yMux em cada computador e o yMux-Server (reimplante-o): anexar imagens exige o yMux-Server 0.20.0.","Телефон теперь может прикреплять картинки к запросу: до 4 изображений JPEG или PNG. Телефон уменьшает их (HEIC с iPhone преобразуется на телефоне); yMux ещё раз проверяет каждый файл, удаляет метаданные, например местоположение, сохраняет его в папке вставленных картинок и вводит путь перед вашим текстом. Картинки хранятся не менее 1 часа.
 
-Aucune mise à jour du serveur n’est nécessaire : yMux-Server reste en 0.19.0.","عادت محادثات Codex إلى الظهور على الهاتف كمحادثة. غيّر Codex 0.160 وما بعده طريقة وسم ملفات الجلسات، فلم يعد yMux يتعرّف عليها. ويعيد الإصلاح نفسه استئناف جلسات Codex بعد إعادة التشغيل، وإدخالات Codex في سجل النشاط.
+По умолчанию это выключено. Включите «Разрешить подключённым устройствам прикреплять картинки к запросу» в Настройки > Удалённый сервер. Уровень доступа телефона должен включать отправку запросов.
 
-لم تعد قائمة الهاتف تُبقي شارة «يحتاج إلى إجابة» بعد الإجابة عن السؤال. ويظهر طلب الموافقة في Codex أو Gemini الآن بعبارة «يحتاج إلى إجابة». ويُحسب «منذ x دقائق» من بداية الحالة المعروضة.
+Список на телефоне теперь показывает, под какой учётной записью работает каждая панель агента: имя и цветная точка. Исправлено: две вставленные картинки, сохранённые в одну и ту же миллисекунду, могли получить одинаковое имя файла, а вставленные .jpg теперь тоже очищаются.
 
-يبقى الهاتف محدَّثًا أثناء تصغير نافذة yMux أو إخفائها في صينية النظام.
+Обновите и yMux на каждом компьютере, и yMux-Server (разверните его заново): для прикрепления картинок нужен yMux-Server 0.20.0.","Telefon artık isteme resim ekleyebilir: en fazla 4 JPEG veya PNG resmi. Telefon resimleri küçültür (iPhone HEIC resmi telefonda dönüştürülür); yMux her dosyayı yeniden denetler, konum gibi üst verileri kaldırır, yapıştırılan resimler klasörüne kaydeder ve yolunu metninizden önce yazar. Resimler en az 1 saat saklanır.
 
-لم يعد السياق الذي يحقنه Codex بنفسه (الخطافات، والمهارات، وسياق المتصفح وبيئة التطوير) يظهر كرسالة منك. وعندما تعمل جلستان تفاعليتان من Codex في المجلد نفسه، يعرض yMux الشاشة بدلًا من تخمين المحادثة التي ينتمي إليها الجزء.
+Varsayılan olarak kapalıdır. Ayarlar > Uzak sunucu içindeki “Bağlı cihazların isteme resim eklemesine izin ver” ile açın. Telefonun erişim düzeyi istem göndermeyi içermelidir.
 
-لا حاجة إلى تحديث الخادم: يبقى yMux-Server بالإصدار 0.19.0.","As conversas do Codex voltam a aparecer como conversa no celular. O Codex 0.160 e versões posteriores mudaram a forma de marcar os arquivos de sessão, e o yMux deixou de reconhecê-los. A mesma correção traz de volta a retomada de sessões do Codex após reiniciar e as entradas do Codex no registro de atividade.
+Telefondaki liste artık her ajan bölmesinin hangi hesapla çalıştığını adı ve renkli bir noktayla gösterir. Düzeltildi: aynı milisaniyede kaydedilen iki yapıştırılmış resim aynı dosya adını alabiliyordu ve yapıştırılan .jpg resimleri de artık temizleniyor.
 
-A lista do celular não mantém mais o selo “precisa de uma resposta” depois que a pergunta foi respondida. Um pedido de aprovação do Codex ou do Gemini agora aparece como “precisa de uma resposta”. O “há x minutos” passa a contar desde o início do status exibido.
+Hem her bilgisayardaki yMux’u hem de yMux-Server’ı güncelleyin (yeniden dağıtın): resim eklemek yMux-Server 0.20.0 gerektirir.","Das Smartphone kann jetzt Bilder an einen Prompt anhängen: bis zu 4 JPEG- oder PNG-Bilder. Das Smartphone verkleinert sie (ein HEIC-Bild vom iPhone wird auf dem Smartphone umgewandelt); yMux prüft jede Datei erneut, entfernt Metadaten wie den Standort, speichert sie im Ordner für eingefügte Bilder und tippt den Pfad vor Ihren Text. Die Bilder bleiben mindestens 1 Stunde erhalten.
 
-O celular continua atualizado enquanto a janela do yMux está minimizada ou escondida na bandeja.
+Das ist standardmäßig aus. Schalten Sie es mit „Verbundenen Geräten erlauben, einem Prompt Bilder anzuhängen“ unter Einstellungen > Remote-Server ein. Die Zugriffsstufe des Smartphones muss das Senden von Prompts enthalten.
 
-O contexto que o próprio Codex injeta (hooks, skills, contexto do navegador e da IDE) não aparece mais como mensagem sua. Quando duas sessões interativas do Codex rodam na mesma pasta, o yMux mostra a tela em vez de adivinhar a qual conversa o painel pertence.
+Die Liste auf dem Smartphone zeigt jetzt, mit welchem Konto jeder Agent-Bereich läuft, mit Namen und Farbpunkt. Behoben: Zwei in derselben Millisekunde gespeicherte eingefügte Bilder konnten denselben Dateinamen bekommen, und eingefügte .jpg-Bilder werden jetzt ebenfalls aufgeräumt.
 
-Não é preciso atualizar o servidor: o yMux-Server continua na 0.19.0.","Диалоги Codex снова показываются на телефоне как диалог. В Codex 0.160 и новее изменилась разметка файлов сессий, и yMux перестал их узнавать. То же исправление возвращает возобновление сессий Codex после перезапуска и записи Codex в журнале активности.
+Aktualisieren Sie yMux auf jedem Computer und yMux-Server (neu bereitstellen): Bildanhänge brauchen yMux-Server 0.20.0.","Điện thoại giờ có thể đính kèm ảnh vào prompt: tối đa 4 ảnh JPEG hoặc PNG. Điện thoại thu nhỏ ảnh (ảnh HEIC của iPhone được chuyển đổi ngay trên điện thoại); yMux kiểm tra lại từng tệp, xóa siêu dữ liệu như vị trí, lưu vào thư mục ảnh đã dán và gõ đường dẫn của ảnh trước văn bản của bạn. Ảnh được giữ ít nhất 1 giờ.
 
-Список на телефоне больше не хранит значок «нужен ответ» после того, как на вопрос ответили. Запрос подтверждения от Codex или Gemini теперь показывается как «нужен ответ». «x минут назад» теперь считается с начала показанного статуса.
+Tính năng này mặc định tắt. Bật bằng “Cho phép thiết bị đã kết nối đính kèm ảnh vào prompt” trong Cài đặt > Máy chủ từ xa. Mức truy cập của điện thoại phải bao gồm gửi prompt.
 
-Телефон остаётся актуальным, пока окно yMux свёрнуто или скрыто в трей.
+Danh sách trên điện thoại giờ hiện mỗi ngăn tác tử chạy bằng tài khoản nào, kèm tên và chấm màu. Đã sửa: hai ảnh dán được lưu trong cùng một mili giây có thể nhận cùng tên tệp, và các ảnh .jpg đã dán giờ cũng được dọn dẹp.
 
-Контекст, который Codex добавляет сам (хуки, навыки, контекст браузера и IDE), больше не показывается как ваше сообщение. Если в одной папке работают две интерактивные сессии Codex, yMux показывает экран и не гадает, к какому диалогу относится панель.
-
-Обновлять сервер не нужно: yMux-Server остаётся версии 0.19.0.","Codex konuşmaları telefonda yeniden konuşma olarak görünüyor. Codex 0.160 ve sonrası oturum dosyalarını işaretleme biçimini değiştirdi ve yMux onları artık tanımıyordu. Aynı düzeltme, yeniden başlatmadan sonra Codex oturumunun devam ettirilmesini ve etkinlik günlüğündeki Codex kayıtlarını da geri getirir.
-
-Soru yanıtlandıktan sonra telefondaki liste artık “yanıt gerekiyor” rozetini tutmaz. Codex veya Gemini onay istemi artık “yanıt gerekiyor” olarak görünür. “x dakika önce” bilgisi, gösterilen durumun başladığı andan itibaren sayılır.
-
-yMux penceresi simge durumuna küçültüldüğünde veya tepsiye gizlendiğinde de telefon güncel kalır.
-
-Codex’in kendi eklediği bağlam (kancalar, beceriler, tarayıcı ve IDE bağlamı) artık sizin mesajınız olarak gösterilmez. Aynı klasörde iki etkileşimli Codex oturumu çalışırken yMux, bölmenin hangi konuşmaya ait olduğunu tahmin etmek yerine ekranı gösterir.
-
-Sunucuyu güncellemeniz gerekmez: yMux-Server 0.19.0 olarak kalır.","Codex-Unterhaltungen erscheinen auf dem Smartphone wieder als Unterhaltung. Codex 0.160 und neuer haben die Kennzeichnung der Sitzungsdateien geändert, sodass yMux sie nicht mehr erkannte. Dieselbe Korrektur bringt auch das Fortsetzen von Codex-Sitzungen nach einem Neustart und die Codex-Einträge im Aktivitätsprotokoll zurück.
-
-Die Liste auf dem Smartphone behält das Zeichen „braucht eine Antwort“ nicht mehr, wenn die Frage beantwortet wurde. Eine Freigabe-Anfrage von Codex oder Gemini erscheint jetzt als „braucht eine Antwort“. Das „vor x Minuten“ zählt jetzt ab dem Beginn des angezeigten Status.
-
-Das Smartphone bleibt aktuell, auch wenn das yMux-Fenster minimiert oder im Infobereich versteckt ist.
-
-Der Kontext, den Codex selbst einfügt (Hooks, Skills, Browser- und IDE-Kontext), wird nicht mehr als Ihre Nachricht angezeigt. Laufen zwei interaktive Codex-Sitzungen im selben Ordner, zeigt yMux den Bildschirm, statt zu raten, zu welcher Unterhaltung der Bereich gehört.
-
-Ein Server-Update ist nicht nötig: yMux-Server bleibt bei 0.19.0.","Cuộc trò chuyện Codex lại hiện trên điện thoại dưới dạng cuộc trò chuyện. Codex 0.160 trở lên đã đổi cách đánh dấu tệp phiên, nên yMux không còn nhận ra chúng. Bản sửa này cũng khôi phục việc tiếp tục phiên Codex sau khi khởi động lại và các mục Codex trong nhật ký hoạt động.
-
-Danh sách trên điện thoại không còn giữ huy hiệu “cần trả lời” sau khi câu hỏi đã được trả lời. Yêu cầu phê duyệt của Codex hoặc Gemini giờ hiện là “cần trả lời”. Mốc “x phút trước” giờ được tính từ lúc trạng thái đang hiển thị bắt đầu.
-
-Điện thoại luôn được cập nhật khi cửa sổ yMux được thu nhỏ hoặc ẩn xuống khay hệ thống.
-
-Ngữ cảnh do chính Codex chèn vào (hook, skill, ngữ cảnh trình duyệt và IDE) không còn hiện như tin nhắn của bạn. Khi hai phiên Codex tương tác chạy trong cùng một thư mục, yMux hiển thị màn hình thay vì đoán ngăn đó thuộc cuộc trò chuyện nào.
-
-Không cần cập nhật máy chủ: yMux-Server vẫn là 0.19.0."
+Hãy cập nhật cả yMux trên từng máy tính và yMux-Server (triển khai lại): đính kèm ảnh cần yMux-Server 0.20.0."
 Title,4,Text,,yMux,yMux,yMux,yMux,yMux,yMux,yMux,yMux,yMux,yMux,yMux,yMux,yMux
 ShortTitle,5,Text,,,,,,,,,,,,,,
 SortTitle,6,Text,,,,,,,,,,,,,,
