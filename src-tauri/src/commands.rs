@@ -1281,6 +1281,36 @@ pub fn save_scrollback(
     }
 }
 
+/// Would `save_scrollback` write this pane's blob right now? Lets the page
+/// skip serialising a buffer the backend would only throw away (a live agent
+/// pane) or ignore (a resume still unconfirmed). Takes the same
+/// `scrollback_action` decision and performs the same non-write outcomes
+/// (`Delete` removes the file), so what ends up on disk is unchanged;
+/// `save_scrollback` still decides again itself, as the state may move.
+#[tauri::command(async)]
+pub fn scrollback_wanted(
+    webview: Webview,
+    request: Request<'_>,
+    sessions: State<'_, SharedSessions>,
+    pane_id: String,
+) -> YmuxResult<bool> {
+    guard_local(&webview, &request, "scrollback_wanted")?;
+    use crate::agent_sessions::ScrollbackAction;
+    let action = Uuid::parse_str(&pane_id).map_or(ScrollbackAction::Save, |id| {
+        sessions
+            .0
+            .lock()
+            .scrollback_action(id, crate::agent_sessions::now_secs())
+    });
+    match action {
+        ScrollbackAction::Save => Ok(true),
+        ScrollbackAction::Skip => Ok(false),
+        ScrollbackAction::Delete => crate::scrollback::delete_blob(&pane_id)
+            .map(|()| false)
+            .map_err(YmuxError::Io),
+    }
+}
+
 /// Load the persisted scrollback for `pane_id`, or an empty string if none
 /// has been saved yet.
 /// `async`: reads a file that may be megabytes long.

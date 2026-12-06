@@ -22,6 +22,25 @@ describe("formatWorkspaceLabel", () => {
   it("shows 'id: name' for a custom name", () => {
     expect(formatWorkspaceLabel(1, "build", 1)).toBe("1: build");
   });
+
+  it("has no number for an archived workspace (position 0)", () => {
+    expect(formatWorkspaceLabel(4, "build", 0)).toBe("build");
+    expect(formatWorkspaceLabel(4, "workspace-4", 0)).toBe("workspace-4");
+    expect(formatWorkspaceLabel(4, null, 0)).toBe("workspace-4");
+  });
+});
+
+describe("position among visible workspaces", () => {
+  const list = [{ id: 7 }, { id: 3, archived: true }, { id: 9 }];
+  it("skips archived ones", () => {
+    expect(workspacePosition(list, 7)).toBe(1);
+    expect(workspacePosition(list, 9)).toBe(2);
+    expect(workspacePosition(list, 3)).toBe(0);
+    expect(workspacePosition(list, 99)).toBe(0);
+    expect(workspaceIdAtPosition(list, 2)).toBe(9);
+    expect(workspaceIdAtPosition(list, 3)).toBeNull();
+    expect(workspaceIdAtPosition(list, 0)).toBeNull();
+  });
 });
 
 describe("editableWorkspaceName", () => {

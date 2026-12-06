@@ -75,6 +75,7 @@ import {
   isManagedAccount,
   managedAccountRoot,
   normalizeColor,
+  panesNeedingAccountRestart,
   ACCOUNT_NONE,
   setAccountsList,
   toBadge,
@@ -92,7 +93,18 @@ import { fill, gitErrorText } from "../git/worktreeFlow";
 import { isWslExecutable, shellFamilyFromExecutable, type ShellFamily } from "../terminal/shellQuote";
 import { sendRemoteImages } from "../terminal/paste";
 import { showContextMenu, type ContextMenuEntry } from "../menu/ContextMenu";
-import { moveItem } from "./reorder";
+import {
+  cleanCategory,
+  drop as dropInList,
+  moveCategory as moveCategoryInList,
+  normalize as normalizeSections,
+  put as putInList,
+  removeCategory as removeCategoryInList,
+  renameCategory as renameCategoryInList,
+  visible as visibleWorkspaces,
+  visibleCount,
+  type DropTarget,
+} from "./sections";
 import {
   newlyWaitingPanes,
   noLongerWaitingPanes,
@@ -142,7 +154,7 @@ import { addTask } from "../office/heroModel";
 import { funStore } from "../office/funStore";
 import type { OfficeFloor } from "../office/OfficeView";
 import type { Waiting } from "../office/officeQueue";
-import { launchableAgents, switchAccountCommand } from "./agentLaunch";
+import { accountRestartCommand, launchableAgents, switchAccountCommand } from "./agentLaunch";
 import { handoffStep, type Handoff } from "./handoff";
 import { openDiffReview } from "../diff/DiffReview";
 import { activityApi } from "../ipc/bridge";
@@ -283,7 +295,16 @@ export class WorkspaceManager {
     setAccountsList(config.accounts ?? []);
     // The AUTO badge (and its answer log) lives in the title row.
     onAutoContinueChange(() => this.refreshAccountTitles());
+    // The list is kept in display order (sections.ts), so settle it once
+    // before anything renders; the active workspace is never an archived one.
+    this.normalizeInPlace();
     this.activeId = config.active_workspace;
+    if (this.config.workspaces.find((w) => w.id === this.activeId)?.archived) {
+      const first = visibleWorkspaces(this.config.workspaces)[0] ?? this.config.workspaces[0];
+      this.activeId = first.id;
+      if (first.archived) this.applyList(putInList(this.config.workspaces, first.id, { archived: false }));
+      this.config.active_workspace = first.id;
+    }
     this.orderShellsByDefault();
     this.sweepClosedLeftovers();
     setQuotaSwitchHandler((paneId) => void this.switchAccountFor(paneId));
@@ -526,6 +547,11 @@ export class WorkspaceManager {
   async activate(id: number, seedRoot?: LayoutNode): Promise<void> {
     if (id < 1) return;
     let created = false;
+    // The active workspace is never archived: opening one restores it.
+    let restored = false;
+    if (this.config.workspaces.find((w) => w.id === id)?.archived) {
+      restored = this.applyList(putInList(this.config.workspaces, id, { archived: false }));
+    }
     if (!this.workspaceContainers.has(id)) {
       created = true;
       // New workspace on demand: seed an empty pane with the default shell.
@@ -538,6 +564,7 @@ export class WorkspaceManager {
         root: seedRoot ?? paneNode(newPane(defaultShell)),
       };
       this.config.workspaces.push(ws);
+      this.normalizeInPlace();
       const el = document.createElement("div");
       el.className = "workspace";
       el.dataset.workspaceId = String(id);
@@ -555,6 +582,8 @@ export class WorkspaceManager {
     this.activeId = id;
     this.emitBroadcast();
     this.config.active_workspace = id;
+    // Before hydration, which can take seconds: the panel must show it now.
+    if (restored) this.onWorkspacesChangeCb?.();
 
     const next = this.workspaceContainers.get(id)!;
     next.style.display = "flex";
@@ -591,20 +620,110 @@ export class WorkspaceManager {
     this.onWorkspacesChangeCb = cb;
   }
 
-  /// Reorder the workspace list: move the workspace at `fromIndex` so it lands
-  /// before the one at `insertBefore` (`workspaces.length` = move to the end).
-  /// Display order *is* `config.workspaces` order, which TOML's
-  /// `[[workspaces]]` array preserves — so this needs no model change. Ids are
-  /// untouched; the shown number is positional, so numbers re-flow with the move.
-  /// Returns whether anything actually moved.
-  moveWorkspace(fromIndex: number, insertBefore: number): boolean {
-    const next = moveItem(this.config.workspaces, fromIndex, insertBefore);
+  /// Put the list into display order (sections.ts) in place — the `workspaces`
+  /// getter hands out this live array and the workspace objects keep identity.
+  private normalizeInPlace(): void {
+    const list = this.config.workspaces;
+    const next = normalizeSections(list);
+    if (next.some((w, i) => w !== list[i])) list.splice(0, list.length, ...next);
+  }
+
+  /// Adopt the result of a pure sections.ts operation (a list of copies) onto
+  /// the live workspace objects, in its order. False when it was null.
+  private applyList(next: Workspace[] | null): boolean {
     if (!next) return false;
-    // Mutate in place — the `workspaces` getter hands out this live array.
-    this.config.workspaces.splice(0, this.config.workspaces.length, ...next);
+    const byId = new Map(this.config.workspaces.map((w) => [w.id, w]));
+    const out: Workspace[] = [];
+    for (const n of next) {
+      const o = byId.get(n.id);
+      if (!o) continue;
+      if ((o.category ?? "") !== (n.category ?? "")) o.category = n.category ?? "";
+      if (!!o.favorite !== !!n.favorite) o.favorite = !!n.favorite;
+      if (!!o.archived !== !!n.archived) o.archived = !!n.archived;
+      out.push(o);
+    }
+    this.config.workspaces.splice(0, this.config.workspaces.length, ...out);
+    return true;
+  }
+
+  /// Tell the panel and save, after a real change to the list.
+  private listChanged(): void {
     this.onWorkspacesChangeCb?.();
     this.persistDebounced();
-    return true;
+  }
+
+  /// Star / unstar. An unstarred workspace returns to its category.
+  toggleFavorite(id: number): boolean {
+    const w = this.config.workspaces.find((x) => x.id === id);
+    if (!w || w.archived) return false;
+    const done = this.applyList(putInList(this.config.workspaces, id, { favorite: !w.favorite }));
+    if (done) this.listChanged();
+    return done;
+  }
+
+  /// Set a workspace's category ("" = none). On a favourite it only changes
+  /// where it goes when unstarred.
+  setCategory(id: number, name: string): boolean {
+    const done = this.applyList(
+      putInList(this.config.workspaces, id, { category: cleanCategory(name) }),
+    );
+    if (done) this.listChanged();
+    return done;
+  }
+
+  /// Drag-and-drop: move `id` into `target`, before workspace `beforeId` when
+  /// that sits in the target section. False for a drop that changes nothing.
+  dropWorkspace(id: number, target: DropTarget, beforeId: number | null): boolean {
+    const done = this.applyList(dropInList(this.config.workspaces, id, target, beforeId));
+    if (done) this.listChanged();
+    return done;
+  }
+
+  moveCategory(name: string, dir: -1 | 1): boolean {
+    const done = this.applyList(moveCategoryInList(this.config.workspaces, name, dir));
+    if (done) this.listChanged();
+    return done;
+  }
+
+  renameCategory(from: string, to: string): boolean {
+    const done = this.applyList(renameCategoryInList(this.config.workspaces, from, to));
+    if (done) this.listChanged();
+    return done;
+  }
+
+  removeCategory(name: string): boolean {
+    const done = this.applyList(removeCategoryInList(this.config.workspaces, name));
+    if (done) this.listChanged();
+    return done;
+  }
+
+  /// Hide workspace `id` in the archive. Nothing is disposed: its panes and
+  /// agents keep running. Refused for the last visible workspace. Archiving the
+  /// active one first switches to a visible neighbour.
+  async archiveWorkspace(id: number): Promise<boolean> {
+    const list = this.config.workspaces;
+    const target = list.find((w) => w.id === id);
+    if (!target || target.archived || visibleCount(list) <= 1) return false;
+    if (this.activeId === id) {
+      const vis = visibleWorkspaces(list);
+      const at = vis.findIndex((w) => w.id === id);
+      const neighbour = vis[at + 1] ?? vis[at - 1];
+      await this.activate(neighbour.id);
+      // Re-resolved after the await: the list may have changed meanwhile.
+      const now = this.config.workspaces.find((w) => w.id === id);
+      if (!now || now.archived || this.activeId === id || visibleCount(this.config.workspaces) <= 1) return false;
+    }
+    this.broadcast.off(id);
+    const done = this.applyList(putInList(this.config.workspaces, id, { archived: true }));
+    if (done) this.listChanged();
+    return done;
+  }
+
+  /// Bring an archived workspace back to its category. Does not switch to it.
+  restoreWorkspace(id: number): boolean {
+    const done = this.applyList(putInList(this.config.workspaces, id, { archived: false }));
+    if (done) this.listChanged();
+    return done;
   }
 
   /// Lowest unused positive workspace id, so the bar numbering stays compact
@@ -624,13 +743,18 @@ export class WorkspaceManager {
     return id;
   }
 
+  /// The only visible workspace: it can be neither deleted nor archived (an
+  /// archived one can always be deleted).
+  private isLastVisible(ws: Workspace): boolean {
+    return !ws.archived && visibleCount(this.config.workspaces) <= 1;
+  }
+
   /// Delete workspace `id`, disposing its panes (killing their PTYs). Refuses
   /// to delete the last remaining workspace. If the deleted workspace was
   /// active, switches to the first remaining one.
   async deleteWorkspace(id: number): Promise<void> {
-    if (this.config.workspaces.length <= 1) return;
     const target = this.config.workspaces.find((w) => w.id === id);
-    if (!target) return;
+    if (!target || this.isLastVisible(target)) return;
     // One confirm for the whole workspace when any of its panes runs an agent.
     const running = liveAgentNames(this._agents, panes(target.root).map((p) => p.id));
     if (
@@ -654,9 +778,8 @@ export class WorkspaceManager {
     if (!(await this.confirmCloseEditors(editors, cold.map((c) => c.entry)))) return;
     await Promise.all(cold.map((c) => api.deleteEditorDraft(c.paneId).catch(() => {})));
     // Re-resolved after the await: the list may have changed meanwhile.
-    if (this.config.workspaces.length <= 1) return;
     const idx = this.config.workspaces.findIndex((w) => w.id === id);
-    if (idx < 0) return;
+    if (idx < 0 || this.isLastVisible(this.config.workspaces[idx])) return;
 
     // Capture before the workspace is spliced out below — once it's gone,
     // its layout tree (and every pane's worktree_path) is gone with it.
@@ -693,7 +816,7 @@ export class WorkspaceManager {
     if (this.activeId === id) {
       // The active container is gone; activate() skips hiding it (guarded) and
       // shows the neighbour instead.
-      await this.activate(this.config.workspaces[0].id);
+      await this.activate((visibleWorkspaces(this.config.workspaces)[0] ?? this.config.workspaces[0]).id);
     }
     this.onWorkspacesChangeCb?.();
     this.persistDebounced();
@@ -861,7 +984,7 @@ export class WorkspaceManager {
         workspaceAccount: this.workspaceAccountOfPane(spec.id),
       }),
       beforeSpawn: () => this.flushPendingSave(),
-      onAccountChange: (account) => this.setPaneAccount(spec.id, account),
+      onAccountChange: (account) => this.choosePaneAccount(spec.id, account),
       onAttention: (msg) => this.handleAttention(spec.id, msg),
       openInViewer: (path) => this.openFileInViewerTab(path, spec.id),
       isVisible: () => this.isPaneVisible(spec.id),
@@ -1122,7 +1245,7 @@ export class WorkspaceManager {
             const pane = this.findPaneById(paneId);
             if (pane instanceof TerminalPane) pane.setBgColor(color);
           },
-          onAccountChange: (paneId, account) => this.setPaneAccount(paneId, account),
+          onAccountChange: (paneId, account) => this.choosePaneAccount(paneId, account),
           accountBadgeOf: (paneId) => this.accountBadgeFor(paneId),
           onHotKeySubmit: (paneId) => {
             const pane = this.findPaneById(paneId);
@@ -1220,6 +1343,7 @@ export class WorkspaceManager {
       { label: t("menu.paste"), onSelect: () => void pane.paste() },
       "separator",
       { label: t("shortcut.queuePrompt"), onSelect: () => this.openQueueDialogFor(paneId) },
+      { label: t("account.restartTerminal"), onSelect: () => void this.restartTerminal(paneId) },
       {
         label: this.isBroadcasting() ? t("broadcast.stop") : t("shortcut.broadcast"),
         onSelect: () => this.toggleBroadcast(),
@@ -1717,7 +1841,7 @@ export class WorkspaceManager {
   /// workspace, then a tab group beside the whole workspace. Returns the
   /// workspace they landed in, or null when nothing worked.
   private async placeFanout(specs: PaneSpec[], newWorkspace: boolean): Promise<number | null> {
-    const room = () => this.config.workspaces.length < MAX_WORKSPACES;
+    const room = () => visibleCount(this.config.workspaces) < MAX_WORKSPACES;
     const separate = newWorkspace && room();
     const layout = fanoutLayout(specs, newWorkspace && !separate);
 
@@ -2604,7 +2728,10 @@ export class WorkspaceManager {
   /// Every workspace as a floor of the office, with how many of its agents
   /// wait for the user and how many work.
   private officeFloors(): OfficeFloor[] {
-    return this.config.workspaces.map((ws) => {
+    const shown = visibleCount(this.config.workspaces);
+    let hidden = 0;
+    const floors: OfficeFloor[] = [];
+    for (const ws of this.config.workspaces) {
       let waiting = 0;
       let working = 0;
       const walk = (n: LayoutNode): void => {
@@ -2619,14 +2746,21 @@ export class WorkspaceManager {
         }
       };
       walk(ws.root);
-      return {
+      // An archived workspace has a floor only while an agent there needs
+      // attention or works; its floor number follows the visible ones.
+      if (ws.archived) {
+        if (waiting + working === 0) continue;
+        hidden += 1;
+      }
+      floors.push({
         id: ws.id,
         label: formatWorkspaceLabel(ws.id, ws.name ?? null, this.workspacePosition(ws.id)),
-        position: this.workspacePosition(ws.id),
+        position: ws.archived ? shown + hidden : this.workspacePosition(ws.id),
         waiting,
         working,
-      };
-    });
+      });
+    }
+    return floors;
   }
 
   /// Agents waiting for the user, in every workspace, with since when.
@@ -3296,6 +3430,133 @@ export class WorkspaceManager {
     return this.accounts.find((a) => a.id === id)?.name || id;
   }
 
+  /// The command that starts agent `kind` again in a restarted shell of
+  /// `paneId`, or null when it has no launcher there. The bare agent, unless
+  /// the pane's own startup command shows it ran with the permission-bypass
+  /// arguments: restarting under another account never grants them.
+  private agentRestartLauncher(paneId: Uuid, kind: string, detected: readonly DetectedAgent[]): string | null {
+    const family = this.paneShellFamily(paneId);
+    const agent = launchableAgents(detected, family).find((l) => l.agent.id === kind)?.agent;
+    return agent ? switchAccountCommand(agent, family, this.getPaneSpec(paneId)?.startup_cmd) : null;
+  }
+
+  /// A user's account choice for one pane (settings dialog): applies it, then
+  /// offers to restart the terminal if that left it running under another
+  /// account. Internal callers (`switchAccountFor`, `removeAccount`) use
+  /// `setPaneAccount` and never ask.
+  choosePaneAccount(paneId: Uuid, account: string): void {
+    const before = this.getPaneSpec(paneId)?.account ?? "";
+    this.setPaneAccount(paneId, account);
+    if (before !== account) void this.offerAccountRestart([paneId]);
+  }
+
+  /// Same for a workspace's default account (right-click menu).
+  chooseWorkspaceAccount(wsId: number, account: string): void {
+    if (this.getWorkspaceAccount(wsId) === account) return;
+    this.setWorkspaceAccount(wsId, account);
+    const ws = this.config.workspaces.find((w) => w.id === wsId);
+    if (ws) void this.offerAccountRestart(panes(ws.root).map((p) => p.id));
+  }
+
+  /// The running terminals among `paneIds` whose PTY was started under another
+  /// account than the one configured now. A pane that is not spawned or whose
+  /// shell exited is not among them: its next start reads the config.
+  private accountRestartTargets(paneIds: readonly Uuid[]): TerminalPane[] {
+    const found: TerminalPane[] = [];
+    for (const id of paneIds) {
+      const pane = this.findPaneById(id);
+      if (pane instanceof TerminalPane) found.push(pane);
+    }
+    const ids = new Set<string>(
+      panesNeedingAccountRestart(
+        found.map((p) => ({ id: p.id, badgeId: this.accountBadgeOnly(p.id)?.id ?? null, liveId: p.liveAccountId() })),
+      ),
+    );
+    return found.filter((p) => ids.has(p.id));
+  }
+
+  /// What a restart does to the agents in `paneIds`, as paragraphs for the
+  /// confirm dialog: which start again, which are busy, which cannot.
+  private restartAgentNotes(paneIds: readonly Uuid[], detected: readonly DetectedAgent[]): string[] {
+    const leads = paneIds.flatMap((id) => {
+      const lead = this._agents[id]?.lead;
+      return lead ? [{ id, lead }] : [];
+    });
+    if (leads.length === 0) return [];
+    const names = (rows: typeof leads): string =>
+      joinAgentNames(rows.map((r) => agentDisplayName(r.lead.kind)));
+    const notes = [fill(t("account.restartAgents"), { list: names(leads) })];
+    const busy = leads.filter((r) => r.lead.status === "working" || r.lead.status === "waiting");
+    if (busy.length) notes.push(fill(t("account.restartBusy"), { list: names(busy) }));
+    const lost = leads.filter(
+      (r) => accountRestartCommand(true, this.agentRestartLauncher(r.id, r.lead.kind, detected)).agentLost,
+    );
+    if (lost.length) notes.push(fill(t("account.restartNoLauncher"), { list: names(lost) }));
+    return notes;
+  }
+
+  private accountRestartAsking = false;
+
+  /// After an account choice: one dialog for every affected terminal, "restart
+  /// now" or "later" (Esc counts as later; the pending badge stays and
+  /// "Restart terminal" applies it afterwards).
+  private async offerAccountRestart(paneIds: readonly Uuid[]): Promise<void> {
+    if (this.accountRestartAsking || this.accountRestartTargets(paneIds).length === 0) return;
+    this.accountRestartAsking = true;
+    try {
+      const detected = await api.detectAgents().catch(() => []);
+      // The picker was open for a while; ask about what is true now.
+      const ids = this.accountRestartTargets(paneIds).map((p) => p.id);
+      if (ids.length === 0) return;
+      const text = [
+        fill(t("account.restartIntro"), { n: String(ids.length) }),
+        ...this.restartAgentNotes(ids, detected),
+      ].join("\n\n");
+      const answer = await askChoice(text, null, [
+        { id: "later", label: t("account.restartLater") },
+        { id: "now", label: t("account.restartNow"), primary: true },
+      ]);
+      if (answer?.id !== "now") return;
+      for (const id of ids) {
+        // Re-read after every await: the pane may be closed, exited, changed
+        // account again, or have a different agent by now.
+        if (this.accountRestartTargets([id]).length === 0) continue;
+        await this.restartPane(id, detected);
+      }
+    } finally {
+      this.accountRestartAsking = false;
+    }
+  }
+
+  /// Replace `paneId`'s shell with a fresh one under its configured account,
+  /// starting its lead agent again (fresh conversation: it belongs to the old
+  /// account) or, with no agent or no launcher for it, the pane's own startup
+  /// command. A failure is a toast; the configured account stays as chosen.
+  private async restartPane(paneId: Uuid, detected: readonly DetectedAgent[]): Promise<boolean> {
+    const pane = this.findPaneById(paneId);
+    if (!(pane instanceof TerminalPane)) return false;
+    const lead = this._agents[paneId]?.lead;
+    const launcher = lead ? this.agentRestartLauncher(paneId, lead.kind, detected) : null;
+    const ok = await pane.respawn(accountRestartCommand(!!lead, launcher).command);
+    if (!ok) showToast(fill(t("account.restartFailed"), { pane: this.tabLabelFor(paneId) }));
+    return ok;
+  }
+
+  /// "Restart terminal" (context menu, palette): always confirms, since it
+  /// closes whatever runs in the terminal.
+  async restartTerminal(paneId: Uuid): Promise<void> {
+    if (!(this.findPaneById(paneId) instanceof TerminalPane)) return;
+    const detected = await api.detectAgents().catch(() => []);
+    const text = [t("account.restartPlain"), ...this.restartAgentNotes([paneId], detected)].join("\n\n");
+    if (!(await askConfirm(text, t("account.restartNow")))) return;
+    await this.restartPane(paneId, detected);
+  }
+
+  restartTerminalFocused(): void {
+    const id = this.activePaneId();
+    if (id) void this.restartTerminal(id);
+  }
+
   /// "Switch account...": pick another account, then close the pane's agent,
   /// respawn the pane's shell under that account (the same `setPaneAccount` +
   /// `spawn_pane` env path as a manual account change, which also reconciles
@@ -3307,11 +3568,7 @@ export class WorkspaceManager {
     if (!(pane instanceof TerminalPane) || !alert) return;
     const agent = agentDisplayName(alert.kind);
     const detected = await api.detectAgents().catch(() => []);
-    const family = this.paneShellFamily(paneId);
-    const agentInfo = launchableAgents(detected, family).find((l) => l.agent.id === alert.kind)?.agent;
-    // The bare agent, unless the pane's own startup command shows it ran with
-    // the permission-bypass arguments: switching accounts never grants them.
-    const command = agentInfo ? switchAccountCommand(agentInfo, family, this.getPaneSpec(paneId)?.startup_cmd) : null;
+    const command = this.agentRestartLauncher(paneId, alert.kind, detected);
     if (!command) {
       showToast(fill(t("quota.noLauncher"), { agent }));
       return;

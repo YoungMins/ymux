@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { agentCommand, launchableAgents, startedWithBypass, switchAccountCommand } from "./agentLaunch";
+import {
+  accountRestartCommand,
+  agentCommand,
+  launchableAgents,
+  startedWithBypass,
+  switchAccountCommand,
+} from "./agentLaunch";
 import type { DetectedAgent } from "../types";
 
 const onPath = (over: Partial<DetectedAgent> = {}): DetectedAgent => ({
@@ -99,5 +105,18 @@ describe("switchAccountCommand", () => {
     const mac = onPath({ path: "/opt/homebrew/bin/claude" });
     expect(switchAccountCommand(mac, "posix", null)).toBe("'/opt/homebrew/bin/claude'");
     expect(switchAccountCommand(onPath({ powershell_only: true }), "cmd", null)).toBeNull();
+  });
+});
+
+describe("accountRestartCommand", () => {
+  it("restarts the lead agent with its launcher", () => {
+    expect(accountRestartCommand(true, "claude")).toEqual({ command: "claude", agentLost: false });
+  });
+  it("falls back to the pane's startup command when the agent has no launcher", () => {
+    expect(accountRestartCommand(true, null)).toEqual({ command: null, agentLost: true });
+  });
+  it("types nothing for a pane with no lead agent", () => {
+    expect(accountRestartCommand(false, "claude")).toEqual({ command: null, agentLost: false });
+    expect(accountRestartCommand(false, null)).toEqual({ command: null, agentLost: false });
   });
 });

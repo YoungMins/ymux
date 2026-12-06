@@ -646,6 +646,12 @@ export const api = {
   saveScrollback: (id: Uuid, blob: string): Promise<void> =>
     call("save_scrollback", { paneId: id, blob }),
 
+  /// Whether `saveScrollback` would write this pane's blob now (false for a
+  /// live agent pane or a resume still unconfirmed), so the page can skip
+  /// serialising. The backend still re-decides on the save itself.
+  scrollbackWanted: (id: Uuid): Promise<boolean> =>
+    call("scrollback_wanted", { paneId: id }),
+
   /// Load the persisted scrollback for a pane, or "" if none was saved.
   loadScrollback: (id: Uuid): Promise<string> =>
     call("load_scrollback", { paneId: id }),

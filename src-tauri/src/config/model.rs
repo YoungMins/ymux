@@ -518,6 +518,16 @@ pub struct Workspace {
     /// workspaces list, so `merge_layouts_from` already carries it.
     #[serde(default)]
     pub account: String,
+    /// Panel section this workspace is listed under; empty = uncategorised.
+    /// Categories are just the names in use (no separate list).
+    #[serde(default)]
+    pub category: String,
+    /// Pinned to the top "favourites" section (keeps its category).
+    #[serde(default)]
+    pub favorite: bool,
+    /// Hidden in the panel's archive; its panes keep running.
+    #[serde(default)]
+    pub archived: bool,
 }
 
 impl Workspace {
@@ -527,6 +537,9 @@ impl Workspace {
             name: name.into(),
             root: LayoutNode::Pane(PaneSpec::new_default()),
             account: String::new(),
+            category: String::new(),
+            favorite: false,
+            archived: false,
         }
     }
 
@@ -1021,6 +1034,9 @@ mod tests {
             id: 1,
             name: "main".into(),
             account: String::new(),
+            category: String::new(),
+            favorite: false,
+            archived: false,
             root: LayoutNode::Split {
                 direction: SplitDir::Horizontal,
                 ratio: 0.5,
@@ -1638,6 +1654,9 @@ mod tests {
                 id: 1,
                 name: "main".into(),
                 account: String::new(),
+                category: String::new(),
+                favorite: false,
+                archived: false,
                 root: LayoutNode::Split {
                     direction: SplitDir::Horizontal,
                     ratio: 0.5,
@@ -1968,6 +1987,9 @@ shell = "PowerShell 7"
                 id: 1,
                 name: "test".into(),
                 account: String::new(),
+                category: String::new(),
+                favorite: false,
+                archived: false,
                 root: LayoutNode::Pane(spec.clone()),
             }],
             notify_on_bell: true,
@@ -2339,6 +2361,9 @@ shell = "PowerShell 7"
                 id: 1,
                 name: "main".into(),
                 account: String::new(),
+                category: String::new(),
+                favorite: false,
+                archived: false,
                 root: LayoutNode::Split {
                     direction: SplitDir::Horizontal,
                     ratio: 0.5,
@@ -2660,5 +2685,40 @@ shell = "cmd"
             assert!(!cfg.pin_pane_shells());
             assert_eq!(cfg.workspaces[0].panes()[0].shell, "");
         }
+    }
+
+    #[test]
+    fn workspace_sections_roundtrip_merge_and_old_defaults() {
+        let mut config = Config::default();
+        let ws = &mut config.workspaces[0];
+        ws.category = "Work".into();
+        ws.favorite = true;
+        ws.archived = true;
+        let toml_str = toml::to_string_pretty(&config).unwrap();
+        let loaded: Config = toml::from_str(&toml_str).unwrap();
+        let w = &loaded.workspaces[0];
+        assert_eq!(w.category, "Work");
+        assert!(w.favorite && w.archived);
+
+        // The frontend's layout save carries them through the merge.
+        let mut backend = Config::default();
+        backend.merge_layouts_from(loaded);
+        let w = &backend.workspaces[0];
+        assert_eq!(w.category, "Work");
+        assert!(w.favorite && w.archived);
+
+        // A config written before the fields existed loads with defaults.
+        let mut old = toml::to_string_pretty(&Config::default()).unwrap();
+        for key in ["category", "favorite", "archived"] {
+            old = old
+                .lines()
+                .filter(|l| !l.trim_start().starts_with(key))
+                .collect::<Vec<_>>()
+                .join("\n");
+        }
+        let loaded: Config = toml::from_str(&old).unwrap();
+        let w = &loaded.workspaces[0];
+        assert_eq!(w.category, "");
+        assert!(!w.favorite && !w.archived);
     }
 }

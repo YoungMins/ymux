@@ -6,6 +6,7 @@ import {
   clearAccountRefs,
   effectiveAccount,
   isAccountPending,
+  panesNeedingAccountRestart,
   newAccountId,
   nextAccountColor,
   nextAccountName,
@@ -84,15 +85,32 @@ describe("clearAccountRefs", () => {
 });
 
 describe("isAccountPending", () => {
-  it("is false before the PTY has spawned or with no account", () => {
+  it("is false while no PTY runs, whatever is configured", () => {
     expect(isAccountPending("a", null)).toBe(false);
-    expect(isAccountPending(null, "a")).toBe(false);
     expect(isAccountPending(null, null)).toBe(false);
   });
-  it("is true only when the configured account differs from the one it ran under", () => {
+  it("is true when the configured account differs from the one it ran under", () => {
     expect(isAccountPending("a", "a")).toBe(false);
     expect(isAccountPending("b", "a")).toBe(true);
     expect(isAccountPending("a", "")).toBe(true);
+  });
+  it("counts switching away from an account to no account, and none to none", () => {
+    expect(isAccountPending(null, "a")).toBe(true);
+    expect(isAccountPending(null, "")).toBe(false);
+  });
+});
+
+describe("panesNeedingAccountRestart", () => {
+  it("picks running panes whose effective account changed, either direction", () => {
+    const rows = [
+      { id: "same", badgeId: "a", liveId: "a" },
+      { id: "to-b", badgeId: "b", liveId: "a" },
+      { id: "to-none", badgeId: null, liveId: "a" },
+      { id: "from-none", badgeId: "a", liveId: "" },
+      { id: "none-stays", badgeId: null, liveId: "" },
+      { id: "not-running", badgeId: "b", liveId: null },
+    ];
+    expect(panesNeedingAccountRestart(rows)).toEqual(["to-b", "to-none", "from-none"]);
   });
 });
 

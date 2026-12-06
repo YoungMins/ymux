@@ -78,6 +78,11 @@ export function builtinCommands(manager: WorkspaceManager): CommandDef[] {
       action: () => manager.queuePromptFocused(),
     },
     {
+      id: "pane.restartTerminal",
+      label: () => t("account.restartTerminal"),
+      action: () => manager.restartTerminalFocused(),
+    },
+    {
       id: "workspace.broadcast",
       label: () => t(manager.isBroadcasting() ? "broadcast.stop" : "shortcut.broadcast"),
       keybinding: "Ctrl+Shift+B",
@@ -257,6 +262,25 @@ export function builtinCommands(manager: WorkspaceManager): CommandDef[] {
       id: "workspace.delete",
       label: () => t("workspace.deleteWorkspace"),
       action: () => void manager.deleteWorkspace(manager.activeIdValue),
+    },
+    {
+      id: "workspace.favorite",
+      label: () => t("workspace.favToggle"),
+      action: () => void manager.toggleFavorite(manager.activeIdValue),
+    },
+    {
+      id: "workspace.category",
+      label: () => t("workspace.categorySet"),
+      action: async () => {
+        const wsId = manager.activeIdValue;
+        const next = await askText(t("workspace.categoryPrompt"), manager.active.category ?? "");
+        if (next !== null) manager.setCategory(wsId, next);
+      },
+    },
+    {
+      id: "workspace.archive",
+      label: () => t("workspace.archiveAction"),
+      action: () => void manager.archiveWorkspace(manager.activeIdValue),
     },
     ...Array.from({ length: 9 }, (_, i) => ({
       id: `workspace.${i + 1}`,

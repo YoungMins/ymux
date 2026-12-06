@@ -289,6 +289,7 @@ fn main() {
             ymux_lib::commands::open_path,
             ymux_lib::commands::notify,
             ymux_lib::commands::save_scrollback,
+            ymux_lib::commands::scrollback_wanted,
             ymux_lib::commands::load_scrollback,
             ymux_lib::commands::delete_scrollback,
             ymux_lib::commands::save_editor_draft,

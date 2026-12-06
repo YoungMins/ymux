@@ -68,3 +68,15 @@ export function switchAccountCommand(
 ): string | null {
   return agentCommand(agent, family, startedWithBypass(agent, startupCmd));
 }
+
+/// What an account restart types into the new shell. A pane with a lead agent
+/// starts it again (`launcher` = `switchAccountCommand`); with no launcher for
+/// it (`agentLost`) or no lead, the command is null: the shell comes up with
+/// the pane's own startup command, as after any restart.
+export function accountRestartCommand(
+  hasLead: boolean,
+  launcher: string | null,
+): { command: string | null; agentLost: boolean } {
+  if (!hasLead) return { command: null, agentLost: false };
+  return { command: launcher, agentLost: launcher === null };
+}

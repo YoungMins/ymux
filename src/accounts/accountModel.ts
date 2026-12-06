@@ -93,11 +93,22 @@ export function effectiveAccount(
   return accounts.find((a) => a.id === id) ?? null;
 }
 
-/// The configured account (`badgeId`, null = none) differs from the one the
-/// PTY was started under (`ranAccountId`, null = not spawned yet). A running
-/// process keeps its environment, so a mismatch needs a respawn to apply.
-export function isAccountPending(badgeId: string | null, ranAccountId: string | null): boolean {
-  return badgeId !== null && ranAccountId !== null && ranAccountId !== badgeId;
+/// The configured account (`badgeId`, null = no account) differs from the one
+/// the running PTY was started under (`liveId`: the account id, "" = started
+/// with none, null = no PTY running, which nothing can be pending for: the
+/// next start reads the config). A running process keeps its environment, so
+/// a mismatch needs a respawn to apply, in both directions (to and from "no
+/// account").
+export function isAccountPending(badgeId: string | null, liveId: string | null): boolean {
+  return liveId !== null && liveId !== (badgeId ?? "");
+}
+
+/// The panes a changed account choice leaves running under the old account:
+/// each pane's configured badge id and `liveAccountId()` (null = no PTY).
+export function panesNeedingAccountRestart(
+  panes: readonly { id: string; badgeId: string | null; liveId: string | null }[],
+): string[] {
+  return panes.filter((p) => isAccountPending(p.badgeId, p.liveId)).map((p) => p.id);
 }
 
 export function toBadge(a: AccountProfile | null): AccountBadge | null {

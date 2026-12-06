@@ -5,33 +5,51 @@ function isCustomName(id: number, name: string | null | undefined): name is stri
   return !!name && name !== `workspace-${id}` && name !== "main";
 }
 
-/// The number users see and type is the workspace's 1-based POSITION in the
-/// panel (`config.workspaces` order), never its persistent `id` — ids have gaps
-/// after a delete and keep keying scrollback/notes/drafts. Returns 0 if absent.
+/// The number users see and type is the workspace's 1-based POSITION among the
+/// VISIBLE workspaces in the panel (`config.workspaces` order, archived ones
+/// skipped), never its persistent `id` — ids have gaps after a delete and keep
+/// keying scrollback/notes/drafts. Returns 0 if absent or archived (an
+/// archived workspace has no number).
 export function workspacePosition(
-  workspaces: readonly { id: number }[],
+  workspaces: readonly { id: number; archived?: boolean }[],
   id: number,
 ): number {
-  return workspaces.findIndex((w) => w.id === id) + 1;
+  let n = 0;
+  for (const w of workspaces) {
+    if (w.archived) continue;
+    n += 1;
+    if (w.id === id) return n;
+  }
+  return 0;
 }
 
-/// Inverse of `workspacePosition`: the id at 1-based `position`, or null when
-/// out of range (Ctrl+Alt+N with fewer than N workspaces does nothing).
+/// Inverse of `workspacePosition`: the id at 1-based `position` among the
+/// visible workspaces, or null when out of range (Ctrl+Alt+N with fewer than N
+/// workspaces does nothing). Never an archived one.
 export function workspaceIdAtPosition(
-  workspaces: readonly { id: number }[],
+  workspaces: readonly { id: number; archived?: boolean }[],
   position: number,
 ): number | null {
-  return workspaces[position - 1]?.id ?? null;
+  if (!Number.isInteger(position) || position < 1) return null;
+  let n = 0;
+  for (const w of workspaces) {
+    if (w.archived) continue;
+    n += 1;
+    if (n === position) return w.id;
+  }
+  return null;
 }
 
 /// Label for a workspace tab/row: `"1: build"` when custom-named, else `"1"`.
 /// `position` is the number shown; `id` only identifies the auto-assigned
-/// `workspace-<id>` default name (an "unnamed" sentinel, never displayed).
+/// `workspace-<id>` default name (an "unnamed" sentinel). With position 0 (an
+/// archived workspace) there is no number: the bare name, or `workspace-<id>`.
 export function formatWorkspaceLabel(
   id: number,
   name: string | null | undefined,
   position: number,
 ): string {
+  if (position < 1) return isCustomName(id, name) ? name : `workspace-${id}`;
   return isCustomName(id, name) ? `${position}: ${name}` : String(position);
 }
 

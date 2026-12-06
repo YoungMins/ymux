@@ -21,6 +21,8 @@ export function paintPaneTitle(
   el.replaceChildren(document.createTextNode(text));
   if (paneId && isAutoContinue(paneId)) el.appendChild(autoBadge(paneId));
   if (badge) el.appendChild(accountSpan(badge, pending));
+  // Switched to "no account" but still running under the old one: say so.
+  else if (pending) el.appendChild(accountSpan({ id: "", name: t("account.none"), color: "" }, true));
   const mark = paneId ? quotaMarkOf(paneId) : undefined;
   if (paneId && mark) el.appendChild(quotaChip(paneId, mark));
 }

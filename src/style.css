@@ -1626,6 +1626,7 @@ body,
 }
 
 .workspace-panel__note-btn,
+.workspace-panel__star,
 .workspace-panel__del {
   flex: 0 0 auto;
   background: transparent;
@@ -1646,22 +1647,159 @@ body,
 }
 
 .workspace-panel__row:hover .workspace-panel__note-btn,
+.workspace-panel__row:hover .workspace-panel__star,
 .workspace-panel__row:hover .workspace-panel__del,
 .workspace-panel__row:focus-within .workspace-panel__note-btn,
+.workspace-panel__row:focus-within .workspace-panel__star,
 .workspace-panel__row:focus-within .workspace-panel__del {
   opacity: 0.55;
 }
 
 .workspace-panel__row .workspace-panel__note-btn:hover,
+.workspace-panel__row .workspace-panel__star:hover,
 .workspace-panel__row .workspace-panel__del:hover {
   opacity: 1;
   background: var(--bg-hover);
   color: var(--accent);
 }
 
-.workspace-panel__note-btn--has-notes {
+.workspace-panel__note-btn--has-notes,
+.workspace-panel__row .workspace-panel__star--on {
   opacity: 1;
   color: var(--accent);
+}
+
+/* Buttons that are not showing give their width to the name. Zero width, not
+   `display: none`: they must stay focusable (Tab, and the focus restored after
+   a rebuild). */
+.workspace-panel__row:not(:hover, :focus-within, .workspace-panel__row--archived)
+  > :is(.workspace-panel__star, .workspace-panel__del, .workspace-panel__note-btn:not(.workspace-panel__note-btn--has-notes)) {
+  width: 0;
+  border-width: 0;
+  margin-inline-end: -1px; /* the row's gap */
+  overflow: hidden;
+}
+
+/* Sections: a header per favourites / category / uncategorised run. */
+.workspace-panel__section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.workspace-panel__section-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.workspace-panel__section-head,
+.workspace-panel__archive-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  height: 22px;
+  padding: 0 6px;
+  background: transparent;
+  color: var(--fg-muted);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-align: left;
+  cursor: pointer;
+}
+
+.workspace-panel__section-head:hover,
+.workspace-panel__archive-head:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+
+.workspace-panel__section-head--has-active {
+  color: var(--accent);
+}
+
+/* A collapsed header lit as the drop target of a drag. */
+.workspace-panel__section-head--drop {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.workspace-panel__section-title,
+.workspace-panel__archive-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-panel__section-count {
+  font-weight: 500;
+  opacity: 0.7;
+}
+
+/* Strongest status of the hidden workspaces; only drawn while there is one. */
+.workspace-panel__section-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: none;
+}
+
+.workspace-panel__section-dot[data-status="running"],
+.workspace-panel__section-dot[data-status="done"],
+.workspace-panel__section-dot[data-status="attention"] {
+  display: inline-block;
+}
+
+.workspace-panel__section-dot[data-status="running"] {
+  background: var(--status-running);
+}
+
+.workspace-panel__section-dot[data-status="done"] {
+  background: var(--status-done);
+}
+
+.workspace-panel__section-dot[data-status="attention"] {
+  background: var(--status-attention);
+}
+
+/* Archive footer: a fixed row above "+ add", its list capped so it cannot
+   eat the panel. */
+.workspace-panel__archive {
+  flex: 0 0 auto;
+  margin: 4px 8px 0;
+  border-top: 1px solid var(--border);
+  padding-top: 4px;
+}
+
+.workspace-panel__archive-list {
+  max-height: 140px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 2px;
+}
+
+.workspace-panel__row--archived .workspace-panel__ws {
+  font-weight: 500;
+  color: var(--fg-muted);
+}
+
+.workspace-panel__row--archived .workspace-panel__note-btn,
+.workspace-panel__row--archived .workspace-panel__del {
+  opacity: 0.55;
+}
+
+.workspace-panel__star {
+  font-size: 13px;
+  line-height: 1;
 }
 
 .workspace-panel__del {

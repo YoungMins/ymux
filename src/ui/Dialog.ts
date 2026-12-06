@@ -57,20 +57,23 @@ export function open(
     backdrop.addEventListener("mousedown", (ev) => {
       if (ev.target === backdrop) done(null);
     });
-    // Capture phase, and stop propagation on everything: ymux's global
-    // shortcut handler lives on `window`, and a dialog that let Ctrl+Shift+W
-    // through would close the pane behind it while the user was typing.
+    // Escape in the capture phase, so no field can swallow it. Everything else
+    // is stopped on the way back up, not down: stopping it in the capture phase
+    // kept Enter from ever reaching the text field's own handler. It must not
+    // get past the card either way: ymux's global shortcut handler lives on
+    // `window`, and a dialog that let Ctrl+Shift+W through would close the pane
+    // behind it while the user was typing.
     card.addEventListener(
       "keydown",
       (ev) => {
+        if (ev.key !== "Escape") return;
         ev.stopPropagation();
-        if (ev.key === "Escape") {
-          ev.preventDefault();
-          done(null);
-        }
+        ev.preventDefault();
+        done(null);
       },
       true,
     );
+    card.addEventListener("keydown", (ev) => ev.stopPropagation());
 
     document.body.appendChild(backdrop);
     pushPopup();

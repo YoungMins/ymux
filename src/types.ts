@@ -90,6 +90,12 @@ export interface Workspace {
   root: LayoutNode;
   /// Default `AccountProfile.id` for the workspace's panes; "" = none.
   account?: string;
+  /// Panel section name; "" / absent = uncategorised.
+  category?: string;
+  /// Pinned to the favourites section (keeps its category).
+  favorite?: boolean;
+  /// Hidden in the archive; panes keep running.
+  archived?: boolean;
 }
 
 export interface Config {

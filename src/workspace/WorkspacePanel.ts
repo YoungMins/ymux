@@ -6,12 +6,21 @@ import {
 } from "./workspaceLabel";
 import { insertIndexFromMidpoints } from "./reorder";
 import {
+  cleanCategory,
+  knownCategories,
+  sectionKey,
+  sections as listSections,
+  visibleCount,
+  type DropTarget,
+  type SectionRef,
+} from "./sections";
+import {
   toggle as toggleNotes,
   hasNotes,
   onNotesChange,
 } from "../notes/NotesOverlay";
 import { t, onLangChange } from "../i18n/i18n";
-import { askConfirm } from "../ui/Dialog";
+import { askConfirm, askText } from "../ui/Dialog";
 import { showContextMenu, type ContextMenuEntry } from "../menu/ContextMenu";
 import { describeAge } from "../terminal/resumePlan";
 import { agentDisplayName } from "./closeConfirm";
@@ -34,6 +43,11 @@ import {
 import { agentBadges } from "./agentTiming";
 
 const COLLAPSE_KEY = "ymux:workspace-panel:collapsed";
+
+/// Collapsed sections (a JSON array of `sectionKey`s) and whether the archive
+/// footer is open; each its own key, like the panel collapse above.
+const SECTIONS_COLLAPSED_KEY = "ymux:workspace-panel:sections-collapsed";
+const ARCHIVE_OPEN_KEY = "ymux:workspace-panel:archive-open";
 
 /// Class that hides the whole panel. Also the second input to
 /// `showsAgentTrackingHint` — a hidden panel shows no hint either.
@@ -68,6 +82,49 @@ function writeCollapsed(collapsed: boolean): void {
   } catch {
     /* localStorage unavailable — collapse just won't persist */
   }
+}
+
+function readCollapsedSections(): Set<string> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SECTIONS_COLLAPSED_KEY) ?? "[]") as unknown;
+    return new Set(Array.isArray(raw) ? raw.filter((k): k is string => typeof k === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function writeCollapsedSections(set: Set<string>): void {
+  try {
+    localStorage.setItem(SECTIONS_COLLAPSED_KEY, JSON.stringify([...set]));
+  } catch {
+    /* localStorage unavailable — section collapse just won't persist */
+  }
+}
+
+function readArchiveOpen(): boolean {
+  try {
+    return localStorage.getItem(ARCHIVE_OPEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeArchiveOpen(open: boolean): void {
+  try {
+    localStorage.setItem(ARCHIVE_OPEN_KEY, open ? "1" : "0");
+  } catch {
+    /* localStorage unavailable — the archive just starts closed */
+  }
+}
+
+/// Where a context menu opens: the pointer, or under the element when the
+/// ContextMenu key / Shift+F10 fired it (those carry no coordinates).
+function menuPoint(ev: MouseEvent, el: HTMLElement): { x: number; y: number } {
+  if (ev.clientX === 0 && ev.clientY === 0) {
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.bottom };
+  }
+  return { x: ev.clientX, y: ev.clientY };
 }
 
 /// Per-workspace tree expansion, persisted under `ymux.workspaceTree.expanded`.
@@ -198,9 +255,8 @@ export function mountWorkspacePanel(
 
   // ── "Agent tracking is off" hint ───────────────────────────────────
   // One row for the whole panel, and a sibling of the list rather than a
-  // member of it, for three separate reasons: `rebuild()` empties the list,
-  // `rows`'s indices feed `moveWorkspace`, and a pointerdown inside a
-  // `.workspace-panel__row` starts a workspace drag. Being a child of
+  // member of it, for two separate reasons: `rebuild()` empties the list, and
+  // a pointerdown inside a `.workspace-panel__row` starts a workspace drag. Being a child of
   // `.workspace-panel` also means the collapsed panel hides it for free.
   const hint = document.createElement("div");
   hint.className = "workspace-panel__hint";
@@ -250,6 +306,100 @@ export function mountWorkspacePanel(
     hintAction.title = t("settings.general.agentTracking");
   }
 
+  // ── Archive footer ─────────────────────────────────────────────────
+  // Fixed above "+ add": "Archive (n)", hidden when nothing is archived. Its
+  // rows are not in `rowIds` (no drag, no pane tree): an archived workspace's
+  // panes keep running, it is only out of the list.
+  const archiveBox = document.createElement("div");
+  archiveBox.className = "workspace-panel__archive";
+  const archiveHead = document.createElement("button");
+  archiveHead.type = "button";
+  archiveHead.className = "workspace-panel__archive-head";
+  archiveHead.dataset.focus = "archive";
+  const archiveCaret = document.createElement("span");
+  archiveCaret.setAttribute("aria-hidden", "true");
+  const archiveTitle = document.createElement("span");
+  archiveTitle.className = "workspace-panel__archive-title";
+  const archiveDot = document.createElement("span");
+  archiveDot.className = "workspace-panel__section-dot";
+  archiveHead.append(archiveCaret, archiveTitle, archiveDot);
+  const archiveList = document.createElement("div");
+  archiveList.className = "workspace-panel__archive-list";
+  archiveBox.append(archiveHead, archiveList);
+  archiveHead.addEventListener("click", () => {
+    archiveOpen = !archiveOpen;
+    writeArchiveOpen(archiveOpen);
+    renderArchive();
+  });
+  panel.appendChild(archiveBox);
+
+  /// Strongest status of the archived workspaces (attention > done > running).
+  function strongest(ids: readonly number[]): string {
+    let best = "idle";
+    for (const id of ids) {
+      const st = manager.workspaceStatus(id);
+      if (st === "attention") return st;
+      if (st === "done" || (st === "running" && best === "idle")) best = st;
+    }
+    return best;
+  }
+
+  function renderArchive(): void {
+    const archived = manager.workspaces.filter((w) => w.archived);
+    archiveBox.style.display = archived.length === 0 ? "none" : "";
+    archiveButtons.clear();
+    archiveList.replaceChildren();
+    const open = archiveOpen && archived.length > 0;
+    archiveHead.setAttribute("aria-expanded", String(open));
+    archiveCaret.textContent = open ? "▾" : "▸";
+    archiveTitle.textContent = `${t("workspace.archive")} (${archived.length})`;
+    archiveList.style.display = open ? "" : "none";
+    if (open) {
+      for (const ws of archived) {
+        const id = ws.id;
+        const row = document.createElement("div");
+        row.className = "workspace-panel__row workspace-panel__row--archived";
+        const name = document.createElement("button");
+        name.type = "button";
+        name.className = "workspace-panel__ws";
+        name.textContent = formatWorkspaceLabel(id, manager.getWorkspaceName(id), 0);
+        name.title = t("workspace.restore");
+        // Opening one restores it (activate() does that).
+        name.addEventListener("click", () => void manager.activate(id));
+        const restore = document.createElement("button");
+        restore.type = "button";
+        restore.className = "workspace-panel__note-btn";
+        restore.textContent = "↺";
+        restore.title = t("workspace.restore");
+        restore.setAttribute("aria-label", t("workspace.restore"));
+        restore.addEventListener("click", () => manager.restoreWorkspace(id));
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "workspace-panel__del";
+        del.textContent = "×";
+        del.title = t("workspace.deleteWorkspace");
+        del.setAttribute("aria-label", t("workspace.deleteWorkspace"));
+        del.addEventListener("click", () => {
+          const label = formatWorkspaceLabel(id, manager.getWorkspaceName(id), 0);
+          void askConfirm(t("workspace.deleteConfirm").replace("{name}", label)).then((ok) => {
+            if (ok) void manager.deleteWorkspace(id);
+          });
+        });
+        row.append(name, restore, del);
+        archiveList.appendChild(row);
+        archiveButtons.set(id, name);
+      }
+    }
+    patchArchiveStatus();
+  }
+
+  function patchArchiveStatus(): void {
+    for (const [id, btn] of archiveButtons) btn.dataset.status = manager.workspaceStatus(id);
+    const hidden = manager.workspaces.filter((w) => w.archived).map((w) => w.id);
+    const st = archiveOpen ? "idle" : strongest(hidden);
+    archiveDot.dataset.status = st;
+  }
+
   const addBtn = document.createElement("button");
   addBtn.className = "workspace-panel__add";
   addBtn.type = "button";
@@ -271,12 +421,8 @@ export function mountWorkspacePanel(
   /// The in-place rename box of each row, hidden until a double-click.
   const editors = new Map<number, HTMLInputElement>();
   const noteButtons = new Map<number, HTMLButtonElement>();
-  /// Rows in render order, so a row's array index *is* its position in
-  /// `manager.workspaces` — what `moveWorkspace` takes.
-  const rows: HTMLElement[] = [];
   /// Per-workspace container for pane + agent rows. A *sibling* after the
-  /// workspace row, never inside it: `rows` must stay workspace-rows-only
-  /// because its indices feed `moveWorkspace`, and a press inside a
+  /// workspace row, never inside it: a press inside a
   /// `.workspace-panel__row` would start a workspace drag.
   const childHosts = new Map<number, HTMLElement>();
   /// Per-workspace wrapper around the row *and* its child host, so the active
@@ -286,6 +432,23 @@ export function mountWorkspacePanel(
   const blocks = new Map<number, HTMLElement>();
   const carets = new Map<number, HTMLButtonElement>();
   let expanded: ExpandedMap = readExpanded();
+  /// Sections laid out by the last `rebuild()`, top to bottom: the box a drag
+  /// resolves its target section from, and the rows inside it.
+  interface SectionBox {
+    ref: SectionRef;
+    key: string;
+    el: HTMLElement;
+    head: HTMLButtonElement | null;
+    rows: HTMLElement[];
+  }
+  let sectionBoxes: SectionBox[] = [];
+  const rowIds = new Map<HTMLElement, number>();
+  const starButtons = new Map<number, HTMLButtonElement>();
+  /// Header + status dot of each section, patched by `highlight()`.
+  const sectionHeads = new Map<string, { head: HTMLElement; dot: HTMLElement; ids: number[] }>();
+  const archiveButtons = new Map<number, HTMLButtonElement>();
+  const collapsedSections = readCollapsedSections();
+  let archiveOpen = readArchiveOpen();
 
   // ── Drag-to-reorder ────────────────────────────────────────────────
   // Pointer events, not the HTML5 drag-and-drop API: Tauri's native
@@ -293,11 +456,14 @@ export function mountWorkspacePanel(
   // terminal), and on Windows/WebView2 that disables HTML5 DnD inside the
   // webview entirely. Pointer events are unaffected by it.
   let drag: {
-    fromIndex: number;
+    id: number;
     row: HTMLElement;
     startY: number;
     started: boolean;
-    insertBefore: number;
+    /// Resolved by workspace id, never by index: a rebuild mid-drag cancels
+    /// the drag, and nothing here can name a row that no longer exists.
+    target: DropTarget | null;
+    beforeId: number | null;
   } | null = null;
   /// Set when a real drag ends so the trailing `click` doesn't also read as a
   /// press that switches workspaces. Cleared on the next pointerdown rather
@@ -322,32 +488,56 @@ export function mountWorkspacePanel(
   }
 
   function clearDropMarkers(): void {
-    for (const r of rows) {
+    for (const r of rowIds.keys()) {
       blockOf(r)?.classList.remove(
         "workspace-panel__block--drop-above",
         "workspace-panel__block--drop-below",
       );
     }
+    for (const { head } of sectionHeads.values()) head.classList.remove("workspace-panel__section-head--drop");
   }
 
-  /// Recompute where the dragged row would land from the pointer's Y against
-  /// each row's live midpoint, and draw the insertion line there.
+  function targetOf(ref: SectionRef): DropTarget | null {
+    if (ref.kind === "favorites") return { kind: "favorites" };
+    if (ref.kind === "category") return { kind: "category", name: ref.name ?? "" };
+    if (ref.kind === "none") return { kind: "none" };
+    return null;
+  }
+
+  /// The section whose box the pointer is in (or the nearest one above/below
+  /// it). A workspace's pane tree is inside its section's box, so it never
+  /// changes which section is meant.
+  function sectionAt(y: number): SectionBox | null {
+    for (const b of sectionBoxes) {
+      if (y < b.el.getBoundingClientRect().bottom) return b;
+    }
+    return sectionBoxes[sectionBoxes.length - 1] ?? null;
+  }
+
+  /// Recompute where the dragged row would land from the pointer's Y: the
+  /// section under it, then the row midpoints inside that section. Over a
+  /// collapsed section's header the drop appends and the header lights up.
   function updateDropTarget(y: number): void {
     if (!drag) return;
-    const midpoints = rows.map((r) => {
-      const box = r.getBoundingClientRect();
-      return box.top + box.height / 2;
-    });
-    drag.insertBefore = insertIndexFromMidpoints(midpoints, y);
     clearDropMarkers();
-    if (drag.insertBefore < rows.length) {
-      blockOf(rows[drag.insertBefore])?.classList.add(
-        "workspace-panel__block--drop-above",
-      );
-    } else if (rows.length > 0) {
-      blockOf(rows[rows.length - 1])?.classList.add(
-        "workspace-panel__block--drop-below",
-      );
+    const box = sectionAt(y);
+    drag.target = box ? targetOf(box.ref) : null;
+    drag.beforeId = null;
+    if (!box) return;
+    if (box.rows.length === 0) {
+      box.head?.classList.add("workspace-panel__section-head--drop");
+      return;
+    }
+    const midpoints = box.rows.map((r) => {
+      const rect = r.getBoundingClientRect();
+      return rect.top + rect.height / 2;
+    });
+    const at = insertIndexFromMidpoints(midpoints, y);
+    if (at < box.rows.length) {
+      drag.beforeId = rowIds.get(box.rows[at]) ?? null;
+      blockOf(box.rows[at])?.classList.add("workspace-panel__block--drop-above");
+    } else {
+      blockOf(box.rows[box.rows.length - 1])?.classList.add("workspace-panel__block--drop-below");
     }
   }
 
@@ -362,20 +552,142 @@ export function mountWorkspacePanel(
     updateDropTarget(ev.clientY);
   };
 
-  const onDragEnd = (): void => {
+  function stopDrag(): void {
     window.removeEventListener("pointermove", onDragMove);
     window.removeEventListener("pointerup", onDragEnd);
     window.removeEventListener("pointercancel", onDragEnd);
-    const d = drag;
+    drag?.row.classList.remove("workspace-panel__row--dragging");
     drag = null;
-    if (!d) return;
-    d.row.classList.remove("workspace-panel__row--dragging");
     clearDropMarkers();
-    if (!d.started) return;
+  }
+
+  function onDragEnd(): void {
+    const d = drag;
+    stopDrag();
+    if (!d || !d.started) return;
     dragJustEnded = true;
     // Fires onWorkspacesChange → rebuild() when it actually moved something.
-    manager.moveWorkspace(d.fromIndex, d.insertBefore);
-  };
+    if (d.target) manager.dropWorkspace(d.id, d.target, d.beforeId);
+  }
+
+  /// The second menu of "Category…": every category in use, none, a new one.
+  function showCategoryMenu(id: number, x: number, y: number): void {
+    const ws = manager.workspaces.find((w) => w.id === id);
+    if (!ws) return;
+    const current = ws.category ?? "";
+    const mark = (on: boolean, label: string): string => (on ? `● ${label}` : `    ${label}`);
+    const entries: ContextMenuEntry[] = [{ header: t("workspace.category") }];
+    for (const name of knownCategories(manager.workspaces)) {
+      entries.push({ label: mark(name === current, name), onSelect: () => manager.setCategory(id, name) });
+    }
+    entries.push(
+      { label: mark(current === "", t("workspace.categoryNone")), onSelect: () => manager.setCategory(id, "") },
+      "separator",
+      {
+        label: t("workspace.categoryNew"),
+        onSelect: () => {
+          void askText(t("workspace.categoryPrompt"), "").then((v) => {
+            if (v !== null) manager.setCategory(id, v);
+          });
+        },
+      },
+    );
+    showContextMenu(x, y, entries);
+  }
+
+  /// Right-click on a workspace row.
+  function showWorkspaceMenu(id: number, x: number, y: number): void {
+    const ws = manager.workspaces.find((w) => w.id === id);
+    if (!ws) return;
+    const entries: ContextMenuEntry[] = [
+      {
+        label: ws.favorite ? t("workspace.favRemove") : t("workspace.favAdd"),
+        onSelect: () => manager.toggleFavorite(id),
+      },
+      { label: `${t("workspace.category")}…`, onSelect: () => showCategoryMenu(id, x, y) },
+      {
+        label: t("workspace.archiveAction"),
+        disabled: visibleCount(manager.workspaces) <= 1,
+        onSelect: () => void manager.archiveWorkspace(id),
+      },
+    ];
+    if (manager.accounts.length > 0) {
+      // The workspace's default account (CLAUDE_CONFIG_DIR / CODEX_HOME for
+      // terminals started in it that don't pick their own).
+      const current = manager.getWorkspaceAccount(id);
+      const mark = (on: boolean, label: string): string => (on ? `● ${label}` : `    ${label}`);
+      entries.push(
+        "separator",
+        { header: t("account.workspaceDefault") },
+        {
+          label: mark(!manager.accounts.some((a) => a.id === current), t("account.noneDefault")),
+          onSelect: () => manager.chooseWorkspaceAccount(id, ""),
+        },
+        ...manager.accounts.map((a) => ({
+          label: mark(a.id === current, a.name || a.id),
+          onSelect: () => manager.chooseWorkspaceAccount(id, a.id),
+        })),
+        "separator" as const,
+        { header: t("account.appliesToNew") },
+      );
+    }
+    showContextMenu(x, y, entries);
+  }
+
+  function toggleSection(key: string): void {
+    if (!collapsedSections.delete(key)) collapsedSections.add(key);
+    writeCollapsedSections(collapsedSections);
+    rebuild();
+  }
+
+  /// Right-click (or the ContextMenu key) on a category's header.
+  function showCategoryHeadMenu(name: string, x: number, y: number): void {
+    const order = listSections(manager.workspaces)
+      .filter((sec) => sec.kind === "category")
+      .map((sec) => sec.name);
+    const at = order.indexOf(name);
+    showContextMenu(x, y, [
+      {
+        label: t("workspace.categoryRename"),
+        onSelect: () => {
+          void askText(t("workspace.categoryPrompt"), name).then((v) => {
+            if (v === null) return;
+            const next = cleanCategory(v);
+            // The collapse state follows the rename; put back if it did nothing.
+            const was = collapsedSections.delete(`category:${name}`);
+            if (was) collapsedSections.add(`category:${next}`);
+            if (manager.renameCategory(name, v)) {
+              writeCollapsedSections(collapsedSections);
+            } else if (was) {
+              collapsedSections.delete(`category:${next}`);
+              collapsedSections.add(`category:${name}`);
+            }
+          });
+        },
+      },
+      { label: t("workspace.categoryUp"), disabled: at <= 0, onSelect: () => manager.moveCategory(name, -1) },
+      {
+        label: t("workspace.categoryDown"),
+        disabled: at < 0 || at >= order.length - 1,
+        onSelect: () => manager.moveCategory(name, 1),
+      },
+      {
+        label: t("workspace.categoryNewHere"),
+        onSelect: () => {
+          if (collapsedSections.delete(`category:${name}`)) writeCollapsedSections(collapsedSections);
+          void manager.addWorkspace().then((id) => manager.setCategory(id, name));
+        },
+      },
+      "separator",
+      {
+        label: t("workspace.categoryRemove"),
+        onSelect: () => {
+          if (collapsedSections.delete(`category:${name}`)) writeCollapsedSections(collapsedSections);
+          manager.removeCategory(name);
+        },
+      },
+    ]);
+  }
 
   /// Build one vertical row: switch button (label + status tint) with a note
   /// button and a delete button trailing it.
@@ -391,14 +703,12 @@ export function mountWorkspacePanel(
       // a vertical wiggle while selecting would reorder the workspace.
       if (
         (ev.target as HTMLElement | null)?.closest(
-          ".workspace-panel__del, .workspace-panel__caret, .workspace-panel__ws-edit",
+          ".workspace-panel__del, .workspace-panel__caret, .workspace-panel__ws-edit, .workspace-panel__star",
         )
       ) {
         return;
       }
-      const fromIndex = rows.indexOf(row);
-      if (fromIndex < 0) return;
-      drag = { fromIndex, row, startY: ev.clientY, started: false, insertBefore: fromIndex };
+      drag = { id, row, startY: ev.clientY, started: false, target: null, beforeId: null };
       window.addEventListener("pointermove", onDragMove);
       window.addEventListener("pointerup", onDragEnd);
       window.addEventListener("pointercancel", onDragEnd);
@@ -419,6 +729,7 @@ export function mountWorkspacePanel(
 
     const btn = document.createElement("button");
     btn.className = "workspace-panel__ws";
+    btn.dataset.focus = `w:${id}`;
     btn.textContent = formatWorkspaceLabel(id, manager.getWorkspaceName(id), manager.workspacePosition(id));
     btn.title = wsTooltip(id, manager);
     btn.addEventListener("click", () => {
@@ -435,27 +746,6 @@ export function mountWorkspacePanel(
       ev.stopPropagation();
       if (dragJustEnded) return;
       beginEdit(id);
-    });
-    // Right-click: the workspace's default account (CLAUDE_CONFIG_DIR /
-    // CODEX_HOME for terminals started in it that don't pick their own).
-    btn.addEventListener("contextmenu", (ev) => {
-      ev.preventDefault();
-      if (manager.accounts.length === 0) return;
-      const current = manager.getWorkspaceAccount(id);
-      const mark = (on: boolean, label: string): string => (on ? `● ${label}` : `    ${label}`);
-      showContextMenu(ev.clientX, ev.clientY, [
-        { header: t("account.workspaceDefault") },
-        {
-          label: mark(!manager.accounts.some((a) => a.id === current), t("account.noneDefault")),
-          onSelect: () => manager.setWorkspaceAccount(id, ""),
-        },
-        ...manager.accounts.map((a) => ({
-          label: mark(a.id === current, a.name || a.id),
-          onSelect: () => manager.setWorkspaceAccount(id, a.id),
-        })),
-        "separator" as const,
-        { header: t("account.appliesToNew") },
-      ]);
     });
     row.appendChild(btn);
     buttons.set(id, btn);
@@ -490,16 +780,38 @@ export function mountWorkspacePanel(
     row.appendChild(noteBtn);
     noteButtons.set(id, noteBtn);
 
+    const starBtn = document.createElement("button");
+    starBtn.className = "workspace-panel__star";
+    starBtn.type = "button";
+    starBtn.dataset.focus = `s:${id}`;
+    starBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      if (dragJustEnded) return;
+      manager.toggleFavorite(id); // → onWorkspacesChange → rebuild()
+    });
+    row.appendChild(starBtn);
+    starButtons.set(id, starBtn);
+
+    // Right-click anywhere on the row (not in the rename box): favourite,
+    // category, archive and the workspace's default account.
+    row.addEventListener("contextmenu", (ev) => {
+      if ((ev.target as HTMLElement | null)?.closest(".workspace-panel__ws-edit")) return;
+      ev.preventDefault();
+      const { x, y } = menuPoint(ev, row);
+      showWorkspaceMenu(id, x, y);
+    });
+    rowIds.set(row, id);
+
     const delBtn = document.createElement("button");
     delBtn.className = "workspace-panel__del";
     delBtn.type = "button";
     delBtn.textContent = "×";
     delBtn.title = t("workspace.deleteWorkspace");
     delBtn.setAttribute("aria-label", t("workspace.deleteWorkspace"));
-    if (manager.workspaces.length <= 1) delBtn.style.display = "none";
+    if (visibleCount(manager.workspaces) <= 1) delBtn.style.display = "none";
     delBtn.addEventListener("click", (ev) => {
       ev.stopPropagation();
-      if (manager.workspaces.length <= 1) return;
+      if (visibleCount(manager.workspaces) <= 1) return;
       const label = formatWorkspaceLabel(id, manager.getWorkspaceName(id), manager.workspacePosition(id));
       const msg = t("workspace.deleteConfirm").replace("{name}", label);
       void askConfirm(msg).then((ok) => {
@@ -711,7 +1023,8 @@ export function mountWorkspacePanel(
   /// are left alone, so an agent update mid-drag never detaches the row
   /// being dragged. Collapsed workspaces are not built at all.
   function renderTree(): void {
-    const open = manager.workspaces.filter((ws) => isExpanded(expanded, ws.id));
+    // Only workspaces that were built: not archived, not in a collapsed section.
+    const open = manager.workspaces.filter((ws) => childHosts.has(ws.id) && isExpanded(expanded, ws.id));
     for (const ws of manager.workspaces) {
       const isOpen = isExpanded(expanded, ws.id);
       const caret = carets.get(ws.id);
@@ -761,33 +1074,121 @@ export function mountWorkspacePanel(
     // does not reliably fire `blur`, which would otherwise leave `endEdit`
     // pointing at a dead row and block every later rename.
     endEdit?.(false);
+    // The same goes for a drag in progress: its row is about to be replaced.
+    stopDrag();
+    const scrollTop = list.scrollTop;
+    const focusKey = list.contains(document.activeElement)
+      ? (document.activeElement as HTMLElement).closest<HTMLElement>("[data-focus]")?.dataset.focus
+      : undefined;
     buttons.clear();
     editors.clear();
     blocks.clear();
     noteButtons.clear();
+    starButtons.clear();
     childHosts.clear();
     carets.clear();
-    rows.length = 0;
+    rowIds.clear();
+    sectionHeads.clear();
+    sectionBoxes = [];
     while (list.firstChild) list.removeChild(list.firstChild);
-    // Render in `config.workspaces` order — that array *is* the user's order,
-    // set by drag-to-reorder and persisted by TOML's `[[workspaces]]`.
-    for (const ws of manager.workspaces) {
-      const block = document.createElement("div");
-      block.className = "workspace-panel__block";
-      const row = makeRow(ws.id);
-      // `rows` stays workspace-rows-only — its indices feed `moveWorkspace`
-      // and its boxes feed the drop-target midpoints.
-      rows.push(row);
-      block.appendChild(row);
-      const children = document.createElement("div");
-      children.className = "workspace-panel__children";
-      childHosts.set(ws.id, children);
-      block.appendChild(children);
-      blocks.set(ws.id, block);
-      list.appendChild(block);
+    // Render in section order — `config.workspaces` is kept in display order
+    // (sections.ts), so the sections are runs of that array. A list with no
+    // favourites and no categories has no headers: it looks like it always did.
+    const secs = listSections(manager.workspaces).filter((sec) => sec.kind !== "archived");
+    const headers = !(secs.length === 1 && secs[0].kind === "none");
+    for (const sec of secs) {
+      const key = sectionKey(sec);
+      const collapsed = headers && collapsedSections.has(key);
+      let el: HTMLElement = list;
+      let body: HTMLElement = list;
+      let head: HTMLButtonElement | null = null;
+      if (headers) {
+        el = document.createElement("div");
+        el.className = "workspace-panel__section";
+        head = makeSectionHead(sec, key, collapsed);
+        body = document.createElement("div");
+        body.className = "workspace-panel__section-body";
+        el.append(head, body);
+        list.appendChild(el);
+      }
+      const box: SectionBox = { ref: { kind: sec.kind, name: sec.name }, key, el, head, rows: [] };
+      sectionBoxes.push(box);
+      if (collapsed) {
+        body.style.display = "none";
+        continue;
+      }
+      for (const ws of sec.items) {
+        const block = document.createElement("div");
+        block.className = "workspace-panel__block";
+        const row = makeRow(ws.id);
+        // Only expanded sections' workspace rows are in `box.rows` — its
+        // boxes feed the drop-target midpoints.
+        box.rows.push(row);
+        block.appendChild(row);
+        const children = document.createElement("div");
+        children.className = "workspace-panel__children";
+        childHosts.set(ws.id, children);
+        block.appendChild(children);
+        blocks.set(ws.id, block);
+        body.appendChild(block);
+      }
     }
+    renderArchive();
     highlight();
     renderTree();
+    list.scrollTop = scrollTop;
+    if (focusKey && (document.activeElement === document.body || !document.activeElement)) {
+      [...list.querySelectorAll<HTMLElement>("[data-focus]")]
+        .find((el) => el.dataset.focus === focusKey)
+        ?.focus({ preventScroll: true });
+    }
+  }
+
+  /// The header button of one section: caret, title, count and a status dot
+  /// that shows only while it is collapsed.
+  function makeSectionHead(
+    sec: { kind: string; name?: string; items: { id: number }[] },
+    key: string,
+    collapsed: boolean,
+  ): HTMLButtonElement {
+    const head = document.createElement("button");
+    head.type = "button";
+    head.className = "workspace-panel__section-head";
+    head.dataset.focus = `h:${key}`;
+    head.setAttribute("aria-expanded", String(!collapsed));
+    const caret = document.createElement("span");
+    caret.className = "workspace-panel__section-caret";
+    caret.textContent = collapsed ? "▸" : "▾";
+    caret.setAttribute("aria-hidden", "true");
+    const title = document.createElement("span");
+    title.className = "workspace-panel__section-title";
+    title.textContent =
+      sec.kind === "favorites"
+        ? `★ ${t("workspace.favorites")}`
+        : sec.kind === "none"
+          ? t("workspace.uncategorized")
+          : (sec.name ?? "");
+    const count = document.createElement("span");
+    count.className = "workspace-panel__section-count";
+    count.textContent = String(sec.items.length);
+    const dot = document.createElement("span");
+    dot.className = "workspace-panel__section-dot";
+    head.append(caret, title, count, dot);
+    head.title = title.textContent;
+    head.addEventListener("click", () => toggleSection(key));
+    if (sec.kind === "category") {
+      head.addEventListener("contextmenu", (ev) => {
+        ev.preventDefault();
+        const { x, y } = menuPoint(ev, head);
+        showCategoryHeadMenu(sec.name ?? "", x, y);
+      });
+    }
+    sectionHeads.set(key, {
+      head,
+      dot,
+      ids: collapsed ? sec.items.map((w) => w.id) : [],
+    });
+    return head;
   }
 
   function highlight(): void {
@@ -817,6 +1218,25 @@ export function mountWorkspacePanel(
       noteBtn.setAttribute("aria-label", `${t("notes.title")} — ${label}`);
       noteBtn.classList.toggle("workspace-panel__note-btn--has-notes", hasNotes(id));
     }
+    for (const [id, star] of starButtons) {
+      const fav = !!manager.workspaces.find((w) => w.id === id)?.favorite;
+      const label = fav ? t("workspace.favRemove") : t("workspace.favAdd");
+      star.textContent = fav ? "★" : "☆";
+      star.title = label;
+      star.setAttribute("aria-label", label);
+      star.setAttribute("aria-pressed", String(fav));
+      star.classList.toggle("workspace-panel__star--on", fav);
+    }
+    // A collapsed section shows its strongest status and, if it holds the
+    // active workspace, says so.
+    for (const { head, dot, ids } of sectionHeads.values()) {
+      dot.dataset.status = ids.length > 0 ? strongest(ids) : "idle";
+      head.classList.toggle(
+        "workspace-panel__section-head--has-active",
+        ids.includes(manager.activeIdValue),
+      );
+    }
+    patchArchiveStatus();
     renderHint();
     // Runs on every panel collapse/expand: stops the elapsed-time timer while
     // the panel is hidden.

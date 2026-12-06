@@ -310,6 +310,9 @@ mod tests {
             id: 3,
             name: "three".into(),
             account: String::new(),
+            category: String::new(),
+            favorite: false,
+            archived: false,
             root: super::super::model::LayoutNode::Pane(PaneSpec::new_default()),
         });
         new_cfg.active_workspace = 3;

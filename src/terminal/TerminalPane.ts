@@ -144,6 +144,11 @@ const SCROLLBACK_QUIET_MS = 2000;
 /// ...but never later than this after output first arrived since the last
 /// save, so a pane with endless output still persists.
 const SCROLLBACK_MAX_WAIT_MS = 30000;
+/// Lines of history serialised per save (the viewport is always included).
+/// The backend keeps only the last 256 KB (`scrollback.rs`), roughly 2000
+/// styled lines of ~130 bytes, so serialising the full 10,000-line buffer
+/// only costs a main-thread freeze for text that is cut off anyway.
+const SCROLLBACK_SAVE_LINES = 2000;
 /// How long a startup command waits for the shell's first prompt before it is
 /// typed anyway (`waitForFirstPrompt`'s cap).
 const STARTUP_PROMPT_CAP_MS = 5000;
@@ -173,6 +178,9 @@ export class TerminalPane implements Pane {
   /// A command typed once after the next spawn (`respawn`), instead of the
   /// spec's startup command.
   private oneShotStartup: string | null = null;
+  /// The folder the shell was in when `respawn` replaced it: the one spawn
+  /// that follows starts there (else `spec.cwd`, where the pane began).
+  private respawnCwd: string | null = null;
   /// When the user last typed into this pane (epoch ms; null = never).
   userInputAt: number | null = null;
   /// The in-flight `spawn()`, so a second caller (a split during workspace
@@ -189,6 +197,9 @@ export class TerminalPane implements Pane {
   private lastOutputAt = 0;
   /// Count of OSC 7 cwd reports (a fresh shell's first one means its prompt is up).
   private cwdEvents = 0;
+  /// Counts spawns, so a startup command still waiting for an earlier shell's
+  /// prompt is never typed into the one that replaced it.
+  private spawnGen = 0;
   /// When the last OSC 7 cwd report arrived / the last command was submitted
   /// (ms). The prompt is back when a report is newer than the submit.
   private lastCwdAt = 0;
@@ -654,6 +665,9 @@ export class TerminalPane implements Pane {
     this.spawned = false;
     let ok = false;
     const p: Promise<void> = (async () => {
+      // The new shell comes up where this one is now, not where the pane was
+      // created. Asked before the kill, while the backend still knows it.
+      this.respawnCwd = (await api.getPaneCwd(this.id).catch(() => null)) || this.liveCwd;
       await api.killPane(this.id).catch(() => {});
       if (this.disposed) return;
       await this.doSpawn(true);
@@ -672,6 +686,10 @@ export class TerminalPane implements Pane {
   /// an agent session (the user exited that process on purpose); the pane's
   /// own startup command does run again.
   private async doSpawn(restart: boolean): Promise<void> {
+    const gen = ++this.spawnGen;
+    // What the previous shell printed says nothing about this one's prompt.
+    this.lastOutputAt = 0;
+    this.cwdEvents = 0;
     // Fit *synchronously* before reading dims so the PTY is spawned with the
     // actual rendered size instead of xterm.js's default 80×24. `scheduleFit`
     // (which queues a RAF) would race against `currentDims()` below and
@@ -833,13 +851,14 @@ export class TerminalPane implements Pane {
         // `||`, not `??`: an empty cwd is "unknown", not a directory. The
         // backend already refuses to build a plan without one, and this is
         // the belt to that braces.
-        cwd: this.resumePlan?.cwd || this.spec.cwd || null,
+        cwd: this.resumePlan?.cwd || this.respawnCwd || this.spec.cwd || null,
         rows,
         cols,
         env: this.spec.env,
         ...this.opts.spawnAccounts?.(),
       });
       this.everSpawned = true;
+      this.respawnCwd = null;
       if (this.disposed) {
         // Closed while the spawn was in flight: `dispose()` saw no PTY to
         // kill (and already dropped the listeners), so kill it here and
@@ -888,7 +907,7 @@ export class TerminalPane implements Pane {
         // Typed once the shell shows its first prompt (a slow profile would
         // otherwise lose or duplicate it); the cap is the fallback timeout.
         void this.waitForFirstPrompt(STARTUP_PROMPT_CAP_MS).then(() => {
-          if (this.disposed || !this.spawned) return;
+          if (this.disposed || !this.spawned || gen !== this.spawnGen) return;
           // Same reason as the HotKeyBar's onSubmit: this write bypasses
           // xterm's onData, so tell the status machine a command started or
           // the pane would sit at `idle` while the command runs.
@@ -919,6 +938,7 @@ export class TerminalPane implements Pane {
       this.spawned = false;
       this.exited = true;
       this.oneShotStartup = null;
+      this.respawnCwd = null;
       throw e;
     }
   }
@@ -1493,7 +1513,7 @@ export class TerminalPane implements Pane {
 
   /// The configured account differs from the one this PTY was started under.
   isAccountPending(): boolean {
-    return isAccountPending(this.opts.accountBadge?.()?.id ?? null, this.ranAccountId);
+    return isAccountPending(this.opts.accountBadge?.()?.id ?? null, this.liveAccountId());
   }
 
   /// Build this pane's own title row and hotkey bar, in front of the terminal
@@ -1835,7 +1855,7 @@ export class TerminalPane implements Pane {
         return;
       }
       this.scrollbackSaveTimer = undefined;
-      void this.saveScrollbackNow();
+      void this.saveScrollbackNow(true);
     };
     this.scrollbackSaveTimer = window.setTimeout(check, SCROLLBACK_QUIET_MS);
   }
@@ -1843,10 +1863,21 @@ export class TerminalPane implements Pane {
   /// Serialize and save the buffer, after any save already in flight: the
   /// serialization happens when this save's turn comes, so the last save to
   /// run always carries the newest buffer.
-  private saveScrollbackNow(): Promise<void> {
+  ///
+  /// `askFirst` (the periodic save only; unload and quit cannot await an
+  /// extra round trip) asks the backend whether it would write the blob, so a
+  /// buffer it would discard is never serialised. A failed query saves as before.
+  private saveScrollbackNow(askFirst = false): Promise<void> {
     this.scrollbackSaveTail = this.scrollbackSaveTail.then(async () => {
       try {
-        await api.saveScrollback(this.id, this.serializeAddon.serialize());
+        if (askFirst) {
+          const wanted = await api.scrollbackWanted(this.id).catch(() => true);
+          if (!wanted || this.disposed) return;
+        }
+        await api.saveScrollback(
+          this.id,
+          this.serializeAddon.serialize({ scrollback: SCROLLBACK_SAVE_LINES }),
+        );
       } catch (e) {
         console.warn("save scrollback failed:", e);
       }
