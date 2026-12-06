@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.20.0-7fdbca?style=flat-square" alt="version 0.20.0" />
+  <img src="https://img.shields.io/badge/version-0.21.0-7fdbca?style=flat-square" alt="version 0.21.0" />
 </p>
 
 <p align="center">
@@ -114,6 +114,9 @@ xattr -dr com.apple.quarantine /Applications/ymux.app
   own layout, and panes stay alive across switches so REPLs and tails don't die.
 - **Workspace panel**: a collapsible, scrollable list on the left. Double-click a
   name to rename; drag a row to reorder. The active workspace is outlined.
+- **Favorites, categories, archive**: right-click a workspace row to star it, file it
+  under a category or archive it; drag rows between sections. Archived workspaces
+  keep running and come back from the panel's footer.
 - **Per-workspace notes**: a notes button beside each workspace number, plus
   `Ctrl+Alt+N` for the active workspace. Stored in `localStorage`.
 - **Git worktree panes**: the command palette's **"Open pane in new git
@@ -237,9 +240,11 @@ it, so re-adding it means signing in again; folders you set by hand are never
 deleted. You can also pick the account per terminal in the pane's ⚙
 dialog, or give a whole workspace a default by right-clicking its row in the
 workspace panel. A terminal with an account shows a colored badge in its title.
-ymux sets the variables when a terminal starts, so a change applies to
-terminals started afterwards (a running shell keeps its account, and its badge
-is dimmed until you restart it). Token usage reads every configured account's
+ymux sets the variables when a terminal starts, so changing the account asks
+whether to restart the running terminals that use another one (it closes what
+runs in them, and an agent starts again as a fresh conversation); choose
+**Later** and the badge stays dimmed until you use **Restart terminal** (right-click
+menu or command palette). Token usage reads every configured account's
 folders, and session resume looks in the folder of the account the terminal
 ran under.
 
