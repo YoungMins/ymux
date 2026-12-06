@@ -481,85 +481,85 @@ CHẾ ĐỘ VĂN PHÒNG Nhấn Ctrl+Shift+O để xem không gian làm việc nh
 ĐIỀU KHIỂN TỪ XA Máy chủ từ xa (mặc định tắt): xem và điều khiển các agent từ điện thoại qua relay yMux-Server do chính bạn đặt trên tên miền HTTPS của mình. Từ trình duyệt trên điện thoại (có thể cài như ứng dụng web), bạn xem được mọi agent và trạng thái của chúng, đọc màn hình của một agent, trả lời menu và câu hỏi cấp quyền, dừng agent và gửi prompt. Với Claude Code và Codex, điện thoại hiển thị cuộc trò chuyện dạng chat, có bảng và khối mã được định dạng; một công tắc đưa về chế độ xem màn hình cũ, và có thể tắt trong Cài đặt. Hình ảnh trong cuộc trò chuyện cũng có thể hiện trên điện thoại (mặc định tắt, bật trong Cài đặt), và điện thoại liệt kê các ngăn theo nhóm không gian làm việc. Mỗi điện thoại có một trong ba mức truy cập: chỉ xem, xem và trả lời, hoặc xem, trả lời và gửi prompt. Chỉ máy tính này mới cho phép từng lệnh. Nội dung giữa điện thoại và máy tính được mã hóa đầu cuối, nên relay không đọc được.
 
 yMux miễn phí và mã nguồn mở: https://github.com/YoungMins/ymux"
-ReleaseNotes,3,Text,,"The phone can now attach pictures to a prompt: up to 4 JPEG or PNG pictures. The phone shrinks them (an iPhone HEIC picture is converted on the phone); yMux checks each file again, removes metadata such as the location, saves it in the pasted-images folder and types its path before your text. Pictures are kept for at least 1 hour.
+ReleaseNotes,3,Text,,"Workspaces can now be sorted: star a workspace to keep it at the top, put workspaces into categories (right-click, or drag a row onto a category; categories can be renamed, reordered and collapsed), and archive the ones you are not using. An archived workspace moves to “Archive” at the bottom of the panel; its panes and agents keep running and still alert you, and one click brings it back.
 
-This is off by default. Switch it on with “Allow connected devices to attach pictures to a prompt” in Settings > Remote server. It needs the phone's access level to include sending prompts.
+Changing a terminal's account now offers “Restart now”: the terminal starts again in the same place and folder under the new account, so you no longer have to close it or restart yMux. What ran in it is closed, and an agent starts as a new conversation. “Restart terminal” is also in the terminal's right-click menu and the command palette.
 
-The phone's list now shows which account each agent pane runs under, with its name and colour dot. Fixed: two pasted pictures saved in the same millisecond could get the same file name, and pasted .jpg pictures are now cleaned up too.
+Faster with many panes: busy panes no longer save their whole scrollback every 30 seconds, which could briefly freeze the window. A plain terminal now restores at most about 2,000 lines of earlier output.
 
-Update both yMux on each computer and yMux-Server (redeploy it): picture attachments need yMux-Server 0.20.0.","이제 휴대폰에서 프롬프트에 사진을 첨부할 수 있습니다. JPEG 또는 PNG 최대 4장입니다. 휴대폰이 사진을 줄여 보내고(iPhone HEIC는 휴대폰에서 변환), yMux는 파일을 다시 검사해 위치 같은 메타데이터를 지운 뒤 붙여넣기 이미지 폴더에 저장하고 텍스트 앞에 그 경로를 입력합니다. 사진은 최소 1시간 보관됩니다.
+Fixed: Enter now confirms text-entry dialogs such as renaming. No yMux-Server update is needed.","이제 워크스페이스를 정리할 수 있습니다. 별표를 눌러 즐겨찾기로 맨 위에 두고, 우클릭하거나 카테고리로 끌어다 놓아 카테고리로 묶고(카테고리는 이름 변경, 순서 변경, 접기가 됩니다), 쓰지 않는 것은 보관할 수 있습니다. 보관한 워크스페이스는 패널 맨 아래 “보관함”으로 옮겨지며, 안의 pane과 에이전트는 계속 실행되고 알림도 그대로 옵니다. 클릭 한 번으로 되돌릴 수 있습니다.
 
-기본값은 꺼짐입니다. 설정 > 원격 서버의 “연결된 기기에서 프롬프트에 사진 첨부 허용”으로 켭니다. 휴대폰의 권한 수준에 프롬프트 전송이 포함되어야 합니다.
+터미널의 계정을 바꾸면 “지금 다시 시작”을 고를 수 있습니다. 같은 자리, 같은 폴더에서 새 계정으로 터미널이 다시 시작되므로 더 이상 터미널을 닫거나 yMux를 다시 켤 필요가 없습니다. 실행 중이던 것은 종료되고, 에이전트는 새 대화로 시작됩니다. 터미널 우클릭 메뉴와 명령 팔레트에도 “터미널 다시 시작”이 있습니다.
 
-휴대폰 목록에 각 에이전트 pane이 어느 계정으로 실행 중인지 이름과 색 점으로 표시됩니다. 수정: 같은 밀리초에 저장된 붙여넣기 사진 둘이 같은 파일 이름을 받을 수 있던 문제를 고쳤고, 붙여넣은 .jpg 사진도 이제 함께 정리됩니다.
+pane이 많을 때 더 빨라졌습니다. 바쁜 pane이 30초마다 스크롤백 전체를 저장하면서 창이 잠깐 멈추던 문제를 줄였습니다. 대신 일반 터미널은 이전 출력을 최대 약 2,000줄까지 복원합니다.
 
-각 컴퓨터의 yMux와 yMux-Server를 모두 업데이트하세요(서버는 다시 배포). 사진 첨부에는 yMux-Server 0.20.0이 필요합니다.","スマートフォンからプロンプトに写真を添付できるようになりました。JPEG または PNG を最大 4 枚です。スマートフォンが縮小して送り（iPhone の HEIC はスマートフォンで変換）、yMux はファイルをあらためて検査し、位置情報などのメタデータを取り除いて、貼り付け画像のフォルダーに保存し、テキストの前にそのパスを入力します。写真は最低 1 時間保持されます。
+수정: 이름 바꾸기 같은 입력 대화상자에서 Enter로 확인됩니다. yMux-Server는 업데이트하지 않아도 됩니다.","ワークスペースを整理できるようになりました。ワークスペースにスターを付けて一番上に固定し、右クリックまたは行をカテゴリへドラッグしてカテゴリに分け（カテゴリは名前の変更、並べ替え、折りたたみができます）、使っていないものはアーカイブできます。アーカイブしたワークスペースはパネル下部の「アーカイブ」に移動します。中のペインとエージェントは動き続け、通知も従来どおり届き、クリック 1 回で元に戻せます。
 
-デフォルトはオフです。設定 > リモートサーバーの「接続した端末からプロンプトへの写真の添付を許可する」でオンにします。スマートフォンのアクセスレベルにプロンプト送信が含まれている必要があります。
+ターミナルのアカウントを変更すると「今すぐ再起動」を選べます。同じ場所・同じフォルダーで新しいアカウントとしてターミナルが再起動するので、ターミナルを閉じたり yMux を再起動したりする必要はありません。実行中だったものは終了し、エージェントは新しい会話として始まります。「ターミナルを再起動」はターミナルの右クリックメニューとコマンド パレットにもあります。
 
-スマートフォンの一覧に、各エージェントペインがどのアカウントで動いているかを名前と色の点で表示します。修正: 同じミリ秒に保存された貼り付け画像 2 枚が同じファイル名になることがありました。また、貼り付けた .jpg の画像も整理されるようになりました。
+多数のペインでも速くなりました。忙しいペインが 30 秒ごとにスクロールバック全体を保存し、ウィンドウが一瞬固まることがあった問題を解消しました。通常のターミナルは、以前の出力を最大約 2,000 行まで復元します。
 
-各コンピューターの yMux と yMux-Server の両方を更新してください（サーバーは再デプロイ）。写真の添付には yMux-Server 0.20.0 が必要です。","手机现在可以在提示中附加图片：最多 4 张 JPEG 或 PNG。手机会先缩小图片（iPhone 的 HEIC 图片在手机上转换）；yMux 会再次检查每个文件，移除位置等元数据，保存到粘贴图片文件夹，并把路径输入到你的文字之前。图片至少保留 1 小时。
+修正: 名前の変更などの入力ダイアログで Enter キーで確定できるようになりました。yMux-Server の更新は不要です。","现在可以整理工作区了：为工作区加星标即可固定在顶部；可将工作区放入分类（右键，或把某一行拖到分类上；分类可重命名、调整顺序和折叠）；不用的工作区可以归档。归档的工作区会移到面板底部的“归档”；其中的窗格和智能体会继续运行并照常提醒你，点一下即可恢复。
 
-此功能默认关闭。请在“设置 > 远程服务器”中开启“允许已连接的设备在提示中附加图片”。手机的访问级别需要包含发送提示。
+更改终端的账户后，现在会提供“立即重启”：终端会在同一位置、同一文件夹中以新账户重新启动，因此无需再关闭终端或重启 yMux。其中运行的内容会被关闭，智能体将作为新对话启动。“重启终端”也在终端的右键菜单和命令面板中。
 
-手机的列表现在会显示每个智能体窗格使用的账户，包括名称和颜色圆点。修复：在同一毫秒保存的两张粘贴图片可能得到相同的文件名；粘贴的 .jpg 图片现在也会被清理。
+窗格较多时更快：繁忙的窗格不再每 30 秒保存全部回滚内容，这曾可能让窗口短暂卡住。普通终端现在最多恢复约 2,000 行之前的输出。
 
-请同时更新每台电脑上的 yMux 和 yMux-Server（需重新部署）：图片附件需要 yMux-Server 0.20.0。","फ़ोन अब प्रॉम्प्ट में तस्वीरें जोड़ सकता है: अधिकतम 4 JPEG या PNG तस्वीरें। फ़ोन उन्हें छोटा करता है (iPhone की HEIC तस्वीर फ़ोन पर ही बदली जाती है); yMux हर फ़ाइल को फिर से जाँचता है, लोकेशन जैसा मेटाडेटा हटाता है, उसे पेस्ट की गई तस्वीरों के फ़ोल्डर में सहेजता है और आपके टेक्स्ट से पहले उसका पाथ लिख देता है। तस्वीरें कम से कम 1 घंटे रखी जाती हैं।
+修复：在重命名等文本输入对话框中，按 Enter 现在可以确认。无需更新 yMux-Server。","अब वर्कस्पेस को व्यवस्थित किया जा सकता है: किसी वर्कस्पेस पर तारा लगाकर उसे सबसे ऊपर रखें, वर्कस्पेस को श्रेणियों में रखें (राइट-क्लिक करें, या किसी पंक्ति को श्रेणी पर खींचें; श्रेणियों का नाम बदला जा सकता है, क्रम बदला जा सकता है और उन्हें समेटा जा सकता है), और जो उपयोग में नहीं हैं उन्हें संग्रहित करें। संग्रहित वर्कस्पेस पैनल के नीचे “संग्रह” में चला जाता है; उसके पेन और एजेंट चलते रहते हैं और आपको अलर्ट भी करते हैं, और एक क्लिक से वह वापस आ जाता है।
 
-यह डिफ़ॉल्ट रूप से बंद है। इसे सेटिंग > रिमोट सर्वर में “जुड़े हुए डिवाइस को प्रॉम्प्ट में तस्वीरें जोड़ने की अनुमति दें” से चालू करें। इसके लिए फ़ोन के एक्सेस स्तर में प्रॉम्प्ट भेजना शामिल होना चाहिए।
+टर्मिनल का खाता बदलने पर अब “अभी पुनः आरंभ करें” का विकल्प मिलता है: टर्मिनल उसी जगह और उसी फ़ोल्डर में नए खाते से फिर शुरू होता है, इसलिए अब उसे बंद करने या yMux को दोबारा चालू करने की ज़रूरत नहीं। उसमें जो चल रहा था वह बंद हो जाता है, और एजेंट नई बातचीत के रूप में शुरू होता है। “टर्मिनल पुनः आरंभ करें” टर्मिनल के राइट-क्लिक मेनू और कमांड पैलेट में भी है।
 
-फ़ोन की सूची अब दिखाती है कि हर एजेंट पेन किस खाते से चल रहा है, खाते के नाम और रंगीन बिंदु के साथ। सुधार: एक ही मिलीसेकंड में सहेजी गई दो पेस्ट की गई तस्वीरों को एक ही फ़ाइल नाम मिल सकता था, और पेस्ट की गई .jpg तस्वीरें भी अब साफ़ की जाती हैं।
+कई पेन होने पर अब तेज़: व्यस्त पेन अब हर 30 सेकंड में अपना पूरा स्क्रॉलबैक नहीं सहेजते, जिससे विंडो कुछ पल के लिए अटक सकती थी। साधारण टर्मिनल अब पिछले आउटपुट की अधिकतम लगभग 2,000 पंक्तियाँ बहाल करता है।
 
-हर कंप्यूटर पर yMux और yMux-Server दोनों अपडेट करें (सर्वर को दोबारा डिप्लॉय करें): तस्वीर जोड़ने के लिए yMux-Server 0.20.0 चाहिए।","Ahora el móvil puede adjuntar imágenes a un prompt: hasta 4 imágenes JPEG o PNG. El móvil las reduce (una imagen HEIC de iPhone se convierte en el móvil); yMux vuelve a comprobar cada archivo, elimina metadatos como la ubicación, lo guarda en la carpeta de imágenes pegadas y escribe su ruta antes de tu texto. Las imágenes se conservan al menos 1 hora.
+सुधार: नाम बदलने जैसे टेक्स्ट दर्ज करने वाले संवादों में अब Enter से पुष्टि हो जाती है। yMux-Server को अपडेट करने की ज़रूरत नहीं है।","Ahora se pueden ordenar los espacios de trabajo: marca uno con una estrella para mantenerlo arriba, agrúpalos en categorías (clic derecho, o arrastra una fila a una categoría; las categorías se pueden renombrar, reordenar y contraer) y archiva los que no uses. Un espacio de trabajo archivado pasa a «Archivo», al final del panel lateral; sus paneles y agentes siguen en marcha y te siguen avisando, y un clic lo devuelve.
 
-Está desactivado por defecto. Actívalo con «Permitir que los dispositivos conectados adjunten imágenes a un prompt» en Ajustes > Servidor remoto. Requiere que el nivel de acceso del móvil incluya enviar prompts.
+Al cambiar la cuenta de un terminal, ahora se ofrece «Reiniciar ahora»: el terminal vuelve a arrancar en el mismo sitio y la misma carpeta con la nueva cuenta, así que ya no tienes que cerrarlo ni reiniciar yMux. Lo que se ejecutaba en él se cierra, y un agente empieza como una conversación nueva. «Reiniciar terminal» también está en el menú contextual del terminal y en la paleta de comandos.
 
-La lista del móvil ahora muestra con qué cuenta se ejecuta cada panel de agente, con su nombre y un punto de color. Corregido: dos imágenes pegadas guardadas en el mismo milisegundo podían recibir el mismo nombre de archivo, y las imágenes .jpg pegadas ahora también se limpian.
+Más rápido con muchos paneles: los paneles ocupados ya no guardan todo su historial de desplazamiento cada 30 segundos, algo que podía congelar la ventana un instante. Un terminal normal ahora restaura como máximo unas 2000 líneas de salida anterior.
 
-Actualiza tanto yMux en cada equipo como yMux-Server (vuelve a desplegarlo): adjuntar imágenes requiere yMux-Server 0.20.0.","Le téléphone peut maintenant joindre des images à un prompt : jusqu’à 4 images JPEG ou PNG. Le téléphone les réduit (une image HEIC d’iPhone est convertie sur le téléphone) ; yMux revérifie chaque fichier, retire les métadonnées comme la position, l’enregistre dans le dossier des images collées et saisit son chemin avant votre texte. Les images sont conservées au moins 1 heure.
+Corregido: Intro ahora confirma los cuadros de diálogo de entrada de texto, como el de renombrar. No hace falta actualizar yMux-Server.","Les espaces de travail peuvent maintenant être triés : mettez un espace de travail en favori avec l’étoile pour le garder en haut, rangez-les dans des catégories (clic droit, ou faites glisser une ligne sur une catégorie ; les catégories peuvent être renommées, réordonnées et repliées) et archivez ceux que vous n’utilisez pas. Un espace de travail archivé passe dans « Archives », en bas du panneau ; ses volets et ses agents continuent de tourner et vous alertent toujours, et un clic le ramène.
 
-C’est désactivé par défaut. Activez-le avec « Autoriser les appareils connectés à joindre des images à un prompt » dans Paramètres > Serveur distant. Le niveau d’accès du téléphone doit inclure l’envoi de prompts.
+Quand on change le compte d’un terminal, « Redémarrer maintenant » est maintenant proposé : le terminal redémarre au même endroit et dans le même dossier avec le nouveau compte, et vous n’avez plus à le fermer ni à redémarrer yMux. Ce qui y tournait est fermé, et un agent repart dans une nouvelle conversation. « Redémarrer le terminal » se trouve aussi dans le menu contextuel du terminal et dans la palette de commandes.
 
-La liste du téléphone indique maintenant sous quel compte tourne chaque volet d’agent, avec son nom et un point de couleur. Corrigé : deux images collées enregistrées dans la même milliseconde pouvaient recevoir le même nom de fichier, et les images .jpg collées sont maintenant nettoyées aussi.
+Plus rapide avec beaucoup de volets : les volets occupés n’enregistrent plus tout leur historique de défilement toutes les 30 secondes, ce qui pouvait figer brièvement la fenêtre. Un terminal simple restaure désormais au plus environ 2 000 lignes de sortie antérieure.
 
-Mettez à jour yMux sur chaque ordinateur et yMux-Server (redéployez-le) : la jointure d’images demande yMux-Server 0.20.0.","يستطيع الهاتف الآن إرفاق صور بالمطالبة: حتى 4 صور بصيغة JPEG أو PNG. يصغّرها الهاتف (وتُحوَّل صورة HEIC من iPhone على الهاتف)، ويعيد yMux فحص كل ملف ويزيل البيانات الوصفية مثل الموقع، ثم يحفظه في مجلد الصور الملصقة ويكتب مساره قبل نصك. تُحفظ الصور لمدة ساعة واحدة على الأقل.
+Corrigé : Entrée valide maintenant les boîtes de dialogue de saisie de texte, comme le renommage. Aucune mise à jour de yMux-Server n’est nécessaire.","يمكن الآن ترتيب مساحات العمل: ضع نجمة على مساحة عمل لتبقى في الأعلى، وضع مساحات العمل في تصنيفات (بالنقر بزر الماوس الأيمن، أو بسحب صف إلى تصنيف؛ ويمكن إعادة تسمية التصنيفات وإعادة ترتيبها وطيّها)، وأرشِف المساحات التي لا تستخدمها. تنتقل مساحة العمل المؤرشفة إلى «الأرشيف» أسفل اللوحة؛ وتواصل أجزاؤها ووكلاؤها العمل وتنبّهك كالمعتاد، وبنقرة واحدة تعود.
 
-هذه الميزة متوقفة افتراضيًا. فعّلها من خيار «السماح للأجهزة المتصلة بإرفاق صور بالمطالبة» في الإعدادات > الخادم البعيد. ويجب أن يشمل مستوى وصول الهاتف إرسال المطالبات.
+عند تغيير حساب الطرفية يُعرض الآن خيار «إعادة التشغيل الآن»: تبدأ الطرفية من جديد في المكان نفسه والمجلد نفسه بالحساب الجديد، فلم تعد بحاجة إلى إغلاقها أو إعادة تشغيل yMux. يُغلق ما كان يعمل فيها، ويبدأ الوكيل محادثة جديدة. وتوجد «إعادة تشغيل الطرفية» أيضًا في قائمة النقر بزر الماوس الأيمن للطرفية وفي لوحة الأوامر.
 
-تعرض قائمة الهاتف الآن الحساب الذي يعمل به كل جزء من أجزاء الوكلاء، باسمه ونقطة ملونة. تم الإصلاح: كان يمكن أن تحصل صورتان ملصقتان حُفظتا في الميلي ثانية نفسها على اسم الملف نفسه، وصار تنظيف الصور الملصقة بصيغة .jpg يتم أيضًا.
+أسرع مع كثرة الأجزاء: لم تعد الأجزاء المشغولة تحفظ كامل سجل التمرير كل 30 ثانية، وهو ما كان يجمّد النافذة لحظات. وتستعيد الطرفية العادية الآن نحو 2000 سطر كحد أقصى من المخرجات السابقة.
 
-حدّث yMux على كل جهاز كمبيوتر وyMux-Server معًا (أعد نشر الخادم): إرفاق الصور يتطلب yMux-Server 0.20.0.","O celular agora pode anexar imagens a um prompt: até 4 imagens JPEG ou PNG. O celular as reduz (uma imagem HEIC do iPhone é convertida no celular); o yMux confere cada arquivo de novo, remove metadados como a localização, salva na pasta de imagens coladas e digita o caminho antes do seu texto. As imagens são mantidas por pelo menos 1 hora.
+تم الإصلاح: يؤكد Enter الآن مربعات الحوار التي يُدخل فيها نص، مثل إعادة التسمية. لا حاجة إلى تحديث yMux-Server.","Agora é possível organizar os espaços de trabalho: marque um com estrela para mantê-lo no topo, coloque-os em categorias (clique com o botão direito ou arraste uma linha para uma categoria; as categorias podem ser renomeadas, reordenadas e recolhidas) e arquive os que você não está usando. Um espaço de trabalho arquivado vai para “Arquivo”, no fim do painel lateral; seus painéis e agentes continuam rodando e ainda avisam você, e um clique o traz de volta.
 
-Vem desativado por padrão. Ative em “Permitir que dispositivos conectados anexem imagens a um prompt” em Configurações > Servidor remoto. O nível de acesso do celular precisa incluir enviar prompts.
+Ao mudar a conta de um terminal, agora aparece “Reiniciar agora”: o terminal começa de novo no mesmo lugar e na mesma pasta, com a nova conta, então você não precisa mais fechá-lo nem reiniciar o yMux. O que rodava nele é encerrado, e um agente começa como uma nova conversa. “Reiniciar terminal” também está no menu de clique direito do terminal e na paleta de comandos.
 
-A lista do celular agora mostra com qual conta cada painel de agente está rodando, com o nome e um ponto colorido. Corrigido: duas imagens coladas salvas no mesmo milissegundo podiam receber o mesmo nome de arquivo, e as imagens .jpg coladas agora também são limpas.
+Mais rápido com muitos painéis: painéis ocupados não salvam mais todo o scrollback a cada 30 segundos, o que podia travar a janela por um instante. Um terminal simples agora restaura no máximo cerca de 2.000 linhas de saída anterior.
 
-Atualize o yMux em cada computador e o yMux-Server (reimplante-o): anexar imagens exige o yMux-Server 0.20.0.","Телефон теперь может прикреплять картинки к запросу: до 4 изображений JPEG или PNG. Телефон уменьшает их (HEIC с iPhone преобразуется на телефоне); yMux ещё раз проверяет каждый файл, удаляет метаданные, например местоположение, сохраняет его в папке вставленных картинок и вводит путь перед вашим текстом. Картинки хранятся не менее 1 часа.
+Corrigido: Enter agora confirma caixas de diálogo de entrada de texto, como a de renomear. Não é preciso atualizar o yMux-Server.","Рабочие пространства теперь можно упорядочивать: отметьте пространство звёздочкой, чтобы оно оставалось вверху, раскладывайте их по категориям (правый клик или перетащите строку на категорию; категории можно переименовывать, переставлять и сворачивать) и архивируйте те, которыми не пользуетесь. Архивное рабочее пространство переходит в «Архив» внизу боковой панели; его панели и агенты продолжают работать и по-прежнему оповещают вас, а один клик возвращает его.
 
-По умолчанию это выключено. Включите «Разрешить подключённым устройствам прикреплять картинки к запросу» в Настройки > Удалённый сервер. Уровень доступа телефона должен включать отправку запросов.
+При смене учётной записи терминала теперь предлагается «Перезапустить сейчас»: терминал запускается заново на том же месте и в той же папке под новой учётной записью, так что закрывать его или перезапускать yMux больше не нужно. Всё, что в нём работало, закрывается, а агент начинает новый диалог. «Перезапустить терминал» есть также в контекстном меню терминала и в палитре команд.
 
-Список на телефоне теперь показывает, под какой учётной записью работает каждая панель агента: имя и цветная точка. Исправлено: две вставленные картинки, сохранённые в одну и ту же миллисекунду, могли получить одинаковое имя файла, а вставленные .jpg теперь тоже очищаются.
+Быстрее при множестве панелей: занятые панели больше не сохраняют всю историю прокрутки каждые 30 секунд, из-за чего окно могло ненадолго зависать. Обычный терминал теперь восстанавливает не более примерно 2000 строк прежнего вывода.
 
-Обновите и yMux на каждом компьютере, и yMux-Server (разверните его заново): для прикрепления картинок нужен yMux-Server 0.20.0.","Telefon artık isteme resim ekleyebilir: en fazla 4 JPEG veya PNG resmi. Telefon resimleri küçültür (iPhone HEIC resmi telefonda dönüştürülür); yMux her dosyayı yeniden denetler, konum gibi üst verileri kaldırır, yapıştırılan resimler klasörüne kaydeder ve yolunu metninizden önce yazar. Resimler en az 1 saat saklanır.
+Исправлено: Enter теперь подтверждает диалоги ввода текста, например переименование. Обновлять yMux-Server не нужно.","Çalışma alanları artık sıralanabiliyor: bir çalışma alanını yıldızlayarak en üstte tutun, çalışma alanlarını kategorilere koyun (sağ tıklayın ya da bir satırı kategorinin üzerine sürükleyin; kategoriler yeniden adlandırılabilir, yeniden sıralanabilir ve daraltılabilir) ve kullanmadıklarınızı arşivleyin. Arşivlenen çalışma alanı panelin altındaki “Arşiv” bölümüne taşınır; içindeki bölmeler ve ajanlar çalışmaya devam eder, yine sizi uyarır ve tek tıkla geri gelir.
 
-Varsayılan olarak kapalıdır. Ayarlar > Uzak sunucu içindeki “Bağlı cihazların isteme resim eklemesine izin ver” ile açın. Telefonun erişim düzeyi istem göndermeyi içermelidir.
+Bir terminalin hesabını değiştirdiğinizde artık “Şimdi yeniden başlat” seçeneği sunulur: terminal aynı yerde ve aynı klasörde yeni hesapla yeniden başlar, böylece terminali kapatmanız ya da yMux’u yeniden başlatmanız gerekmez. İçinde çalışan her şey kapatılır, ajan yeni bir konuşma olarak başlar. “Terminali yeniden başlat” terminalin sağ tık menüsünde ve komut paletinde de var.
 
-Telefondaki liste artık her ajan bölmesinin hangi hesapla çalıştığını adı ve renkli bir noktayla gösterir. Düzeltildi: aynı milisaniyede kaydedilen iki yapıştırılmış resim aynı dosya adını alabiliyordu ve yapıştırılan .jpg resimleri de artık temizleniyor.
+Çok bölmeyle daha hızlı: meşgul bölmeler artık tüm kaydırma geçmişini her 30 saniyede bir kaydetmiyor; bu, pencereyi kısa süreliğine dondurabiliyordu. Düz bir terminal artık önceki çıktının en fazla yaklaşık 2.000 satırını geri yükler.
 
-Hem her bilgisayardaki yMux’u hem de yMux-Server’ı güncelleyin (yeniden dağıtın): resim eklemek yMux-Server 0.20.0 gerektirir.","Das Smartphone kann jetzt Bilder an einen Prompt anhängen: bis zu 4 JPEG- oder PNG-Bilder. Das Smartphone verkleinert sie (ein HEIC-Bild vom iPhone wird auf dem Smartphone umgewandelt); yMux prüft jede Datei erneut, entfernt Metadaten wie den Standort, speichert sie im Ordner für eingefügte Bilder und tippt den Pfad vor Ihren Text. Die Bilder bleiben mindestens 1 Stunde erhalten.
+Düzeltildi: Enter artık yeniden adlandırma gibi metin girişi iletişim kutularını onaylıyor. yMux-Server’ı güncellemeniz gerekmez.","Arbeitsbereiche lassen sich jetzt ordnen: Markieren Sie einen Arbeitsbereich mit einem Stern, damit er oben bleibt, legen Sie Arbeitsbereiche in Kategorien ab (Rechtsklick oder eine Zeile auf eine Kategorie ziehen; Kategorien lassen sich umbenennen, umsortieren und einklappen) und archivieren Sie die, die Sie nicht nutzen. Ein archivierter Arbeitsbereich wandert in „Archiv“ am Ende der Leiste; seine Bereiche und Agenten laufen weiter und melden sich weiterhin, und ein Klick holt ihn zurück.
 
-Das ist standardmäßig aus. Schalten Sie es mit „Verbundenen Geräten erlauben, einem Prompt Bilder anzuhängen“ unter Einstellungen > Remote-Server ein. Die Zugriffsstufe des Smartphones muss das Senden von Prompts enthalten.
+Wenn Sie das Konto eines Terminals ändern, wird jetzt „Jetzt neu starten“ angeboten: Das Terminal startet am selben Ort und im selben Ordner mit dem neuen Konto neu, sodass Sie es nicht mehr schließen oder yMux neu starten müssen. Was darin lief, wird beendet, und ein Agent startet als neue Unterhaltung. „Terminal neu starten“ gibt es auch im Rechtsklickmenü des Terminals und in der Befehlspalette.
 
-Die Liste auf dem Smartphone zeigt jetzt, mit welchem Konto jeder Agent-Bereich läuft, mit Namen und Farbpunkt. Behoben: Zwei in derselben Millisekunde gespeicherte eingefügte Bilder konnten denselben Dateinamen bekommen, und eingefügte .jpg-Bilder werden jetzt ebenfalls aufgeräumt.
+Schneller mit vielen Bereichen: Ausgelastete Bereiche speichern nicht mehr alle 30 Sekunden ihren gesamten Scrollback, was das Fenster kurz einfrieren konnte. Ein einfaches Terminal stellt jetzt höchstens etwa 2.000 Zeilen früherer Ausgabe wieder her.
 
-Aktualisieren Sie yMux auf jedem Computer und yMux-Server (neu bereitstellen): Bildanhänge brauchen yMux-Server 0.20.0.","Điện thoại giờ có thể đính kèm ảnh vào prompt: tối đa 4 ảnh JPEG hoặc PNG. Điện thoại thu nhỏ ảnh (ảnh HEIC của iPhone được chuyển đổi ngay trên điện thoại); yMux kiểm tra lại từng tệp, xóa siêu dữ liệu như vị trí, lưu vào thư mục ảnh đã dán và gõ đường dẫn của ảnh trước văn bản của bạn. Ảnh được giữ ít nhất 1 giờ.
+Behoben: Enter bestätigt jetzt Dialoge zur Texteingabe, etwa beim Umbenennen. Ein Update von yMux-Server ist nicht nötig.","Giờ có thể sắp xếp không gian làm việc: gắn sao để giữ một không gian làm việc ở trên cùng, xếp các không gian làm việc vào danh mục (nhấp chuột phải, hoặc kéo một hàng vào danh mục; danh mục có thể đổi tên, đổi thứ tự và thu gọn), và lưu trữ những cái bạn không dùng. Không gian làm việc đã lưu trữ chuyển xuống “Lưu trữ” ở cuối bảng; các ngăn và tác tử bên trong vẫn chạy và vẫn cảnh báo bạn, và một cú nhấp sẽ đưa nó trở lại.
 
-Tính năng này mặc định tắt. Bật bằng “Cho phép thiết bị đã kết nối đính kèm ảnh vào prompt” trong Cài đặt > Máy chủ từ xa. Mức truy cập của điện thoại phải bao gồm gửi prompt.
+Khi đổi tài khoản của một terminal, giờ có tùy chọn “Khởi động lại ngay”: terminal khởi động lại ở đúng vị trí và thư mục cũ với tài khoản mới, nên bạn không cần đóng nó hay khởi động lại yMux nữa. Những gì chạy trong đó sẽ bị đóng, và tác tử bắt đầu một cuộc trò chuyện mới. “Khởi động lại terminal” cũng có trong menu chuột phải của terminal và bảng lệnh.
 
-Danh sách trên điện thoại giờ hiện mỗi ngăn tác tử chạy bằng tài khoản nào, kèm tên và chấm màu. Đã sửa: hai ảnh dán được lưu trong cùng một mili giây có thể nhận cùng tên tệp, và các ảnh .jpg đã dán giờ cũng được dọn dẹp.
+Nhanh hơn khi có nhiều ngăn: các ngăn đang bận không còn lưu toàn bộ lịch sử cuộn mỗi 30 giây, điều từng có thể làm cửa sổ đứng hình trong chốc lát. Terminal thường giờ khôi phục tối đa khoảng 2.000 dòng đầu ra trước đó.
 
-Hãy cập nhật cả yMux trên từng máy tính và yMux-Server (triển khai lại): đính kèm ảnh cần yMux-Server 0.20.0."
+Đã sửa: phím Enter giờ xác nhận các hộp thoại nhập văn bản như đổi tên. Không cần cập nhật yMux-Server."
 Title,4,Text,,yMux,yMux,yMux,yMux,yMux,yMux,yMux,yMux,yMux,yMux,yMux,yMux,yMux
 ShortTitle,5,Text,,,,,,,,,,,,,,
 SortTitle,6,Text,,,,,,,,,,,,,,
