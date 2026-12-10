@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ensureVisible, gridRects, isCard, isPanelShown, normalizeView, placeAtCenter, placeBeside,
   resizeRect, screenToWorld, worldToScreen, zoomAt, overlaps, sanitizeRect, panBy,
-  rectToScreen, viewportCenterWorld, intersectsArea, insideArea,
+  rectToScreen, viewportCenterWorld, intersectsArea, insideArea, snapMove, snapResize,
 } from "./geometry";
 
 const v0 = { pan_x: 0, pan_y: 0, zoom: 1 };
@@ -94,5 +94,52 @@ describe("geometry", () => {
     expect(gridRects(2, { x: 0, y: 0 }, { w: 100, h: 50 }).map((r) => r.y)).toEqual([-25, -25]);
     expect(gridRects(3, { x: 0, y: 0 }, { w: 100, h: 50 })).toHaveLength(3);
     expect(gridRects(0, { x: 0, y: 0 }, { w: 100, h: 50 })).toEqual([]);
+  });
+});
+
+describe("snapping", () => {
+  const other = { x: 500, y: 0, w: 300, h: 200 };
+  it("snaps_move_right_edge_to_other_left", () => {
+    const r = snapMove({ x: 196, y: 10, w: 300, h: 200 }, [other], 1);
+    expect(r.rect).toEqual({ x: 200, y: 8, w: 300, h: 200 });
+    expect(r.guides).toEqual([{ axis: "x", at: 500, from: 0, to: 208 }]);
+  });
+  it("threshold_scales_with_zoom", () => {
+    expect(snapMove({ x: 196, y: 10, w: 300, h: 200 }, [other], 0.5).rect.y).toBe(0);
+    expect(snapMove({ x: 195, y: 10, w: 300, h: 200 }, [other], 2).rect.x).toBe(192);
+  });
+  it("snaps_to_centre_line", () => {
+    const r = snapMove({ x: 597, y: 0, w: 100, h: 100 }, [other], 1);
+    expect(r.rect.x).toBe(600);
+    expect(r.guides.some((g) => g.axis === "x" && g.at === 650)).toBe(true);
+  });
+  it("grid_when_no_others", () => {
+    const r = snapMove({ x: 13, y: -5, w: 300, h: 200 }, [], 1);
+    expect(r.rect).toEqual({ x: 16, y: -8, w: 300, h: 200 });
+    expect(r.guides).toEqual([]);
+  });
+  it("ignores_non_finite_others", () => {
+    const raw = { x: 13, y: -5, w: 300, h: 200 };
+    const r = snapMove(raw, [{ x: NaN, y: 0, w: 1, h: 1 }], 1);
+    expect(r).toEqual(snapMove(raw, [], 1));
+    expect(Object.values(r.rect).every(Number.isFinite)).toBe(true);
+  });
+  it("resize_east_edge_snaps", () => {
+    const r = snapResize({ x: 0, y: 0, w: 497, h: 203 }, "e", [other], 1);
+    expect(r.rect).toEqual({ x: 0, y: 0, w: 500, h: 203 });
+    expect(r.guides.map((g) => g.at)).toEqual([500]);
+  });
+  it("resize_west_edge_keeps_right_edge_fixed", () => {
+    const r = snapResize({ x: 100, y: 0, w: 400, h: 200 }, "w", [{ x: 0, y: 300, w: 103, h: 50 }], 1);
+    expect(r.rect).toEqual({ x: 103, y: 0, w: 397, h: 200 });
+  });
+  it("resize_never_below_min", () => {
+    const r = snapResize({ x: 0, y: 0, w: 242, h: 200 }, "e", [{ x: 0, y: 300, w: 238, h: 50 }], 1);
+    expect(r.rect.w).toBe(242);
+  });
+  it("resize_se_snaps_both_axes_independently", () => {
+    const r = snapResize({ x: 0, y: 0, w: 497, h: 398 }, "se", [{ x: 500, y: 400, w: 100, h: 100 }], 1);
+    expect(r.rect).toEqual({ x: 0, y: 0, w: 500, h: 400 });
+    expect(r.guides).toHaveLength(2);
   });
 });

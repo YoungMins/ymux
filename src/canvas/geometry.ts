@@ -81,6 +81,101 @@ export function resizeRect(r: Rect, edge: Edge, dx: number, dy: number): Rect {
   return { x, y, w, h };
 }
 
+export const SNAP_PX = 6;
+export const GRID_PX = 8;
+
+/** A line in world coordinates: axis "x" is vertical at x = at spanning y from..to; "y" is horizontal. */
+export interface SnapGuide { axis: "x" | "y"; at: number; from: number; to: number }
+export interface SnapResult { rect: Rect; guides: SnapGuide[] }
+
+type Axis = "x" | "y";
+interface AxisMatch { delta: number; at: number; other: Rect }
+
+const SIZE: Record<Axis, "w" | "h"> = { x: "w", y: "h" };
+const finiteRect = (r: Rect): boolean =>
+  Number.isFinite(r.x) && Number.isFinite(r.y) && Number.isFinite(r.w) && Number.isFinite(r.h);
+const grid = (v: number): number => Math.round(v / GRID_PX) * GRID_PX;
+const threshold = (zoom: number): number => SNAP_PX / (Number.isFinite(zoom) && zoom > 0 ? zoom : 1);
+/** start, centre, end of a rect on one axis. */
+const extent = (r: Rect, a: Axis): number[] => [r[a], r[a] + r[SIZE[a]] / 2, r[a] + r[SIZE[a]]];
+
+/** Smallest |delta| <= thr; ties go to the earlier other, then the earlier value, then the earlier target. */
+function snapAxis(values: readonly number[], others: readonly Rect[], a: Axis, thr: number): AxisMatch | null {
+  let best: AxisMatch | null = null;
+  for (const other of others) {
+    const targets = extent(other, a);
+    for (const v of values) {
+      for (const t of targets) {
+        const d = t - v;
+        if (Math.abs(d) <= thr && (best === null || Math.abs(d) < Math.abs(best.delta))) {
+          best = { delta: d, at: t, other };
+        }
+      }
+    }
+  }
+  return best;
+}
+
+function guideFor(a: Axis, m: AxisMatch, rect: Rect): SnapGuide {
+  const b: Axis = a === "x" ? "y" : "x";
+  const o = m.other;
+  return {
+    axis: a,
+    at: m.at,
+    from: Math.min(rect[b], o[b]),
+    to: Math.max(rect[b] + rect[SIZE[b]], o[b] + o[SIZE[b]]),
+  };
+}
+
+/** `rect` is the raw dragged rect; w/h are kept. Panel edges/centres win over the grid, per axis. */
+export function snapMove(rect: Rect, others: readonly Rect[], zoom: number): SnapResult {
+  const thr = threshold(zoom);
+  const near = others.filter(finiteRect);
+  const out = { ...rect };
+  const matches: Partial<Record<Axis, AxisMatch>> = {};
+  for (const a of ["x", "y"] as const) {
+    const m = snapAxis(extent(rect, a), near, a, thr);
+    if (m) matches[a] = m;
+    out[a] = m ? rect[a] + m.delta : grid(rect[a]);
+  }
+  const guides: SnapGuide[] = [];
+  for (const a of ["x", "y"] as const) {
+    const m = matches[a];
+    if (m) guides.push(guideFor(a, m, out));
+  }
+  return { rect: out, guides };
+}
+
+/** `rect` is the raw (clamped) resizeRect result; only the edges named in `edge` move. */
+export function snapResize(rect: Rect, edge: Edge, others: readonly Rect[], zoom: number): SnapResult {
+  const thr = threshold(zoom);
+  const near = others.filter(finiteRect);
+  const out = { ...rect };
+  const matches: Partial<Record<Axis, AxisMatch>> = {};
+  const axes: [Axis, string, string, number][] = [["x", "w", "e", MIN_W], ["y", "n", "s", MIN_H]];
+  for (const [a, low, high, min] of axes) {
+    const size = SIZE[a];
+    const start = rect[a];
+    const end = start + rect[size];
+    const isHigh = edge.includes(high);
+    if (!isHigh && !edge.includes(low)) continue;
+    const v = isHigh ? end : start;
+    const m = snapAxis([v], near, a, thr);
+    const snapped = m ? v + m.delta : grid(v);
+    const newSize = isHigh ? snapped - start : end - snapped;
+    if (!(newSize >= min)) continue;
+    out[size] = newSize;
+    if (!isHigh) out[a] = snapped;
+    if (m) matches[a] = m;
+  }
+  const guides: SnapGuide[] = [];
+  for (const a of ["x", "y"] as const) {
+    const m = matches[a];
+    if (m) guides.push(guideFor(a, m, out));
+  }
+  return { rect: out, guides };
+}
+
 /** Open intervals: touching is not overlapping. */
 export function overlaps(a: Rect, b: Rect): boolean {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
