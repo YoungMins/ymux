@@ -27,7 +27,6 @@ import { hasMod, isWorkspaceSwitch } from "./platform";
 import { isModalOverlayOpen } from "./ui/modalOpen";
 import { mountSidePanel, toggleFileDock } from "./sidepanel/SidePanel";
 import { runQuitGuard } from "./tray/quitGuard";
-import { flushFunStore } from "./office/funStore";
 import { flushAllScrollback } from "./terminal/scrollbackRegistry";
 
 async function main(): Promise<void> {
@@ -153,13 +152,6 @@ async function main(): Promise<void> {
       if (!togglesPalette && !togglesNotes) return;
     }
 
-    // The full-size office covers the panes: split, close, new tab and
-    // reopen would act on terminals the user cannot see; so would the queue
-    // prompt (K) and the broadcast toggle (B, no badge shows while covered).
-    if (manager.isOfficeFull() && mod && ev.shiftKey && (key === "H" || key === "h" || key === "V" || key === "v" || key === "W" || key === "w" || key === "T" || key === "t" || key === "Y" || key === "y" || key === "K" || key === "k" || key === "B" || key === "b")) {
-      return;
-    }
-
     // Switch workspaces: Ctrl+Alt+1..9 on Windows (Ctrl+Shift+digit is
     // intercepted at the OS level by some apps), plain Cmd+1..9 on macOS.
     // Either way the digit comes from `ev.code`, which is layout-independent
@@ -266,13 +258,6 @@ async function main(): Promise<void> {
     if (mod && ev.shiftKey && (key === "Z" || key === "z")) {
       ev.preventDefault();
       manager.toggleZoomFocused();
-      return;
-    }
-
-    // Ctrl+Shift+O toggles the office view (src/office/).
-    if (mod && ev.shiftKey && !ev.altKey && (key === "O" || key === "o")) {
-      ev.preventDefault();
-      manager.toggleOffice();
       return;
     }
 
@@ -415,7 +400,6 @@ async function main(): Promise<void> {
         flushDrafts: () => manager.flushDrafts(),
         flushLayout: () => manager.flush(),
         flushScrollback: () => flushAllScrollback(),
-        flushFun: flushFunStore,
       });
       if (ok) windowClosing = true;
     } finally {

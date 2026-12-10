@@ -84,15 +84,13 @@ describe("the write path", () => {
   });
 
   it("reaches the terminal elsewhere only through typeText / sendText of a TerminalPane", () => {
-    // WorkspaceManager (prompt queue, Office peek keys, approve-all, broadcast,
+    // WorkspaceManager (prompt queue, approve-all, broadcast,
     // handoffs) and the remote ops type via the pane, never via the bridge.
     const typing = sources()
       .filter((s) => /\.typeText\(/.test(s.text))
       .map((s) => s.path)
       .sort();
-    expect(typing).toEqual(
-      ["remote/remoteOps.ts", "terminal/TerminalPane.ts", "workspace/WorkspaceManager.ts"].sort(),
-    );
+    expect(typing).toEqual(["remote/remoteOps.ts", "terminal/TerminalPane.ts"]);
     const pane = sources().find((s) => s.path === "terminal/TerminalPane.ts")!.text;
     const typeText = pane.slice(pane.indexOf("  typeText(text: string): void {"));
     expect(typeText.slice(0, 200)).toContain("api.writePane(");

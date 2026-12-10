@@ -114,7 +114,7 @@ export interface TerminalPaneOptions {
   openInViewer?: (path: string) => Promise<void>;
   /// Something the user typed (or an IME committed) in this pane, as sent to
   /// the PTY. Not fired for terminal auto-replies or for programmatic writes
-  /// (sendToPane, fan-out, queued prompts, office typing). Broadcast input
+  /// (sendToPane, fan-out, queued prompts). Broadcast input
   /// mirrors it.
   onUserInput?: (data: string) => void;
   /// Text the user pasted into this pane (Ctrl+V, the menu's Paste).
@@ -407,7 +407,7 @@ export class TerminalPane implements Pane {
           return false;
         }
         if (!ev.shiftKey && k === "f") return false;
-        if (ev.shiftKey && (k === "h" || k === "v" || k === "w" || k === "z" || k === "r" || k === "p" || k === "e" || k === "t" || k === "u" || k === "o" || k === "y" || k === "k" || k === "b")) return false;
+        if (ev.shiftKey && (k === "h" || k === "v" || k === "w" || k === "z" || k === "r" || k === "p" || k === "e" || k === "t" || k === "u" || k === "y" || k === "k" || k === "b")) return false;
         // Ctrl/Cmd+Shift+[ / ] → previous / next tab, handled at window level.
         // On `code`, because Shift+bracket is layout-dependent.
         if (ev.shiftKey && (ev.code === "BracketLeft" || ev.code === "BracketRight")) return false;
@@ -1001,8 +1001,8 @@ export class TerminalPane implements Pane {
   }
 
   /// The screen as plain text, one string per row, with up to `history`
-  /// rows of scrollback above it and no blank rows at the bottom. What the
-  /// office view's peek shows; colours and styles are dropped.
+  /// rows of scrollback above it and no blank rows at the bottom. Colours and
+  /// styles are dropped.
   screenText(history = 200): string[] {
     if (!this.spawned) return [];
     const buf = this.term.buffer.active;
@@ -1031,20 +1031,9 @@ export class TerminalPane implements Pane {
     return logicalLines(rows);
   }
 
-  /// The foreground app turned on application cursor keys (DECCKM).
-  /// The user has seen what this pane flags (its done turn reviewed from
-  /// the office) without focusing it.
-  acknowledge(): void {
-    this.statusMachine.onFocus();
-  }
-
   /// When output last arrived (epoch ms), or null before any.
   get outputAt(): number | null {
     return this.lastOutputAt > 0 ? this.lastOutputAt : null;
-  }
-
-  get applicationCursorKeys(): boolean {
-    return this.term.modes.applicationCursorKeysMode;
   }
 
   /// Bracketed paste is on in the foreground app (a shell's line editor or an
@@ -1578,7 +1567,7 @@ export class TerminalPane implements Pane {
   typeText(text: string): void {
     if (!this.spawned || !text) return;
     void api.writePane(this.id, ENCODER.encode(text));
-    // Text with its Enter is a prompt (the office view's send); a menu key is not.
+    // Text with its Enter is a prompt (a remote send); a menu key is not.
     if (text.length > 1 && text.endsWith("\r") && !text.startsWith("\x1b")) this.lastSentText = text.slice(0, -1);
   }
 

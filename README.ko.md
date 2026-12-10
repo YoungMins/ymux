@@ -547,7 +547,6 @@ pane 순환은 macOS가 `Cmd+Tab`을 앱 전환기로 쓰기 때문에 `Ctrl+Tab
 | `Ctrl+Shift+U`              | `Cmd+Shift+U`      | 확인이 필요한 다음 창으로 이동       |
 | `Ctrl+Shift+K`              | `Cmd+Shift+K`      | 포커스된 pane의 에이전트에 프롬프트 대기열 추가 (턴이 끝나면 전송) |
 | `Ctrl+Shift+B`              | `Cmd+Shift+B`      | 이 워크스페이스의 보이는 터미널에 입력 브로드캐스트 전환 |
-| `Ctrl+Shift+O`              | `Cmd+Shift+O`      | 사무실 보기 전환                     |
 | `Tab` / `N` (사무실)        | `Tab` / `N`        | 사무실: 나를 기다리는 다음 에이전트  |
 | `Alt+N` (사무실 피크)       | `Opt+N`            | 사무실 피크: 다음 대기 에이전트      |
 | `1`…`9` (사무실 피크)       | `1`…`9`            | 사무실 피크: 해당 번호로 메뉴 응답   |

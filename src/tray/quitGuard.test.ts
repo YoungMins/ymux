@@ -80,24 +80,3 @@ describe("runQuitGuard", () => {
     expect(thrown.flushLayout).toHaveBeenCalledOnce();
   });
 });
-
-describe("runQuitGuard fun-store flush", () => {
-  it("flushes the fun store on a go-ahead", async () => {
-    const flushFun = vi.fn();
-    expect(await runQuitGuard(deps({ flushFun }))).toBe(true);
-    expect(flushFun).toHaveBeenCalledOnce();
-  });
-
-  it("a throwing flush never blocks the quit", async () => {
-    const flushFun = vi.fn(() => {
-      throw new Error("boom");
-    });
-    expect(await runQuitGuard(deps({ flushFun }))).toBe(true);
-  });
-
-  it("does not flush when the quit is cancelled", async () => {
-    const flushFun = vi.fn();
-    expect(await runQuitGuard(deps({ flushFun, confirmCloseAll: async () => false }))).toBe(false);
-    expect(flushFun).not.toHaveBeenCalled();
-  });
-});

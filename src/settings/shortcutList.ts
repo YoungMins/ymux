@@ -32,19 +32,12 @@ export const SHORTCUTS: ShortcutEntry[] = [
   { keys: "Ctrl+Shift+U", tKey: "shortcut.inboxNext" },
   { keys: "Ctrl+Shift+K", tKey: "shortcut.queuePrompt" },
   { keys: "Ctrl+Shift+B", tKey: "shortcut.broadcast" },
-  { keys: "Ctrl+Shift+O", tKey: "shortcut.office" },
   { keys: "Ctrl+Alt+N", tKey: "shortcut.notes" },
   { keys: "Ctrl+Shift+E", tKey: "filedock.toggle" },
   { keys: "Ctrl+Shift+P", tKey: "shortcut.palette" },
   { keys: "Ctrl++", tKey: "shortcut.fontIncrease" },
   { keys: "Ctrl+-", tKey: "shortcut.fontDecrease" },
   { keys: "Ctrl+0", tKey: "shortcut.fontReset" },
-
-  // ── Office view (src/office/OfficeView.ts, OfficePeek.ts) ──────────
-  { keys: "Tab / N", tKey: "shortcut.officeNext" },
-  { keys: "Alt+N", tKey: "shortcut.officePeekNext" },
-  { keys: "1 … 9", tKey: "shortcut.officeAnswer" },
-  { keys: "?", tKey: "shortcut.officeHelp" },
 
   // ── Terminal pane ──────────────────────────────────────────────────
   { keys: "Ctrl+F", tKey: "shortcut.search" },

@@ -20,9 +20,6 @@ export interface QuitGuardDeps {
   /// Write every live terminal pane's scrollback now (its save timer may still
   /// be waiting out a quiet period). Bounded like the layout flush.
   flushScrollback?(): Promise<void>;
-  /// Write the office's fun stats now (their save is debounced). Synchronous
-  /// in the app; a throw is tolerated like the other flushes.
-  flushFun?(): void | Promise<void>;
 }
 
 /// Wait for `p`, but never longer than `ms` — a hung IPC cannot hold the quit.
@@ -56,7 +53,6 @@ export async function runQuitGuard(deps: QuitGuardDeps, timeoutMs = 1500): Promi
     await Promise.all([
       bounded(deps.flushLayout(), timeoutMs),
       bounded(safely(deps.flushScrollback), timeoutMs),
-      bounded(safely(deps.flushFun), timeoutMs),
     ]);
   }
   return ok;

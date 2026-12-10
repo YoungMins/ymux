@@ -124,9 +124,6 @@ import { viewerTabAction } from "./viewerTab";
 import { zoomAction } from "./zoom";
 import { formatWorkspaceLabel, workspaceIdAtPosition, workspacePosition } from "./workspaceLabel";
 import type { PaneStatus } from "../terminal/paneStatus";
-import { OfficeView } from "../office/OfficeView";
-import { emitOfficeMessage, type OfficeMessageKind } from "../office/officeEvents";
-import { officeLog } from "../office/officeLog";
 import { ClosedPaneStack, PENDING_KEY, parsePending } from "./closedPanes";
 import { agentDisplayName, joinAgentNames, liveAgentNames } from "./closeConfirm";
 import { askSwitchAccount } from "../accounts/switchDialog";
@@ -147,21 +144,18 @@ import { quotaPollWanted } from "../accounts/quotaModel";
 import { BroadcastSwitch, applyZoom, broadcastTargets, broadcastParticipants, type BroadcastPane } from "./broadcast";
 import { paintPaneFlags } from "./paneFlags";
 import { openQueueDialog } from "./queueDialog";
-import type { AgentClock } from "./agentTiming";
-import type { PeekSendResult } from "../office/OfficePeek";
-import { keyBytes } from "../office/peekKeys";
-import { addTask } from "../office/heroModel";
-import { funStore } from "../office/funStore";
-import type { OfficeFloor } from "../office/OfficeView";
-import type { Waiting } from "../office/officeQueue";
+import { AgentClocks, type AgentClock } from "./agentTiming";
 import { accountRestartCommand, launchableAgents, switchAccountCommand } from "./agentLaunch";
 import { handoffStep, type Handoff } from "./handoff";
-import { openDiffReview } from "../diff/DiffReview";
-import { activityApi } from "../ipc/bridge";
-import { pushPopup, popPopup } from "../browser/popupBlur";
 
 /// What the top bar's "+" launcher starts in a new tab: a shell, an optional
 /// command to type (an agent), and optionally the account to run it under.
+export type SendOriginKind = "prompt" | "review" | "commit";
+export interface SendOrigin {
+  from: Uuid | null;
+  kind: SendOriginKind;
+}
+
 export interface TabLaunch {
   shell: string;
   startupCmd: string | null;
@@ -223,6 +217,7 @@ export class WorkspaceManager {
   paneStatus = new Map<Uuid, PaneStatus>();
   /// When each pane entered its current status (ms epoch), for the inbox.
   private statusSince = new Map<Uuid, number>();
+  private readonly agentClocks = new AgentClocks();
   /// When each pane entered the status the remote phone is shown (not the
   /// pane's own status above).
   private remoteClock = new StatusClock();
@@ -1917,7 +1912,6 @@ export class WorkspaceManager {
       this.notifyTree();
       notify(fill(t("fanout.blocked"), { lane }));
     }
-    if (state === "sent" || state === "pasted") this.deliverToOffice(null, paneId, "prompt", prompt);
     if (state === "check") notify(fill(t("fanout.check"), { lane }));
     else if (state === "pasted") notify(fill(t("fanout.pasted"), { lane }));
     else if (state === "failed") notify(fill(t("fanout.sendFailed"), { lane }));
@@ -2567,352 +2561,15 @@ export class WorkspaceManager {
     return this.config.worktree_base_dir;
   }
 
-  // ── Office view ───────────────────────────────────────────────────────
-  // The active workspace drawn as an office floor (src/office/). An overlay
-  // over the split view: the panes underneath stay mounted and running.
-
-  private office: OfficeView | null = null;
-  private officeListeners = new Set<(open: boolean) => void>();
-
-  get officeOpen(): boolean {
-    return this.office !== null;
-  }
-
-  /// Subscribe to the office opening/closing (the top bar's toggle).
-  onOfficeChange(cb: (open: boolean) => void): () => void {
-    this.officeListeners.add(cb);
-    return () => {
-      this.officeListeners.delete(cb);
-    };
-  }
-
-  /// The office fills the window (not the mini corner view).
-  isOfficeFull(): boolean {
-    return !!this.office && !this.office.mini;
-  }
-
-  toggleOffice(): void {
-    // A mini office in the corner grows back first.
-    if (this.office?.mini) this.office.setMini(false);
-    else if (this.office) this.closeOffice();
-    else this.openOffice();
-  }
-
-  openOffice(): void {
-    if (this.office) return;
-    funStore.setActivity(this.activityConfig.enabled);
-    // Embedded browsers are OS-level child webviews that would float over
-    // the overlay; the popup counter hides them until it closes.
-    pushPopup();
-    this.office = new OfficeView({
-      input: (wsId) => {
-        const ws = this.config.workspaces.find((w) => w.id === wsId) ?? this.active;
-        return {
-          root: ws.root,
-          agents: this._agents,
-          statusOf: (id) => this.paneStatus.get(id) ?? "idle",
-          // Terminals by their tab label; other panes as the workspace tree
-          // names them ("Browser", "Git", …).
-          labelOf: (id) => {
-            const spec = findPane(ws.root, id);
-            return spec && (spec.pane_kind ?? "terminal") !== "terminal"
-              ? paneLabel(spec, this.inboxLabels())
-              : this.tabLabelFor(id);
-          },
-          focused: ws.id === this.activeId ? this.activePaneId() : null,
-          mailOf: (id) => officeLog.mailOf(id),
-        };
-      },
-      floors: () => this.officeFloors(),
-      activeFloor: () => this.activeId,
-      floorOf: (id) => this.workspaceOfPane(id),
-      waiting: () => this.officeWaiting(),
-      outputAt: (id) => {
-        const pane = this.findPaneById(id);
-        return pane instanceof TerminalPane ? pane.outputAt : null;
-      },
-      toolSince: (id) => officeLog.toolSince(id),
-      statusSince: (id) => officeLog.statusSince(id),
-      toolCalls: (id) => officeLog.toolCalls(id),
-      review: (id) => this.reviewFromOffice(id),
-      launchers: (id) => this.officeLaunchers(id),
-      launch: (id, command) => {
-        const pane = this.findPaneById(id);
-        if (pane instanceof TerminalPane) pane.typeText(`${command}\r`);
-      },
-      setMini: (mini) => {
-        // Small in a corner, the panes are back in use: embedded browsers
-        // may show again.
-        if (mini) {
-          popPopup();
-          const id = this.activePaneId();
-          if (id) void this.focusPane(id);
-        } else pushPopup();
-      },
-      log: () => officeLog.list(),
-      workspaceName: (wsId) => {
-        const ws = this.config.workspaces.find((w) => w.id === wsId) ?? this.active;
-        return formatWorkspaceLabel(ws.id, ws.name ?? null, this.workspacePosition(ws.id));
-      },
-      openPane: (id) => this.closeOffice(id),
-      close: () => this.closeOffice(),
-      isTerminal: (id) => this.findPaneById(id) instanceof TerminalPane,
-      screen: (id) => {
-        const pane = this.findPaneById(id);
-        return pane instanceof TerminalPane ? pane.screenText() : null;
-      },
-      send: (id, text) => this.sendFromOffice(id, text),
-      paste: (id, text) => {
-        const p = this.findPaneById(id);
-        return p instanceof TerminalPane && p.pasteText(text);
-      },
-      blocked: (id) => {
-        const p = this.findPaneById(id);
-        return p instanceof TerminalPane && p.screenBlock() !== null;
-      },
-      // Same resolution as the backend's spawn: the pane's own pick, else
-      // the workspace default; "" is the default account.
-      accountOf: (id) => this.getPaneSpec(id)?.account || this.workspaceAccountOfPane(id) || "",
-      accounts: () => this.accounts,
-      tokenUsage: () => api.getTokenUsage(),
-      key: (id, key) => {
-        const pane = this.findPaneById(id);
-        if (!(pane instanceof TerminalPane)) return;
-        pane.typeText(keyBytes(key, pane.applicationCursorKeys));
-        // An answering key (Enter, a menu number) is input submitted.
-        if (key === "enter" || key === "1" || key === "2" || key === "3") this.noteAnswer(id, pane);
-      },
-      type: (id, data) => {
-        const pane = this.findPaneById(id);
-        if (!(pane instanceof TerminalPane)) return;
-        pane.typeText(data);
-        if (data.includes("\r")) this.noteAnswer(id, pane);
-      },
-      cursorKeys: (id) => {
-        const pane = this.findPaneById(id);
-        return pane instanceof TerminalPane && pane.applicationCursorKeys;
-      },
-      subscribe: (cb) => {
-        const offs = [this.onTreeChange(cb), this.onInboxChange(cb), this.onActivePaneChange(cb), officeLog.onChange(cb)];
-        return () => offs.forEach((off) => off());
-      },
-    });
-    this.host.appendChild(this.office.element);
-    this.office.focus();
-    for (const cb of this.officeListeners) cb(true);
-  }
-
-  /// A prompt typed into the office view's peek: the user is looking at the
-  /// pane's screen, so unlike `sendToPane` there is no readiness gate. Pasted
-  /// (bracketed) and submitted where the app takes pastes; a single line is
-  /// typed into one that doesn't. Refused while a dialog is up, where a paste
-  /// could answer it: the peek's keys are for that.
-  private async sendFromOffice(paneId: Uuid, text: string): Promise<PeekSendResult> {
-    const pane = this.findPaneById(paneId);
-    if (!(pane instanceof TerminalPane)) return "gone";
-    if (pane.screenBlock() !== null) return "blocked";
-    const lead = this._agents[paneId]?.lead;
-    if (pane.pasteText(text)) {
-      if (!(await pane.pasteFlushed())) return "failed";
-      // An agent gets a letter carried over; a plain shell has no turn that
-      // would ever file it.
-      if (lead) this.deliverToOffice(null, paneId, "prompt", text);
-      return (await pane.submitAfterPaste(300)) ? "sent" : "failed";
-    }
-    if (text.includes("\n")) return "multiline";
-    pane.typeText(`${text}\r`);
-    if (lead) this.deliverToOffice(null, paneId, "prompt", text);
-    return "sent";
-  }
-
-  /// Every workspace as a floor of the office, with how many of its agents
-  /// wait for the user and how many work.
-  private officeFloors(): OfficeFloor[] {
-    const shown = visibleCount(this.config.workspaces);
-    let hidden = 0;
-    const floors: OfficeFloor[] = [];
-    for (const ws of this.config.workspaces) {
-      let waiting = 0;
-      let working = 0;
-      const walk = (n: LayoutNode): void => {
-        if (n.kind === "pane") {
-          const lead = this._agents[n.id]?.lead;
-          if (this.paneStatus.get(n.id) === "attention" || lead?.status === "waiting") waiting++;
-          else if (lead?.status === "working") working++;
-        } else if (n.kind === "tabs") n.children.forEach(walk);
-        else {
-          walk(n.a);
-          walk(n.b);
-        }
-      };
-      walk(ws.root);
-      // An archived workspace has a floor only while an agent there needs
-      // attention or works; its floor number follows the visible ones.
-      if (ws.archived) {
-        if (waiting + working === 0) continue;
-        hidden += 1;
-      }
-      floors.push({
-        id: ws.id,
-        label: formatWorkspaceLabel(ws.id, ws.name ?? null, this.workspacePosition(ws.id)),
-        position: ws.archived ? shown + hidden : this.workspacePosition(ws.id),
-        waiting,
-        working,
-      });
-    }
-    return floors;
-  }
-
-  /// Agents waiting for the user, in every workspace, with since when.
-  private officeWaiting(): Waiting[] {
-    const out: Waiting[] = [];
-    for (const ws of this.config.workspaces) {
-      const walk = (n: LayoutNode): void => {
-        if (n.kind === "pane") {
-          const lead = this._agents[n.id]?.lead;
-          if (this.paneStatus.get(n.id) === "attention" || lead?.status === "waiting") {
-            out.push({
-              paneId: n.id,
-              ws: ws.id,
-              label: this.tabLabelFor(n.id),
-              since: this.statusSince.get(n.id) ?? officeLog.statusSince(n.id),
-            });
-          }
-        } else if (n.kind === "tabs") n.children.forEach(walk);
-        else {
-          walk(n.a);
-          walk(n.b);
-        }
-      };
-      walk(ws.root);
-    }
-    return out;
-  }
-
-  /// The diff review of the repository a pane works in (the office's flag).
-  private async reviewFromOffice(paneId: Uuid): Promise<"ok" | "no-repo"> {
-    let cwd: string | null = null;
-    try {
-      cwd = (await api.getPaneCwd(paneId)) || null;
-    } catch {
-      /* not spawned or no OSC 7: the saved cwd */
-    }
-    cwd ??= this.getPaneSpec(paneId)?.cwd || null;
-    if (!cwd) return "no-repo";
-    try {
-      await openDiffReview(await gitApi.repoRoot(cwd));
-      // Reviewed: the done flag comes down.
-      const pane = this.findPaneById(paneId);
-      if (pane instanceof TerminalPane) pane.acknowledge();
-      return "ok";
-    } catch {
-      return "no-repo";
-    }
-  }
-
-  /// The agents an empty desk can start, as the command lines for its shell.
-  private async officeLaunchers(paneId: Uuid): Promise<{ label: string; command: string }[]> {
-    const spec = this.getPaneSpec(paneId);
-    if (!spec || (spec.pane_kind ?? "terminal") !== "terminal") return [];
-    const shell = this.resolveShell(spec.shell);
-    const family = shellFamilyFromExecutable(this.shells.find((s) => s.name === shell)?.executable);
-    const detected = await api.detectAgents().catch(() => []);
-    return launchableAgents(detected, family).map(({ agent, command }) => ({ label: agent.name, command }));
-  }
-
-  /// Work handed to `to`: walked over in the office view, a note on its
-  /// board and a letter in `to`'s mailbox (`officeLog`).
-  private deliverToOffice(from: Uuid | null, to: Uuid, kind: OfficeMessageKind, text: string): void {
-    officeLog.message(
-      {
-        kind,
-        to,
-        label: this.tabLabelFor(to),
-        agent: this._agents[to]?.lead?.kind ?? null,
-        from,
-        fromLabel: from ? this.tabLabelFor(from) : null,
-      },
-      text,
-    );
-    emitOfficeMessage({ from, to, kind });
-  }
-
-  /// The office log follows the agents: a turn starting opens a pane's
-  /// letters, a turn ending files them, and finishing leaves a note.
-  private noteAgentsForOffice(prev: AgentSnapshot, next: AgentSnapshot): void {
+  /// Keeps the agents' status and tool clocks (`agentClocks`) current. Called
+  /// from `applyAgents` with the snapshot being replaced and the one replacing
+  /// it. `turnTransitions(prev, next)` (agentTiming) is the turn-end detector
+  /// the agent-links plan calls from here.
+  private noteAgentTransitions(prev: AgentSnapshot, next: AgentSnapshot): void {
     const ids = new Set([...Object.keys(prev), ...Object.keys(next)]);
     for (const id of ids) {
-      const before = prev[id]?.lead?.status;
-      const after = next[id]?.lead?.status;
-      const lead = next[id]?.lead;
-      if (before !== after) {
-        if (after === "working") officeLog.agentWorking(id);
-        else if (before === "working") officeLog.agentStopped(id);
-        if (after === "done") {
-          const started = before === "working" ? officeLog.statusSince(id) : null;
-          const ms = started === null ? null : Date.now() - started;
-          officeLog.done(id, this.tabLabelFor(id), lead?.kind ?? null, ms);
-          funStore.record({ t: "turn", kind: lead?.kind ?? "agent", ms, at: Date.now() });
-          // A finished task is experience for the account's hero.
-          addTask(this.getPaneSpec(id)?.account || this.workspaceAccountOfPane(id) || "");
-          this.describeTurnSoon(id);
-        }
-      }
-      if (lead?.tool && lead.tool !== prev[id]?.lead?.tool) funStore.record({ t: "tool", tool: lead.tool });
-      officeLog.track(id, lead?.status ?? null, lead?.tool ?? null);
-      // Helpers: how many work for this lead now, and how many are new.
-      const subs = next[id]?.subagents ?? [];
-      const known = new Set((prev[id]?.subagents ?? []).map((x) => x.id));
-      const started = subs.filter((x) => !known.has(x.id)).length;
-      const busy = subs.filter((x) => x.status === "working").length;
-      if (started > 0 || busy > 0) funStore.record({ t: "subs", n: busy, started });
+      this.agentClocks.track(id, next[id]?.lead?.status ?? null, next[id]?.lead?.tool ?? null);
     }
-    const working = Object.values(next).filter((a) => a?.lead?.status === "working").length;
-    if (working >= 2) funStore.record({ t: "concurrent", n: working });
-  }
-
-  /// The activity log's account of `paneId`'s turn, once its worker has
-  /// written it, onto the board's note. Quietly nothing while the log is off.
-  private describeTurnSoon(paneId: Uuid): void {
-    if (!this.activityConfig.enabled) return;
-    const at = Date.now();
-    setTimeout(() => {
-      void activityApi
-        .read(80)
-        .then((records) => {
-          const end = [...records].reverse().find((r) => r.pane === paneId && r.kind === "turn_end" && r.ts >= at - 120_000);
-          if (!end) return;
-          const d = end.data as Record<string, unknown>;
-          const stats = (d.stats ?? {}) as Record<string, unknown>;
-          const summary = (d.summary ?? {}) as Record<string, unknown>;
-          const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
-          const test = (d.test ?? null) as Record<string, unknown> | null;
-          const passed = test && typeof test.passed === "boolean" ? test.passed : null;
-          officeLog.describeTurn(paneId, {
-            headline: typeof summary.headline === "string" ? summary.headline : "",
-            durationMs: num(d.duration_ms),
-            files: num(stats.files),
-            add: num(stats.insertions),
-            del: num(stats.deletions),
-            test: passed,
-          });
-          funStore.record({ t: "facts", pane: paneId, files: num(stats.files), add: num(stats.insertions), del: num(stats.deletions), test: passed });
-        })
-        .catch(() => {});
-    }, 2500);
-  }
-
-  /// Close the office; focus `paneId` (in whatever workspace it lives), or
-  /// the pane that was active before.
-  closeOffice(paneId?: Uuid): void {
-    if (!this.office) return;
-    const mini = this.office.mini;
-    this.office.dispose();
-    this.office = null;
-    if (!mini) popPopup();
-    for (const cb of this.officeListeners) cb(false);
-    const target = paneId ?? this.activePaneId();
-    if (target) void this.focusPane(target);
   }
 
   get agents(): AgentSnapshot {
@@ -2955,13 +2612,13 @@ export class WorkspaceManager {
         paneStatus: (id) => this.paneStatus.get(id),
         title: (id) => this.tabLabelFor(id),
         // The age of the status the phone is shown. A hook agent's first
-        // sighting takes the office log's time for that status.
+        // sighting takes the agent clock's time for that status.
         since: (id, status) =>
           asked
             ? this.remoteClock.observe(
                 id,
                 status,
-                this._agents[id]?.lead?.source === "hook" ? officeLog.statusSince(id) : null,
+                this._agents[id]?.lead?.source === "hook" ? this.agentClocks.statusSince(id) : null,
               )
             : this.remoteClock.read(id, status),
         dialog: (id) => {
@@ -3014,8 +2671,7 @@ export class WorkspaceManager {
     };
   }
 
-  /// A menu answer was typed into `pane` from outside its terminal (the phone,
-  /// the office view's keys): see `answerNotesSubmit`.
+  /// A menu answer was typed into `pane` from outside its terminal (the phone): see `answerNotesSubmit`.
   private noteAnswer(id: Uuid, pane: TerminalPane): void {
     if (answerNotesSubmit(this._agents[id]?.lead)) pane.noteSubmit();
   }
@@ -3235,9 +2891,9 @@ export class WorkspaceManager {
   agentClock(paneId: Uuid): AgentClock {
     const pane = this.findPaneById(paneId);
     return {
-      since: officeLog.statusSince(paneId) ?? this.statusSince.get(paneId) ?? null,
+      since: this.agentClocks.statusSince(paneId) ?? this.statusSince.get(paneId) ?? null,
       outputAt: pane instanceof TerminalPane ? pane.outputAt : null,
-      toolSince: officeLog.toolSince(paneId),
+      toolSince: this.agentClocks.toolSince(paneId),
     };
   }
 
@@ -3260,7 +2916,6 @@ export class WorkspaceManager {
     this.promptQueues.forget(paneId);
     this.handoffs.delete(paneId);
     this.syncQueueTimer();
-    officeLog.clearMail(paneId);
     this.statusSince.delete(paneId);
     this.remoteClock.forget(paneId);
     this.remoteDialogs.forget(paneId);
@@ -3694,7 +3349,7 @@ export class WorkspaceManager {
       const pane = this.findPaneById(id);
       if (pane instanceof TerminalPane) pane.markWaitingCleared();
     }
-    this.noteAgentsForOffice(this._agents, next);
+    this.noteAgentTransitions(this._agents, next);
     // Arrival time says nothing about when the process list was sampled, so
     // only the scan heartbeat (`noteAgentScan`) advances `agentSnapshotAt`.
     this._agents = next;
@@ -3774,14 +3429,14 @@ export class WorkspaceManager {
   /// agent snapshot newer than the paste confirmed it). The Enter is
   /// re-checked against the same conditions right before it is written.
   ///
-  /// `origin`, when given, is shown in the office view as someone carrying
-  /// the work over (`officeEvents`) once it is pasted.
+  /// `origin` says who the work came from and what kind it is. Nothing reads
+  /// it yet; the agent-links plan consumes it.
   async sendToPane(
     paneId: Uuid,
     text: string,
     submit: boolean,
     expectKind?: string,
-    origin?: { from: Uuid | null; kind: OfficeMessageKind },
+    origin?: SendOrigin,
     /// Whether to switch to the pane afterwards. Default: only when it is in
     /// the workspace already on screen; a send to another workspace stays in
     /// the background and raises a toast that jumps there.
@@ -3796,6 +3451,7 @@ export class WorkspaceManager {
     /// written when any path cannot be typed into this pane's shell.
     images?: readonly string[],
   ): Promise<"sent" | "pasted" | "waiting" | "no-paste" | "gone" | "failed"> {
+    void origin;
     const pane = this.findPaneById(paneId);
     if (!(pane instanceof TerminalPane)) return "gone";
     const inTime = (): boolean => notAfterMs === undefined || Date.now() < notAfterMs;
@@ -3828,13 +3484,11 @@ export class WorkspaceManager {
         flushed: () => pane.pasteFlushed(),
       });
       if (sent === "failed" || sent === "no-paste") return sent;
-      if (origin) this.deliverToOffice(origin.from, paneId, origin.kind, text || images.join(" "));
       // The deadline passed after the paths: they stay typed, unsubmitted.
       if (sent === "late") return "pasted";
     } else {
       if (!pane.pasteText(text)) return "no-paste";
       if (!(await pane.pasteFlushed())) return "failed";
-      if (origin) this.deliverToOffice(origin.from, paneId, origin.kind, text);
     }
     if (shouldFocusAfterSend(focus, this.workspaceOfPane(paneId), this.activeId)) {
       await this.focusPane(paneId);
@@ -4212,7 +3866,6 @@ export class WorkspaceManager {
 
   setActivityConfig(next: ActivityConfig): void {
     this.config.activity = next;
-    funStore.setActivity(next.enabled);
     this.persistDebounced();
   }
 
