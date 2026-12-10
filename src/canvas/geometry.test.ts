@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest";
+import {
+  ensureVisible, gridRects, isCard, isPanelShown, normalizeView, placeAtCenter, placeBeside,
+  resizeRect, screenToWorld, worldToScreen, zoomAt, overlaps, sanitizeRect, panBy,
+  rectToScreen, viewportCenterWorld, intersectsArea, insideArea,
+} from "./geometry";
+
+const v0 = { pan_x: 0, pan_y: 0, zoom: 1 };
+const p = { x: 200, y: 100 };
+const area = { w: 1600, h: 900 };
+
+describe("geometry", () => {
+  it("worldToScreen/screenToWorld are inverse", () => {
+    const v = { pan_x: 30, pan_y: -10, zoom: 0.5 };
+    expect(screenToWorld(v, worldToScreen(v, { x: 100, y: 40 }))).toEqual({ x: 100, y: 40 });
+    expect(worldToScreen(v, { x: 100, y: 40 })).toEqual({ x: 80, y: 10 });
+  });
+  it("zoomAt keeps the world point under the anchor", () => {
+    const v1 = zoomAt(v0, p, 2);
+    expect(screenToWorld(v1, p)).toEqual(screenToWorld(v0, p));
+  });
+  it("zoomAt clamps to 0.25..2", () => {
+    expect(zoomAt(v0, p, 9).zoom).toBe(2);
+    expect(zoomAt(v0, p, 0.01).zoom).toBe(0.25);
+  });
+  it("normalizeView replaces non-finite and clamps", () => {
+    expect(normalizeView({ pan_x: NaN, pan_y: Infinity, zoom: 0 })).toEqual({ pan_x: 0, pan_y: 0, zoom: 0.25 });
+    expect(normalizeView(undefined)).toEqual({ pan_x: 0, pan_y: 0, zoom: 1 });
+  });
+  it("panBy and rectToScreen", () => {
+    expect(panBy(v0, 5, -3)).toEqual({ pan_x: 5, pan_y: -3, zoom: 1 });
+    expect(rectToScreen({ pan_x: 10, pan_y: 0, zoom: 2 }, { x: 1, y: 2, w: 3, h: 4 })).toEqual({ x: 12, y: 4, w: 6, h: 8 });
+  });
+  it("sanitizeRect falls back per non-finite field", () => {
+    expect(sanitizeRect({ x: NaN, y: 1, w: Infinity, h: 3 }, { x: 9, y: 9, w: 9, h: 9 })).toEqual({ x: 9, y: 1, w: 9, h: 3 });
+  });
+  it("resizeRect enforces 240x120 and keeps the opposite edge", () => {
+    expect(resizeRect({ x: 0, y: 0, w: 300, h: 200 }, "w", 200, 0)).toEqual({ x: 60, y: 0, w: 240, h: 200 });
+    expect(resizeRect({ x: 0, y: 0, w: 300, h: 200 }, "se", -500, -500)).toEqual({ x: 0, y: 0, w: 240, h: 120 });
+    expect(resizeRect({ x: 0, y: 0, w: 300, h: 200 }, "nw", 500, 500)).toEqual({ x: 60, y: 80, w: 240, h: 120 });
+  });
+  it("overlaps treats touching as apart", () => {
+    expect(overlaps({ x: 0, y: 0, w: 10, h: 10 }, { x: 10, y: 0, w: 10, h: 10 })).toBe(false);
+    expect(overlaps({ x: 0, y: 0, w: 10, h: 10 }, { x: 9, y: 0, w: 10, h: 10 })).toBe(true);
+  });
+  it("placeBeside right of anchor, past an overlapping panel", () => {
+    const a = { x: 0, y: 0, w: 400, h: 300 };
+    expect(placeBeside(a, "right", [a])).toEqual({ x: 416, y: 0, w: 400, h: 300 });
+    expect(placeBeside(a, "right", [a, { x: 500, y: 0, w: 200, h: 200 }])).toEqual({ x: 716, y: 0, w: 400, h: 300 });
+    expect(placeBeside(a, "below", [a]).y).toBe(316);
+  });
+  it("placeAtCenter centres, then cascades past overlaps", () => {
+    expect(placeAtCenter({ x: 500, y: 400 }, { w: 200, h: 100 }, [])).toEqual({ x: 400, y: 350, w: 200, h: 100 });
+    expect(placeAtCenter({ x: 500, y: 400 }, { w: 200, h: 100 }, [{ x: 400, y: 350, w: 200, h: 100 }])).not.toEqual({ x: 400, y: 350, w: 200, h: 100 });
+  });
+  it("isCard below 6px effective font", () => {
+    expect(isCard(14, 0.42)).toBe(true);
+    expect(isCard(14, 0.43)).toBe(false);
+  });
+  it("isPanelShown: off-screen, carded and non-fullscreen panels are not shown", () => {
+    const r = { x: 100, y: 100, w: 400, h: 300 };
+    const base = { v: v0, r, area, baseFontPx: 14, fullscreenId: null, id: "a" };
+    expect(isPanelShown(base)).toBe(true);
+    expect(isPanelShown({ ...base, v: { pan_x: -5000, pan_y: 0, zoom: 1 } })).toBe(false);
+    expect(isPanelShown({ ...base, v: { pan_x: 0, pan_y: 0, zoom: 0.25 } })).toBe(false);
+    expect(isPanelShown({ ...base, fullscreenId: "b" })).toBe(false);
+    expect(isPanelShown({ ...base, fullscreenId: "a", v: { pan_x: -5000, pan_y: 0, zoom: 1 } })).toBe(true);
+  });
+  it("intersectsArea vs insideArea", () => {
+    const r = { x: 1500, y: 0, w: 400, h: 300 };
+    expect(intersectsArea(v0, r, area)).toBe(true);
+    expect(insideArea(v0, r, area)).toBe(false);
+    expect(insideArea(v0, { x: 0, y: 0, w: 1600, h: 900 }, area)).toBe(true);
+  });
+  it("viewportCenterWorld", () => {
+    expect(viewportCenterWorld({ pan_x: 100, pan_y: 0, zoom: 2 }, area)).toEqual({ x: 350, y: 225 });
+  });
+  it("ensureVisible pans the minimum to show a rect right of the area", () => {
+    const v = ensureVisible(v0, { x: 1616, y: 0, w: 800, h: 500 }, area);
+    expect(v.pan_x).toBe(-816);
+    expect(v.pan_y).toBe(0);
+  });
+  it("ensureVisible: top-left wins when larger, no-op when inside", () => {
+    expect(ensureVisible(v0, { x: 10, y: 10, w: 100, h: 100 }, area)).toEqual(v0);
+    const v = ensureVisible({ pan_x: 0, pan_y: 0, zoom: 1 }, { x: 100, y: 50, w: 3000, h: 100 }, area);
+    expect(v.pan_x).toBe(-100);
+  });
+  it("gridRects: 4 -> 2x2 centred", () => {
+    const r = gridRects(4, { x: 0, y: 0 }, { w: 100, h: 50 });
+    expect(r[0]).toEqual({ x: -108, y: -58, w: 100, h: 50 });
+    expect(r[3]).toEqual({ x: 8, y: 8, w: 100, h: 50 });
+  });
+  it("gridRects: 2 -> one row, 3 -> 2 cols", () => {
+    expect(gridRects(2, { x: 0, y: 0 }, { w: 100, h: 50 }).map((r) => r.y)).toEqual([-25, -25]);
+    expect(gridRects(3, { x: 0, y: 0 }, { w: 100, h: 50 })).toHaveLength(3);
+    expect(gridRects(0, { x: 0, y: 0 }, { w: 100, h: 50 })).toEqual([]);
+  });
+});

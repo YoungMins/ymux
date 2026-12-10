@@ -1,0 +1,178 @@
+// Pure canvas geometry. World units are CSS px at zoom 1;
+// screen (canvas-local) = world * zoom + pan.
+import type { CanvasView, Uuid } from "../types";
+
+export const ZOOM_MIN = 0.25;
+export const ZOOM_MAX = 2;
+export const MIN_W = 240;
+export const MIN_H = 120;
+export const CARD_FONT_PX = 6;
+export const GAP = 16;
+
+export interface Point { x: number; y: number }
+export interface Size { w: number; h: number }
+export interface Rect { x: number; y: number; w: number; h: number }
+export type Edge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
+
+export const FALLBACK_AREA: Size = { w: 1600, h: 900 };
+export const DEFAULT_PANEL: Size = { w: 800, h: 500 };
+
+const MAX_STEPS = 64;
+
+const fin = (n: unknown, d: number): number => (typeof n === "number" && Number.isFinite(n) ? n : d);
+const clampZoom = (z: number): number => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
+
+export function normalizeView(v: Partial<CanvasView> | undefined | null): CanvasView {
+  return {
+    pan_x: fin(v?.pan_x, 0),
+    pan_y: fin(v?.pan_y, 0),
+    zoom: clampZoom(fin(v?.zoom, 1)),
+  };
+}
+
+export function sanitizeRect(r: Rect, fallback: Rect): Rect {
+  return {
+    x: fin(r.x, fallback.x),
+    y: fin(r.y, fallback.y),
+    w: fin(r.w, fallback.w),
+    h: fin(r.h, fallback.h),
+  };
+}
+
+export function worldToScreen(v: CanvasView, p: Point): Point {
+  return { x: p.x * v.zoom + v.pan_x, y: p.y * v.zoom + v.pan_y };
+}
+
+export function screenToWorld(v: CanvasView, p: Point): Point {
+  return { x: (p.x - v.pan_x) / v.zoom, y: (p.y - v.pan_y) / v.zoom };
+}
+
+export function rectToScreen(v: CanvasView, r: Rect): Rect {
+  const o = worldToScreen(v, r);
+  return { x: o.x, y: o.y, w: r.w * v.zoom, h: r.h * v.zoom };
+}
+
+/** `anchor` is in screen px; the world point under it stays put. */
+export function zoomAt(v: CanvasView, anchor: Point, nextZoom: number): CanvasView {
+  const zoom = clampZoom(fin(nextZoom, v.zoom));
+  const w = screenToWorld(v, anchor);
+  return { pan_x: anchor.x - w.x * zoom, pan_y: anchor.y - w.y * zoom, zoom };
+}
+
+export function panBy(v: CanvasView, dx: number, dy: number): CanvasView {
+  return { ...v, pan_x: v.pan_x + dx, pan_y: v.pan_y + dy };
+}
+
+/** World deltas; clamps to MIN_W/MIN_H with the opposite edge fixed. */
+export function resizeRect(r: Rect, edge: Edge, dx: number, dy: number): Rect {
+  let { x, y, w, h } = r;
+  const right = r.x + r.w;
+  const bottom = r.y + r.h;
+  if (edge.includes("e")) w = Math.max(MIN_W, r.w + dx);
+  if (edge.includes("s")) h = Math.max(MIN_H, r.h + dy);
+  if (edge.includes("w")) {
+    w = Math.max(MIN_W, r.w - dx);
+    x = right - w;
+  }
+  if (edge.includes("n")) {
+    h = Math.max(MIN_H, r.h - dy);
+    y = bottom - h;
+  }
+  return { x, y, w, h };
+}
+
+/** Open intervals: touching is not overlapping. */
+export function overlaps(a: Rect, b: Rect): boolean {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+export function placeBeside(anchor: Rect, side: "right" | "below", others: readonly Rect[]): Rect {
+  const right = side === "right";
+  const r: Rect = {
+    x: right ? anchor.x + anchor.w + GAP : anchor.x,
+    y: right ? anchor.y : anchor.y + anchor.h + GAP,
+    w: anchor.w,
+    h: anchor.h,
+  };
+  for (let i = 0; i < MAX_STEPS; i++) {
+    const hit = others.find((o) => overlaps(r, o));
+    if (!hit) break;
+    if (right) r.x = hit.x + hit.w + GAP;
+    else r.y = hit.y + hit.h + GAP;
+  }
+  return r;
+}
+
+export function placeAtCenter(center: Point, size: Size, others: readonly Rect[]): Rect {
+  const r: Rect = { x: center.x - size.w / 2, y: center.y - size.h / 2, w: size.w, h: size.h };
+  for (let i = 0; i < MAX_STEPS && others.some((o) => overlaps(r, o)); i++) {
+    r.x += 32;
+    r.y += 32;
+  }
+  return r;
+}
+
+export function viewportCenterWorld(v: CanvasView, area: Size): Point {
+  return screenToWorld(v, { x: area.w / 2, y: area.h / 2 });
+}
+
+export function isCard(baseFontPx: number, zoom: number): boolean {
+  return baseFontPx * zoom < CARD_FONT_PX;
+}
+
+export function intersectsArea(v: CanvasView, r: Rect, area: Size): boolean {
+  const s = rectToScreen(v, r);
+  return s.x < area.w && s.x + s.w > 0 && s.y < area.h && s.y + s.h > 0;
+}
+
+/** Fully inside (the native browser rule). */
+export function insideArea(v: CanvasView, r: Rect, area: Size): boolean {
+  const s = rectToScreen(v, r);
+  return s.x >= 0 && s.y >= 0 && s.x + s.w <= area.w && s.y + s.h <= area.h;
+}
+
+export function isPanelShown(o: {
+  v: CanvasView; r: Rect; area: Size; baseFontPx: number; fullscreenId: Uuid | null; id: Uuid;
+}): boolean {
+  const fullscreen = o.fullscreenId === o.id;
+  if (o.fullscreenId !== null && !fullscreen) return false;
+  return (fullscreen || intersectsArea(o.v, o.r, o.area)) && !isCard(o.baseFontPx, o.v.zoom);
+}
+
+function fit(start: number, len: number, extent: number): number {
+  // Returns the shift that brings [start, start+len] into [0, extent]; the
+  // start edge wins when the span is larger than the extent.
+  let d = 0;
+  if (start + len > extent) d = extent - (start + len);
+  if (start + d < 0) d = -start;
+  return d;
+}
+
+/** Minimal pan so `r` is inside `area` (top-left wins if larger). */
+export function ensureVisible(v: CanvasView, r: Rect, area: Size): CanvasView {
+  const s = rectToScreen(v, r);
+  const dx = fit(s.x, s.w, area.w);
+  const dy = fit(s.y, s.h, area.h);
+  return dx === 0 && dy === 0 ? v : { ...v, pan_x: v.pan_x + dx, pan_y: v.pan_y + dy };
+}
+
+/** Fan-out grid of `n` cells filled row by row, centred on `center`. */
+export function gridRects(n: number, center: Point, cell: Size): Rect[] {
+  if (n <= 0) return [];
+  const cols = n <= 2 ? n : Math.ceil(Math.sqrt(n));
+  const rows = Math.ceil(n / cols);
+  const totalW = cols * cell.w + (cols - 1) * GAP;
+  const totalH = rows * cell.h + (rows - 1) * GAP;
+  const x0 = center.x - totalW / 2;
+  const y0 = center.y - totalH / 2;
+  const out: Rect[] = [];
+  for (let i = 0; i < n; i++) {
+    out.push({
+      x: x0 + (i % cols) * (cell.w + GAP),
+      y: y0 + Math.floor(i / cols) * (cell.h + GAP),
+      w: cell.w,
+      h: cell.h,
+    });
+  }
+  return out;
+}

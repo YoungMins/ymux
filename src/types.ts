@@ -84,10 +84,42 @@ export type LayoutNode =
   /// registers its viewer tab against.
   | { kind: "tabs"; id: Uuid; active: number; children: LayoutNode[] };
 
+/// A pane floating on the workspace canvas. World px at zoom 1. Mirrors
+/// `CanvasPanel` in src-tauri/src/config/model.rs.
+export interface CanvasPanel {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  z: number;
+  spec: PaneSpec;
+}
+
+/// Directed agent-to-agent hand-off between two panels (by pane id).
+export interface AgentLink {
+  id: Uuid;
+  from: Uuid;
+  to: Uuid;
+  max_rounds: number;
+  enabled: boolean;
+}
+
+/// Canvas pan (screen px) and zoom (0.25-2), saved per workspace.
+export interface CanvasView {
+  pan_x: number;
+  pan_y: number;
+  zoom: number;
+}
+
 export interface Workspace {
   id: number;
   name: string;
   root: LayoutNode;
+  /// Canvas panels; empty/absent = the workspace has not been migrated yet
+  /// and `root` still describes the layout.
+  panels?: CanvasPanel[];
+  links?: AgentLink[];
+  view?: CanvasView;
   /// Default `AccountProfile.id` for the workspace's panes; "" = none.
   account?: string;
   /// Panel section name; "" / absent = uncategorised.
