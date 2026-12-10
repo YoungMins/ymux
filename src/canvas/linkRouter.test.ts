@@ -175,4 +175,105 @@ describe("LinkRouter", () => {
     r.stopAll();
     expect(k).toBe(before);
   });
+
+  describe("fix round 1", () => {
+    const yes = (at: number) => ans("x\n[ymux-reply: yes]", at);
+    for (const how of ["stopAll", "humanInput"] as const) {
+      it(`late_answer_after_${how}_and_restart_delivers_nothing`, () => {
+        const s = r.start("A", "Go", links);
+        r.delivered(s.tag, true, 100);
+        expect(r.turnEnded("A", links)).toEqual({ read: true, sinceMs: 100 });
+        if (how === "stopAll") r.stopAll(); else r.humanInput("A");
+        const s2 = r.start("A", "New", links);
+        r.delivered(s2.tag, true, 120);
+        expect(r.answer("A", yes(150), links, () => "A")).toEqual({ kind: "stop", reason: "left" });
+        expect(r.view("L1")).toEqual({ rounds: 0, state: "idle" });
+        expect(r.turnEnded("A", links)).toEqual({ read: true, sinceMs: 120 });
+      });
+    }
+    it("fan_in_delivery_during_a_read_does_not_lose_the_next_reply", () => {
+      const four = withLink(withLink(withLink(withLink([], "A", "B", "L1"), "A", "C", "L2"), "B", "A", "L3"), "C", "A", "L4");
+      const s = r.start("A", "Go", four);
+      r.delivered(s.tag, true, 100);
+      r.turnEnded("A", four);
+      const ds = deliveries(r.answer("A", yes(150), four, () => "A"));
+      expect(ds.map((d) => d.to).sort()).toEqual(["B", "C"]);
+      for (const d of ds) r.delivered(d.tag, true, 160);
+      r.turnEnded("B", four);
+      r.delivered(deliveries(r.answer("B", yes(180), four, () => "B"))[0].tag, true, 200);
+      expect(r.turnEnded("A", four)).toEqual({ read: true, sinceMs: 200 }); // A's read is now in flight
+      r.turnEnded("C", four);
+      r.delivered(deliveries(r.answer("C", yes(240), four, () => "C"))[0].tag, true, 250); // lands during A's read
+      r.answer("A", yes(260), four, () => "A");
+      expect(r.turnEnded("A", four)).toEqual({ read: true, sinceMs: 250 });
+    });
+    it("delivery_in_flight_to_a_pane_the_human_took_over_is_refused", () => {
+      const s = r.start("A", "Go", links);
+      r.delivered(s.tag, true, 100);
+      r.turnEnded("A", links);
+      const d = deliveries(r.answer("A", yes(150), links, () => "A"))[0];
+      expect(r.humanInput("B")).toEqual([d.tag]);
+      expect(r.liveTag(d.tag)).toBe(false);
+      r.delivered(d.tag, true, 200);
+      expect(r.inChain("B")).toBe(false);
+      expect(r.turnEnded("B", links)).toEqual({ read: false });
+      expect(r.view("L1").state).toBe("idle");
+    });
+    it("answer_is_not_delivered_to_a_pane_the_human_took_over", () => {
+      aToB();
+      r.turnEnded("B", links);
+      r.humanInput("A");
+      expect(r.answer("B", yes(250), links, () => "B")).toEqual({ kind: "stop", reason: "left" });
+      expect(r.inChain("B")).toBe(false);
+    });
+    it("in_flight_links_stop_when_the_chain_ends_and_empty_chain_is_deleted", () => {
+      const s = r.start("A", "Go", links);
+      r.delivered(s.tag, true, 100);
+      r.turnEnded("A", links);
+      const d = deliveries(r.answer("A", yes(150), links, () => "A"))[0];
+      expect(r.endChainOf("A")).toEqual([d.tag]);
+      expect(r.view("L1").state).toBe("stopped");
+      expect(r.liveTag(d.tag)).toBe(false);
+      const s2 = r.start("A", "Go", links);
+      r.humanInput("A");
+      expect(r.liveTag(s2.tag)).toBe(false);
+    });
+    it("a_link_deleted_between_read_and_answer_reports_left_not_capped", () => {
+      const s = r.start("A", "Go", links);
+      r.delivered(s.tag, true, 100);
+      r.turnEnded("A", links);
+      expect(r.answer("A", yes(150), [], () => "A")).toEqual({ kind: "stop", reason: "left" });
+      expect(r.inChain("A")).toBe(false);
+    });
+    it("fan_out_cap_applies_per_link", () => {
+      const fan = patchLink(withLink(withLink(withLink([], "A", "B", "L1"), "A", "C", "L2"), "B", "A", "L3"), "L2", { max_rounds: 1 });
+      const s = r.start("A", "Go", fan);
+      r.delivered(s.tag, true, 100);
+      r.turnEnded("A", fan);
+      const ds = deliveries(r.answer("A", yes(150), fan, () => "A"));
+      for (const d of ds) r.delivered(d.tag, true, 200);
+      r.turnEnded("B", fan);
+      const back = deliveries(r.answer("B", yes(250), fan, () => "B"))[0];
+      r.delivered(back.tag, true, 300);
+      r.turnEnded("A", fan);
+      const second = deliveries(r.answer("A", yes(350), fan, () => "A"));
+      expect(second.map((d) => d.linkId)).toEqual(["L1"]);
+      expect(r.view("L2")).toEqual({ rounds: 1, state: "capped" });
+    });
+    it("endChainOf_applies_the_state_resetRounds_and_forgetPane", () => {
+      const s = r.start("A", "Go", links);
+      r.delivered(s.tag, true, 100);
+      r.turnEnded("A", links);
+      r.answer("A", yes(150), links, () => "A");
+      r.endChainOf("A", "stopped");
+      expect(r.inChain("A")).toBe(false);
+      expect(r.view("L1")).toEqual({ rounds: 1, state: "stopped" });
+      r.resetRounds("L1");
+      expect(r.view("L1")).toEqual({ rounds: 0, state: "idle" });
+      aToB();
+      r.forgetPane("B");
+      expect(r.inChain("B")).toBe(false);
+      expect(r.turnEnded("B", links)).toEqual({ read: false });
+    });
+  });
 });

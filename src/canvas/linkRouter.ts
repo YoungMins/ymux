@@ -11,14 +11,16 @@ export type TurnPlan = { read: false } | { read: true; sinceMs: number };
 export type StopReason = "no" | "missing" | "malformed" | "capped" | "no-answer" | "unbound" | "left";
 export type AnswerOutcome = { kind: "deliver"; deliveries: Delivery[] } | { kind: "stop"; reason: StopReason };
 
-interface Chain { id: string; members: Set<Uuid> }
+interface Chain { id: string; members: Set<Uuid>; left: Set<Uuid> }
+interface Pending { chain: string; linkId: string; to: Uuid }
 
 export class LinkRouter {
   private chains = new Map<string, Chain>();
   private chainOf = new Map<Uuid, string>();
   private sentAt = new Map<Uuid, number>();
   private forwardedAt = new Map<Uuid, number>();
-  private reading = new Set<Uuid>();
+  private reading = new Map<Uuid, { chain: string; sentAt: number }>();
+  private pending = new Map<string, Pending>();
   private views = new Map<string, LinkView>();
   private ends = new Map<string, { from: Uuid; to: Uuid }>();
   private subs = new Set<() => void>();
@@ -50,19 +52,46 @@ export class LinkRouter {
     this.sentAt.delete(p);
     this.forwardedAt.delete(p);
   }
-  /** Ends a chain: every member leaves; rounds stay for the badge. */
-  private endChain(id: string): void {
+  /** Ends a chain: every member leaves; rounds stay for the badge. Returns the tags of its undelivered hops. */
+  private endChain(id: string): string[] {
     const c = this.chains.get(id);
-    if (!c) return;
+    if (!c) return [];
     this.chains.delete(id);
+    const dropped: string[] = [];
+    for (const [tag, p] of this.pending) {
+      if (p.chain !== id) continue;
+      dropped.push(tag);
+      this.pending.delete(tag);
+      if (this.view(p.linkId).state === "in-flight") this.setView(p.linkId, { state: "stopped" });
+    }
+    for (const [lid, e] of this.ends) {
+      if ((c.members.has(e.from) || c.members.has(e.to)) && this.view(lid).state === "in-flight") {
+        this.setView(lid, { state: "stopped" });
+      }
+    }
     for (const p of c.members) this.forgetPaneClocks(p);
+    return dropped;
+  }
+
+  /** The pane is taken over (or gone): no chain may deliver to it again. Returns the hops to drop. */
+  private markLeft(paneId: Uuid): string[] {
+    const dropped: string[] = [];
+    for (const c of this.chains.values()) c.left.add(paneId);
+    for (const [tag, p] of [...this.pending]) {
+      if (p.to !== paneId) continue;
+      this.pending.delete(tag);
+      dropped.push(tag);
+      if (this.view(p.linkId).state === "in-flight") this.setView(p.linkId, { state: "idle" });
+    }
+    this.leave(paneId, false);
+    return dropped;
   }
 
   start(paneId: Uuid, prompt: string, links: readonly AgentLink[]): { text: string; tag: string } {
     this.remember(links);
     this.leave(paneId, true);
     const id = this.newId();
-    this.chains.set(id, { id, members: new Set([paneId]) });
+    this.chains.set(id, { id, members: new Set([paneId]), left: new Set() });
     this.chainOf.set(paneId, id);
     for (const l of links) this.views.set(l.id, { rounds: 0, state: "idle" });
     this.emit();
@@ -75,8 +104,10 @@ export class LinkRouter {
     if (cid === undefined) return;
     if (wholeChain) this.endChain(cid);
     else {
-      this.chains.get(cid)?.members.delete(paneId);
+      const c = this.chains.get(cid);
+      c?.members.delete(paneId);
       this.forgetPaneClocks(paneId);
+      if (c && c.members.size === 0) this.endChain(cid);
     }
   }
 
@@ -88,12 +119,21 @@ export class LinkRouter {
 
   liveTag(tag: string): boolean {
     const t = this.parseTag(tag);
-    return !!t && this.chains.has(t.chain);
+    const c = t ? this.chains.get(t.chain) : undefined;
+    return !!t && !!c && !c.left.has(t.to);
   }
 
   delivered(tag: string, sent: boolean, now: number): void {
     const t = this.parseTag(tag);
-    if (!t || !this.chains.has(t.chain)) return;
+    if (!t) return;
+    const chain = this.chains.get(t.chain);
+    if (!chain) return;
+    this.pending.delete(tag);
+    if (chain.left.has(t.to)) {
+      if (t.link !== "start" && this.view(t.link).state === "in-flight") this.setView(t.link, { state: "idle" });
+      this.emit();
+      return;
+    }
     if (!sent) {
       this.endChain(t.chain);
       this.emit();
@@ -114,7 +154,7 @@ export class LinkRouter {
     if (outgoing(links, paneId).length === 0) return { read: false };
     const sent = this.sentAt.get(paneId);
     if (sent === undefined || sent <= (this.forwardedAt.get(paneId) ?? -Infinity)) return { read: false };
-    this.reading.add(paneId);
+    this.reading.set(paneId, { chain: this.chainOf.get(paneId)!, sentAt: sent });
     return { read: true, sinceMs: sent };
   }
 
@@ -125,9 +165,10 @@ export class LinkRouter {
     titleOf: (id: Uuid) => string,
   ): AnswerOutcome {
     this.remember(links);
+    const rec = this.reading.get(paneId);
     this.reading.delete(paneId);
     const cid = this.chainOf.get(paneId);
-    if (cid === undefined) return { kind: "stop", reason: "left" };
+    if (!rec || cid === undefined || rec.chain !== cid) return { kind: "stop", reason: "left" };
     const out = outgoing(links, paneId);
     if (reply.kind === "stale" || reply.kind === "none" || reply.kind === "unbound") {
       const state: LinkState = reply.kind === "unbound" ? "waiting-session" : "no-answer";
@@ -135,65 +176,80 @@ export class LinkRouter {
       this.emit();
       return { kind: "stop", reason: reply.kind === "unbound" ? "unbound" : "no-answer" };
     }
-    this.forwardedAt.set(paneId, this.sentAt.get(paneId) ?? -Infinity);
+    this.forwardedAt.set(paneId, rec.sentAt);
     const verdict = parseReply(reply.text);
     if (verdict.verdict !== "yes") {
       this.endChain(cid);
       this.emit();
       return { kind: "stop", reason: verdict.verdict };
     }
+    const chain = this.chains.get(cid)!;
     const body = stripReplyLine(reply.text);
     const deliveries: Delivery[] = [];
+    let capped = false;
     for (const l of out) {
+      if (chain.left.has(l.to)) continue;
       const v = this.view(l.id);
       if (v.rounds >= l.max_rounds) {
         this.setView(l.id, { state: "capped" });
+        capped = true;
         continue;
       }
       const round = v.rounds + 1;
       this.setView(l.id, { rounds: round, state: "in-flight" });
+      const tag = `link:${cid}:${l.id}:${l.to}`;
+      this.pending.set(tag, { chain: cid, linkId: l.id, to: l.to });
       deliveries.push({
         linkId: l.id,
         to: l.to,
-        tag: `link:${cid}:${l.id}:${l.to}`,
+        tag,
         text: wrapDelivery({ sourceTitle: titleOf(paneId), round, linkId: l.id, body }),
       });
     }
     if (deliveries.length === 0) {
       this.endChain(cid);
       this.emit();
-      return { kind: "stop", reason: "capped" };
+      return { kind: "stop", reason: capped ? "capped" : "left" };
     }
     this.emit();
     return { kind: "deliver", deliveries };
   }
 
-  humanInput(paneId: Uuid): void {
-    if (this.chainOf.has(paneId)) this.leave(paneId, false);
+  /** The human typed in the pane. Returns the undelivered hops to it, for the caller to drop. */
+  humanInput(paneId: Uuid): string[] {
+    const dropped = this.markLeft(paneId);
     for (const [id, e] of this.ends) {
       if (e.from === paneId || e.to === paneId) this.views.set(id, { rounds: 0, state: "idle" });
     }
     this.emit();
+    return dropped;
   }
 
-  /** A link stopped/deleted or a panel removed: its chain ends; links in flight take `state`. */
-  endChainOf(paneId: Uuid, state?: LinkState): void {
+  /** A link stopped/deleted or a panel removed: its chain ends; links in flight take `state`. Returns the hops to drop. */
+  endChainOf(paneId: Uuid, state?: LinkState): string[] {
     const cid = this.chainOf.get(paneId);
-    if (cid === undefined) return;
-    const members = this.chains.get(cid)?.members ?? new Set<Uuid>();
-    this.endChain(cid);
+    if (cid === undefined) return [];
+    const members = new Set(this.chains.get(cid)?.members);
+    const dropped = this.endChain(cid);
     if (state) {
       for (const [id, e] of this.ends) {
-        if ((members.has(e.from) || members.has(e.to)) && this.view(id).state === "in-flight") this.setView(id, { state });
+        if (members.has(e.from) || members.has(e.to)) {
+          const v = this.view(id).state;
+          if (v === "in-flight" || v === "stopped") this.setView(id, { state });
+        }
       }
     }
     this.emit();
+    return dropped;
   }
 
-  stopAll(): void {
-    for (const id of [...this.chains.keys()]) this.endChain(id);
+  /** Ends every chain. Returns the undelivered hops, for the caller to drop. */
+  stopAll(): string[] {
+    const dropped: string[] = [];
+    for (const id of [...this.chains.keys()]) dropped.push(...this.endChain(id));
     for (const [id, v] of this.views) if (v.state === "in-flight") this.views.set(id, { ...v, state: "stopped" });
     this.emit();
+    return dropped;
   }
 
   resetRounds(linkId: string): void {
@@ -201,9 +257,10 @@ export class LinkRouter {
     this.emit();
   }
 
-  forgetPane(paneId: Uuid): void {
-    this.leave(paneId, false);
+  forgetPane(paneId: Uuid): string[] {
+    const dropped = this.markLeft(paneId);
     this.emit();
+    return dropped;
   }
 
   inChain(paneId: Uuid): boolean {
