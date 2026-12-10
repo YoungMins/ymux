@@ -1,6 +1,7 @@
 // Turn-end detection for linked agents. Claude: the hook lead leaves
-// `working` for `done`/`idle`. Codex has no hooks: its pane status goes
-// running -> done (a process-scan lead; the router confirms from the rollout).
+// `working` for `done`/`idle`. Codex has no hooks: its exact turn end comes
+// from the rollout (`codex-turn-ended`, see codexTurns.ts); the pane status
+// going running -> done (a process-scan lead) is only the quiet-decay fallback.
 
 import type { Agent, AgentSnapshot, Uuid } from "../types";
 import type { PaneStatus } from "../terminal/paneStatus";

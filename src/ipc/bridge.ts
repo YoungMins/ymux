@@ -7,6 +7,7 @@ import { invoke as tauriInvoke, Channel } from "@tauri-apps/api/core";
 import { listen as tauriListen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import type {
+  CodexTurnEndedEvent,
   ActivityRecord,
   DigestTestResult,
   WebhookDestStatus,
@@ -785,6 +786,16 @@ export function onAgentsChanged(
 /// handler gets when the scan sampled the process list (epoch ms).
 export function onAgentsScanned(handler: (sampledAtMs: number) => void): Promise<UnlistenFn> {
   return safeListen<number>("agents:scanned", (ms) => handler(Number(ms)));
+}
+
+/// Subscribe to exact Codex turn ends read from the rollout.
+export function onCodexTurnEnded(handler: (e: CodexTurnEndedEvent) => void): Promise<UnlistenFn> {
+  return safeListen<CodexTurnEndedEvent>("codex-turn-ended", handler);
+}
+
+/// Subscribe to a pane leaving the rollout tail (gone or rebound).
+export function onCodexTailEnded(handler: (paneId: Uuid) => void): Promise<UnlistenFn> {
+  return safeListen<{ pane_id: Uuid }>("codex-tail-ended", (e) => handler(e.pane_id));
 }
 
 /// Subscribe to auto-continue decisions (one event per answered question set).

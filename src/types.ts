@@ -95,6 +95,13 @@ export interface CanvasPanel {
   spec: PaneSpec;
 }
 
+/// A Codex turn ended in the rollout (`codex-turn-ended`); no message text.
+export interface CodexTurnEndedEvent {
+  pane_id: Uuid;
+  session_id: string;
+  turn_id: string;
+}
+
 /// Directed agent-to-agent hand-off between two panels (by pane id).
 export interface AgentLink {
   id: Uuid;

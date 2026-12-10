@@ -8,7 +8,7 @@ import "./style.css";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { forwardedKeyInit } from "./browser/forwardedKeys";
-import { api, onAgentsChanged, onAgentsScanned, onPaneLabels } from "./ipc/bridge";
+import { api, onAgentsChanged, onAgentsScanned, onCodexTailEnded, onCodexTurnEnded, onPaneLabels } from "./ipc/bridge";
 import { WorkspaceManager, MAX_WORKSPACES } from "./workspace/WorkspaceManager";
 import { mountWorkspaceBar } from "./workspace/WorkspaceBar";
 import { mountWorkspacePanel, refreshWorkspacePanel } from "./workspace/WorkspacePanel";
@@ -81,6 +81,12 @@ async function main(): Promise<void> {
   // Scan heartbeat: tells the fan-out ready gate the lead list is current.
   void onAgentsScanned((ms) => manager.noteAgentScan(ms)).catch((e) =>
     console.warn("agents:scanned listen failed:", e),
+  );
+  void onCodexTurnEnded((e) => manager.noteCodexTurnEnded(e)).catch((e) =>
+    console.warn("codex-turn-ended listen failed:", e),
+  );
+  void onCodexTailEnded((id) => manager.noteCodexTailEnded(id)).catch((e) =>
+    console.warn("codex-tail-ended listen failed:", e),
   );
 
   // Auto-continue answers feed the AUTO badge's tooltip log.

@@ -4,6 +4,7 @@
 // explicitly asked for.
 
 import type {
+  CodexTurnEndedEvent,
   AccountProfile,
   ActivityConfig,
   AgentSnapshot,
@@ -144,6 +145,7 @@ import { linkRefusal, patchLink, withLink, withoutLink, type LinkRefusal } from 
 import { registerPanelMenu } from "../canvas/panelMenu";
 import type { AgentLink } from "../types";
 import { claudeTurnEnds, codexTurnEnded } from "../canvas/turnEnd";
+import { CodexTurnGate } from "../canvas/codexTurns";
 import { accountRestartCommand, launchableAgents, switchAccountCommand } from "./agentLaunch";
 import { handoffStep, type Handoff } from "./handoff";
 
@@ -219,6 +221,7 @@ export class WorkspaceManager {
   /// raw screen read (cached for half a second).
   private remoteDialogs = new DialogDebounce();
   private rawDialogs = new Map<Uuid, { at: number; seen: boolean }>();
+  private codexTurns = new CodexTurnGate();
   /// The remote publisher's direct triggers: a pane status change and the
   /// backend's scan heartbeat. Called synchronously, never through
   /// `requestAnimationFrame` (a hidden window does not run those).
@@ -1092,7 +1095,11 @@ export class WorkspaceManager {
           lead.source === "process" &&
           prevStatus === "running" &&
           (status === "done" || status === "attention");
-        if (codexEnd && codexTurnEnded(prevStatus, status, lead, this.rawDialog(spec.id, now))) {
+        if (
+          codexEnd &&
+          codexTurnEnded(prevStatus, status, lead, this.rawDialog(spec.id, now)) &&
+          this.codexTurns.fallback(spec.id, now)
+        ) {
           paneEvents.emit({ kind: "agent-turn-ended", paneId: spec.id, agent: "codex", at: now });
         }
         this.statusSince.set(spec.id, Date.now());
@@ -2895,7 +2902,21 @@ export class WorkspaceManager {
 
   // ── Attention inbox ───────────────────────────────────────────────────────
 
+  /// An exact Codex turn end from the rollout tail.
+  noteCodexTurnEnded(e: CodexTurnEndedEvent): void {
+    const now = Date.now();
+    if (this.codexTurns.exact(e.pane_id, e.session_id, e.turn_id, now)) {
+      paneEvents.emit({ kind: "agent-turn-ended", paneId: e.pane_id, agent: "codex", at: now });
+    }
+  }
+
+  /// The pane left the rollout tail (gone or rebound): forget its turn state.
+  noteCodexTailEnded(paneId: Uuid): void {
+    this.codexTurns.reset(paneId);
+  }
+
   private forgetInbox(paneId: Uuid): void {
+    this.codexTurns.reset(paneId);
     const dropped = this.linkCtl.router.forgetPane(paneId);
     this.dropTaggedPrompts((t) => dropped.includes(t) || (LinkRouter.isLinkTag(t) && !this.linkCtl.router.liveTag(t)));
     this.fireLinksChange();
@@ -3341,6 +3362,9 @@ export class WorkspaceManager {
     }
     // Arrival time says nothing about when the process list was sampled, so
     // only the scan heartbeat (`noteAgentScan`) advances `agentSnapshotAt`.
+    for (const id of Object.keys(this._agents)) {
+      if (this._agents[id]?.lead?.kind === "codex" && next[id]?.lead?.kind !== "codex") this.codexTurns.reset(id);
+    }
     this._agents = next;
     // The remote menu ids' status generation moves with every snapshot's raw
     // lead status/tool (not the attention-coerced one, not the coalesced
