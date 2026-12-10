@@ -21,11 +21,11 @@
 </p>
 
 <p align="center">
-  <a href="./docs/media/ymux-tutorial.mp4">
-    <img src="./docs/media/ymux-tutorial-preview.gif" width="800" alt="yMux チュートリアル: 2 つの Claude Code が Neon (Antigravity CLI) に報告し、Codex がモックアップを描き、Claude がページを作ります" />
+  <a href="./docs/media/ymux-tutorial-2way.mp4">
+    <img src="./docs/media/ymux-tutorial-2way-preview.gif" width="800" alt="yMux チュートリアル: 2 つの Claude Code が Neon (Antigravity CLI) に報告し、Codex がモックアップを描き、Claude がページを作り、Neon が修正点を返します" />
   </a>
   <br />
-  <a href="./docs/media/ymux-tutorial.mp4">チュートリアル動画をすべて見る (108 秒)</a>
+  <a href="./docs/media/ymux-tutorial-2way.mp4">チュートリアル動画をすべて見る (141 秒)</a>
 </p>
 
 ---
