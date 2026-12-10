@@ -143,6 +143,7 @@ pub fn now_secs() -> u64 {
 /// `-` only, bounded length, no empty string.
 pub fn is_valid_session_id(id: &str) -> bool {
     !id.is_empty()
+        && !id.starts_with('-')
         && id.len() <= 64
         && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
         && id.chars().any(|c| c.is_ascii_hexdigit())
@@ -175,8 +176,12 @@ pub fn resume_argv(agent: AgentKind, session_id: &str) -> Option<Vec<String>> {
         return None;
     }
     Some(match agent {
-        // Interim: Task 5 gives agy its resume command.
-        AgentKind::Agy => return None,
+        // No bypass flag: a resumed agy carries only the user's own flags.
+        AgentKind::Agy => vec![
+            "agy".into(),
+            "--conversation".into(),
+            session_id.to_string(),
+        ],
         AgentKind::Claude => vec![
             "claude".into(),
             "--resume".into(),
@@ -448,6 +453,21 @@ fn codex_flag(flag: &str) -> Option<FlagRule> {
     })
 }
 
+/// agy flags a resumed conversation may carry. Single-dash long forms, `-p`,
+/// `--prompt`, `--project`, `--new-project`, `--remote-control`, `--log-file`
+/// and anything unlisted are unknown, so the caller falls back to bare.
+fn agy_flag(flag: &str) -> Option<FlagRule> {
+    use FlagRule::*;
+    Some(match flag {
+        "--model" | "--agent" | "--effort" | "--mode" | "--add-dir" => KeepValue,
+        "--dangerously-skip-permissions" | "--sandbox" => KeepBool,
+        // An initial prompt is never re-sent.
+        "--conversation" | "-i" | "--prompt-interactive" => DropValue,
+        "-c" | "--continue" => Drop,
+        _ => return None,
+    })
+}
+
 /// Codex subcommands other than the selectors: a startup command running one
 /// of these is not an interactive session whose flags could carry over.
 const CODEX_SUBCOMMANDS: &[&str] = &[
@@ -501,8 +521,7 @@ pub fn carried_args(
     let rules: fn(&str) -> Option<FlagRule> = match agent {
         AgentKind::Claude => claude_flag,
         AgentKind::Codex => codex_flag,
-        // Interim: Task 5 gives agy its flag rules.
-        AgentKind::Agy => |_| None,
+        AgentKind::Agy => agy_flag,
     };
     let mut kept = Vec::new();
     let mut seen_subcommand = false;
@@ -513,9 +532,14 @@ pub fn carried_args(
         if !t.starts_with('-') || t == "-" {
             // A positional: a prompt, a session id/name after a selector, or
             // (Codex) a subcommand.
-            if agent == AgentKind::Codex && !seen_subcommand {
+            if matches!(agent, AgentKind::Codex | AgentKind::Agy) && !seen_subcommand {
                 seen_subcommand = true;
-                if CODEX_SUBCOMMANDS.contains(&t) {
+                let is_subcommand = if agent == AgentKind::Agy {
+                    crate::agent_binding::AGY_SUBCOMMANDS.contains(&t)
+                } else {
+                    CODEX_SUBCOMMANDS.contains(&t)
+                };
+                if is_subcommand {
                     return None;
                 }
             }
@@ -1871,6 +1895,74 @@ mod tests {
 
     fn cmd(agent: AgentKind, startup: &str, shell: ShellFamily) -> String {
         resume_command(agent, RID, startup, shell).expect("valid id")
+    }
+
+    #[test]
+    fn agy_resume_argv_and_unsafe_ids() {
+        assert_eq!(
+            resume_argv(AgentKind::Agy, ID_A),
+            Some(vec![
+                "agy".to_string(),
+                "--conversation".to_string(),
+                ID_A.to_string()
+            ])
+        );
+        for bad in ["../x", "-abc", "--conversation", "a b", ""] {
+            assert_eq!(resume_argv(AgentKind::Agy, bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn agy_resume_carries_only_known_flags() {
+        use ShellFamily::Posix;
+        let bare = format!("agy --conversation {RID}");
+        assert_eq!(
+            cmd(
+                AgentKind::Agy,
+                "agy --dangerously-skip-permissions --model gemini-x",
+                Posix
+            ),
+            format!("{bare} --dangerously-skip-permissions --model gemini-x")
+        );
+        assert_eq!(
+            cmd(AgentKind::Agy, "agy -c --sandbox", Posix),
+            format!("{bare} --sandbox")
+        );
+        assert_eq!(
+            cmd(AgentKind::Agy, "agy -i 'hello there' --sandbox", Posix),
+            format!("{bare} --sandbox")
+        );
+        assert_eq!(
+            cmd(AgentKind::Agy, "agy --conversation other-1", Posix),
+            bare
+        );
+        for startup in ["agy -p hi", "agy --project p", "agy mcp list", "claude"] {
+            assert_eq!(cmd(AgentKind::Agy, startup, Posix), bare, "{startup}");
+        }
+    }
+
+    #[test]
+    fn an_agy_record_resumes_through_outcome_for() {
+        let mut s = session(Uuid::new_v4(), ID_A, IdSource::Process);
+        s.agent = AgentKind::Agy;
+        s.cwd = "D:/w".to_string();
+        let out = outcome_for(
+            Some(&s),
+            "agy --dangerously-skip-permissions",
+            ShellFamily::PowerShell,
+            s.updated_at + 10,
+            |_| true,
+        );
+        match out {
+            ResumeOutcome::Resume { plan } => {
+                assert_eq!(plan.agent, "agy");
+                assert_eq!(
+                    plan.command,
+                    format!("agy --conversation {ID_A} --dangerously-skip-permissions")
+                );
+            }
+            other => panic!("expected Resume, got {other:?}"),
+        }
     }
 
     fn claude_bare() -> String {
