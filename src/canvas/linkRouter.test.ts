@@ -362,4 +362,14 @@ describe("LinkRouter", () => {
       expect(r.delivered(s.tag, false, 1)).toEqual([]);
     });
   });
+  it("a_delivery_carries_its_own_links_instruction_only", () => {
+    const two = patchLink(withLink(withLink([], "A", "B", "L1"), "A", "C", "L3"), "L1", { instruction: "Be terse" });
+    const s = r.start("A", "Go", two);
+    expect(s.text).not.toContain("Instruction");
+    r.delivered(s.tag, true, 100);
+    r.turnEnded("A", two);
+    const ds = deliveries(r.answer("A", ans("x\n[ymux-reply: yes]", 150), two, () => "A"));
+    expect(ds.find((d) => d.linkId === "L1")!.text).toContain("Instruction for this link: Be terse");
+    expect(ds.find((d) => d.linkId === "L3")!.text).not.toContain("Instruction");
+  });
 });

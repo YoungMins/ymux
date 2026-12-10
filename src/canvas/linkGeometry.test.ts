@@ -19,4 +19,9 @@ describe("link geometry", () => {
     expect(badgePoint({ x: 0, y: 0 }, { x: 200, y: 50 })).toEqual({ x: 100, y: 25 });
     expect(badgeText({ rounds: 3, state: "idle" }, 10)).toBe("3/10");
   });
+
+  it("badge_marks_an_instruction", () => {
+    expect(badgeText({ rounds: 3, state: "idle" }, 10)).toBe("3/10");
+    expect(badgeText({ rounds: 3, state: "idle" }, 10, true)).toBe("3/10 ✎");
+  });
 });

@@ -2614,7 +2614,7 @@ export class WorkspaceManager {
     return null;
   }
 
-  updateLink(id: string, patch: { enabled?: boolean; max_rounds?: number }): void {
+  updateLink(id: string, patch: { enabled?: boolean; max_rounds?: number; instruction?: string }): void {
     const found = this.linkWorkspace(id);
     if (!found) return;
     this.setLinks(found.wsId, patchLink(this.linksOf(found.wsId), id, patch));

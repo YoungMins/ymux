@@ -25,6 +25,6 @@ export function badgePoint(a: Pt, b: Pt): Pt {
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
 }
 
-export function badgeText(v: LinkView, max: number): string {
-  return `${v.rounds}/${max}`;
+export function badgeText(v: LinkView, max: number, hasInstruction = false): string {
+  return `${v.rounds}/${max}${hasInstruction ? " ✎" : ""}`;
 }

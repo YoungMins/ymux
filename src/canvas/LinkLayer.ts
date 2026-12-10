@@ -7,7 +7,7 @@ import { followPointer, swallowNextClick } from "../ui/pointerDrag";
 import { showToast } from "../ui/Toast";
 import type { WorkspaceManager } from "../workspace/WorkspaceManager";
 import type { AgentLink } from "../types";
-import type { LinkRefusal } from "./linkModel";
+import { INSTRUCTION_MAX, type LinkRefusal } from "./linkModel";
 import type { LinkState } from "./linkRouter";
 import { badgePoint, badgeText, linkAnchors, linkPath, type Pt } from "./linkGeometry";
 import type { WorkspaceCanvas } from "./WorkspaceCanvas";
@@ -158,7 +158,7 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
       const badge = svg("g", "canvas-link__badge", g);
       badge.setAttribute("transform", `translate(${p.x} ${p.y})`);
       const text = svg("text", undefined, badge);
-      text.textContent = badgeText(view, l.max_rounds);
+      text.textContent = badgeText(view, l.max_rounds, !!l.instruction);
       const key = view.reason === "took-over" ? "links.state.tookOver" : STATE_KEY[view.state];
       if (key) svg("title", undefined, badge).textContent = t(key);
     }
@@ -204,11 +204,24 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
       max.value = String(manager.linksOf(wsId).find((l) => l.id === id)?.max_rounds ?? link.max_rounds);
     });
     row(t("links.maxRounds"), max);
+    const ta = document.createElement("textarea");
+    ta.className = "link-popover__instruction";
+    ta.maxLength = INSTRUCTION_MAX;
+    ta.rows = 3;
+    ta.placeholder = t("links.instructionHint");
+    ta.value = link.instruction ?? "";
+    const stored = (): string => manager.linksOf(wsId).find((l) => l.id === id)?.instruction ?? "";
+    const save = (): void => {
+      if (ta.value !== stored()) manager.updateLink(id, { instruction: ta.value });
+    };
+    ta.addEventListener("change", save);
+    row(t("links.instruction"), ta);
     const button = (label: string, run: () => void): void => {
       const b = document.createElement("button");
       b.type = "button";
       b.textContent = label;
       b.addEventListener("click", () => {
+        save();
         run();
         closePopover();
       });
@@ -233,6 +246,7 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
     popover = {
       el,
       close: () => {
+        save();
         clearTimeout(arm);
         window.removeEventListener("pointerdown", onDown, true);
         window.removeEventListener("keydown", onKey, true);

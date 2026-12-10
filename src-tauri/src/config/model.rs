@@ -573,6 +573,9 @@ pub struct AgentLink {
     pub max_rounds: u32,
     #[serde(default = "default_true")]
     pub enabled: bool,
+    /// Sent with every delivery along this link. Empty = none (rule 3: a String, not an Option).
+    #[serde(default)]
+    pub instruction: String,
 }
 
 /// Canvas pan (screen px) and zoom.
@@ -2864,6 +2867,7 @@ shell = "cmd"
             to: ws.panels[1].spec.id,
             max_rounds: 3,
             enabled: false,
+            instruction: "Be terse".into(),
         }];
         ws.view = CanvasView {
             pan_x: -120.5,
@@ -2887,6 +2891,7 @@ shell = "cmd"
         assert_eq!((p.x, p.y, p.w, p.h, p.z), (10.0, 20.0, 800.0, 500.0, 2));
         assert_eq!(w.links[0].max_rounds, 3);
         assert!(!w.links[0].enabled);
+        assert_eq!(w.links[0].instruction, "Be terse");
         assert_eq!(
             w.view,
             CanvasView {
@@ -2915,6 +2920,7 @@ shell = "cmd"
         .unwrap();
         assert_eq!(l.max_rounds, 10);
         assert!(l.enabled);
+        assert_eq!(l.instruction, "");
     }
 
     #[test]
@@ -2999,6 +3005,7 @@ shell = "cmd"
         assert_eq!(got.panels.len(), want.panels.len());
         assert_eq!(got.panels[0].spec.id, want.panels[0].spec.id);
         assert_eq!(got.links[0].id, want.links[0].id);
+        assert_eq!(got.links[0].instruction, want.links[0].instruction);
         assert_eq!(got.view, want.view);
     }
 

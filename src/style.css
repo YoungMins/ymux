@@ -4676,6 +4676,18 @@ button.toast:hover { border-color: var(--accent); }
 
 .link-popover input[type="number"] { width: 56px; }
 
+.link-popover textarea {
+  width: 220px;
+  resize: vertical;
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: inherit;
+}
+
+.link-popover__row:has(textarea) { flex-direction: column; align-items: stretch; }
+
 .link-popover button {
   background: var(--bg);
   color: var(--fg);

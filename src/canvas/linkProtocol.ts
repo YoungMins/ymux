@@ -9,8 +9,17 @@ export const RULES_BLOCK = [
 
 const oneLine = (s: string): string => s.replace(/"/g, "'").replace(/[\r\n]+/g, " ").trim();
 
-export function wrapDelivery(m: { sourceTitle: string; round: number; linkId: string; body: string }): string {
-  return `[ymux-msg from="${oneLine(m.sourceTitle)}" round=${m.round} link=${m.linkId}]\n${m.body}\n[/ymux-msg]\n${RULES_BLOCK}`;
+export function wrapDelivery(m: {
+  sourceTitle: string;
+  round: number;
+  linkId: string;
+  body: string;
+  instruction?: string;
+  peers?: readonly string[];
+}): string {
+  const ins = oneLine(m.instruction ?? "");
+  const insLine = ins ? `Instruction for this link: ${ins}\n` : "";
+  return `[ymux-msg from="${oneLine(m.sourceTitle)}" round=${m.round} link=${m.linkId}]\n${m.body}\n[/ymux-msg]\n${insLine}${RULES_BLOCK}`;
 }
 
 export function withRules(prompt: string): string {

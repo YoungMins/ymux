@@ -24,4 +24,14 @@ describe("linkModel", () => {
     const l = withLink(withLink([], "a", "b", "L1"), "b", "a", "L2");
     expect(withoutLink(l, "L1").map((x) => x.id)).toEqual(["L2"]);
   });
+
+  it("instruction_is_trimmed_and_clipped_by_code_point", () => {
+    let l = withLink([], "a", "b", "L1");
+    expect(l[0]).not.toHaveProperty("instruction");
+    l = patchLink(l, "L1", { instruction: "  review only  " });
+    expect(l[0].instruction).toBe("review only");
+    const long = "😀".repeat(600);
+    expect([...patchLink(l, "L1", { instruction: long })[0].instruction!].length).toBe(500);
+    expect(patchLink(l, "L1", { enabled: false })[0].instruction).toBe("review only");
+  });
 });

@@ -109,6 +109,8 @@ export interface AgentLink {
   to: Uuid;
   max_rounds: number;
   enabled: boolean;
+  /** Sent with every delivery along this link; absent or empty = none. */
+  instruction?: string;
 }
 
 /// Canvas pan (screen px) and zoom (0.25-2), saved per workspace.

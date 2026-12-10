@@ -226,7 +226,7 @@ export class LinkRouter {
         linkId: l.id,
         to: l.to,
         tag,
-        text: wrapDelivery({ sourceTitle: titleOf(paneId), round, linkId: l.id, body }),
+        text: wrapDelivery({ sourceTitle: titleOf(paneId), round, linkId: l.id, body, instruction: l.instruction }),
       });
     }
     if (deliveries.length === 0) {
