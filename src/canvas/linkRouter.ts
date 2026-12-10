@@ -1,18 +1,19 @@
 // Conversation router decisions between linked agents (pure: no DOM, no IPC).
 // A chain exists only after start(); every hop needs an explicit `yes`.
 import type { AgentLink, LastAnswerReply, Uuid } from "../types";
+import { chainLabels, cleanLabel, uniqueLabel } from "./linkLabels";
 import { outgoing } from "./linkModel";
 import { parseReply, stripReplyLine, withRules, wrapDelivery } from "./linkProtocol";
 
 export type LinkState = "idle" | "in-flight" | "capped" | "no-answer" | "waiting-session" | "stopped";
 /** `took-over`: a stopped link whose chain a human left by driving a pane. */
-export interface LinkView { rounds: number; state: LinkState; reason?: "took-over" }
+export interface LinkView { rounds: number; state: LinkState; reason?: "took-over" | "unknown-recipient" }
 export interface Delivery { linkId: string; to: Uuid; text: string; tag: string }
 export type TurnPlan = { read: false } | { read: true; sinceMs: number };
-export type StopReason = "no" | "missing" | "malformed" | "capped" | "no-answer" | "unbound" | "left";
+export type StopReason = "no" | "missing" | "malformed" | "capped" | "no-answer" | "unbound" | "left" | "unknown-recipient";
 export type AnswerOutcome = { kind: "deliver"; deliveries: Delivery[] } | { kind: "stop"; reason: StopReason };
 
-interface Chain { id: string; members: Set<Uuid>; left: Set<Uuid> }
+interface Chain { id: string; members: Set<Uuid>; left: Set<Uuid>; labels: Map<Uuid, string> }
 interface Pending { chain: string; linkId: string; to: Uuid }
 
 export class LinkRouter {
@@ -93,11 +94,14 @@ export class LinkRouter {
     paneId: Uuid,
     prompt: string,
     links: readonly AgentLink[],
-  ): { text: string; tag: string; dropped: string[] } {
+    titleOf?: (id: Uuid) => string,
+  ): { text: string; tag: string; dropped: string[]; chain: string; label: string } {
     this.remember(links);
     const dropped = this.leave(paneId, true);
     const id = this.newId();
-    this.chains.set(id, { id, members: new Set([paneId]), left: new Set() });
+    // Without a titleOf the labels are filled lazily from answer()'s titleOf.
+    const labels = titleOf ? chainLabels(paneId, links, titleOf) : new Map<Uuid, string>();
+    this.chains.set(id, { id, members: new Set([paneId]), left: new Set(), labels });
     this.chainOf.set(paneId, id);
     // Fresh caps only for the links this chain can reach; a link touching a
     // pane of another running chain keeps its rounds.
@@ -118,7 +122,25 @@ export class LinkRouter {
       }
     }
     this.emit();
-    return { text: withRules(prompt), tag: `link:${id}:start:${paneId}`, dropped };
+    const peers = outgoing(links, paneId).flatMap((l) => labels.get(l.to) ?? []);
+    return {
+      text: withRules(prompt, peers),
+      tag: `link:${id}:start:${paneId}`,
+      dropped,
+      chain: id,
+      label: labels.get(paneId) ?? "",
+    };
+  }
+
+  /** The label frozen for the pane in this chain; a pane that joined later gets a deduped one, stored. */
+  labelOf(chain: string, paneId: Uuid, titleOf: (id: Uuid) => string): string {
+    const c = this.chains.get(chain);
+    const known = c?.labels.get(paneId);
+    if (known !== undefined) return known;
+    const taken = new Set([...(c?.labels.values() ?? [])].map((l) => l.toLowerCase()));
+    const label = uniqueLabel(cleanLabel(titleOf(paneId)), taken);
+    c?.labels.set(paneId, label);
+    return label;
   }
 
   /** Removes a pane's chain entirely (whole chain), or just the pane. */
@@ -208,9 +230,21 @@ export class LinkRouter {
     }
     const chain = this.chains.get(cid)!;
     const body = stripReplyLine(reply.text);
+    const names = (verdict.to ?? "").split(",").map((n) => n.trim().toLowerCase()).filter((n) => n !== "");
+    let candidates = out;
+    if (names.length > 0) {
+      candidates = out.filter((l) => names.includes(this.labelOf(cid, l.to, titleOf).toLowerCase()));
+      if (candidates.length === 0) {
+        this.endChain(cid);
+        for (const l of out) this.setView(l.id, { state: "stopped", reason: "unknown-recipient" });
+        this.emit();
+        return { kind: "stop", reason: "unknown-recipient" };
+      }
+    }
+    const from = this.labelOf(cid, paneId, titleOf);
     const deliveries: Delivery[] = [];
     let capped = false;
-    for (const l of out) {
+    for (const l of candidates) {
       if (chain.left.has(l.to)) continue;
       const v = this.view(l.id);
       if (v.rounds >= l.max_rounds) {
@@ -220,13 +254,16 @@ export class LinkRouter {
       }
       const round = v.rounds + 1;
       this.setView(l.id, { rounds: round, state: "in-flight" });
+      const peers = outgoing(links, l.to)
+        .filter((p) => !chain.left.has(p.to))
+        .map((p) => this.labelOf(cid, p.to, titleOf));
       const tag = `link:${cid}:${l.id}:${l.to}`;
       this.pending.set(tag, { chain: cid, linkId: l.id, to: l.to });
       deliveries.push({
         linkId: l.id,
         to: l.to,
         tag,
-        text: wrapDelivery({ sourceTitle: titleOf(paneId), round, linkId: l.id, body, instruction: l.instruction }),
+        text: wrapDelivery({ sourceTitle: from, round, linkId: l.id, body, instruction: l.instruction, peers }),
       });
     }
     if (deliveries.length === 0) {

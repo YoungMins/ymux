@@ -139,7 +139,7 @@ export function wireLinks(
     router,
     isReading: (paneId) => reading.has(paneId),
     start(paneId, prompt) {
-      const s = router.start(paneId, prompt, host.linksOfPane(paneId));
+      const s = router.start(paneId, prompt, host.linksOfPane(paneId), host.titleOf);
       sweep(s.dropped);
       if (!host.enqueueTagged(paneId, s.text, s.tag)) {
         sweep(router.endChainOf(paneId, "stopped"));

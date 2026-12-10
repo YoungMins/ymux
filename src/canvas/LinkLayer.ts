@@ -159,7 +159,12 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
       badge.setAttribute("transform", `translate(${p.x} ${p.y})`);
       const text = svg("text", undefined, badge);
       text.textContent = badgeText(view, l.max_rounds, !!l.instruction);
-      const key = view.reason === "took-over" ? "links.state.tookOver" : STATE_KEY[view.state];
+      const key =
+        view.reason === "took-over"
+          ? "links.state.tookOver"
+          : view.reason === "unknown-recipient"
+            ? "links.state.unknownRecipient"
+            : STATE_KEY[view.state];
       if (key) svg("title", undefined, badge).textContent = t(key);
     }
   }

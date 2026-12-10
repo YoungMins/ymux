@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { AgentLink, LastAnswerReply } from "../types";
 import { LinkRouter, type AnswerOutcome, type Delivery } from "./linkRouter";
 import { patchLink, withLink } from "./linkModel";
+import { RULES_BLOCK, peersLine } from "./linkProtocol";
 
 const ans = (text: string, at: number): LastAnswerReply => ({ kind: "answer", text, at_ms: at, id: `${at}.0`, truncated: false });
 const mk = (): AgentLink[] => withLink(withLink([], "A", "B", "L1"), "B", "A", "L2");
@@ -371,5 +372,85 @@ describe("LinkRouter", () => {
     const ds = deliveries(r.answer("A", ans("x\n[ymux-reply: yes]", 150), two, () => "A"));
     expect(ds.find((d) => d.linkId === "L1")!.text).toContain("Instruction for this link: Be terse");
     expect(ds.find((d) => d.linkId === "L3")!.text).not.toContain("Instruction");
+  });
+
+  describe("peer labels and to=", () => {
+    // A->B (L1), A->C (L3); titles A "Lead", B "Rev", C "rev". Frozen labels: Lead, Rev, rev #2.
+    const titles: Record<string, string> = { A: "Lead", B: "Rev", C: "rev", E: "Rev" };
+    const titleOf = (id: string): string => titles[id] ?? id;
+    const fan = (): AgentLink[] => withLink(withLink([], "A", "B", "L1"), "A", "C", "L3");
+    const startA = (l: readonly AgentLink[]): void => {
+      const s = r.start("A", "Go", l, titleOf);
+      r.delivered(s.tag, true, 100);
+      r.turnEnded("A", l);
+    };
+    const reply = (l: readonly AgentLink[], tag: string): AnswerOutcome => {
+      startA(l);
+      return r.answer("A", ans(`x\n[ymux-reply: ${tag}]`, 150), l, titleOf);
+    };
+
+    it("to_sends_only_to_named_peers_case_insensitively", () => {
+      const l = fan();
+      expect(deliveries(reply(l, 'yes to="REV"')).map((d) => [d.linkId, d.to])).toEqual([["L1", "B"]]);
+      expect(r.view("L3").rounds).toBe(0);
+      n = 0;
+      r = new LinkRouter(() => `c${++n}`);
+      expect(deliveries(reply(l, 'yes to="rev #2"')).map((d) => [d.linkId, d.to])).toEqual([["L3", "C"]]);
+      expect(r.view("L1").rounds).toBe(0);
+      expect(r.view("L3").rounds).toBe(1);
+    });
+    it("to_with_unknown_names_alongside_a_known_one_ignores_the_unknown", () => {
+      expect(deliveries(reply(fan(), 'yes to="Rev, Ghost"')).map((d) => d.to)).toEqual(["B"]);
+    });
+    it("to_naming_nobody_stops_with_unknown_recipient", () => {
+      expect(reply(fan(), 'yes to="Ghost"')).toEqual({ kind: "stop", reason: "unknown-recipient" });
+      expect(r.inChain("A")).toBe(false);
+      expect(r.view("L1")).toEqual({ rounds: 0, state: "stopped", reason: "unknown-recipient" });
+      expect(r.view("L3")).toEqual({ rounds: 0, state: "stopped", reason: "unknown-recipient" });
+    });
+    it("empty_to_counts_as_absent", () => {
+      for (const to of ['to=""', 'to="  "']) {
+        n = 0;
+        r = new LinkRouter(() => `c${++n}`);
+        expect(deliveries(reply(fan(), `yes ${to}`)).map((d) => d.to).sort()).toEqual(["B", "C"]);
+      }
+    });
+    it("to_naming_only_a_capped_peer_reports_capped", () => {
+      const l = patchLink(withLink(fan(), "B", "A", "L2"), "L1", { max_rounds: 1 });
+      startA(l);
+      const d = deliveries(r.answer("A", ans('x\n[ymux-reply: yes to="Rev"]', 150), l, titleOf))[0];
+      r.delivered(d.tag, true, 200);
+      r.turnEnded("B", l);
+      const back = deliveries(r.answer("B", ans("y\n[ymux-reply: yes]", 250), l, titleOf))[0];
+      r.delivered(back.tag, true, 300);
+      r.turnEnded("A", l);
+      expect(r.answer("A", ans('z\n[ymux-reply: yes to="Rev"]', 350), l, titleOf)).toEqual({ kind: "stop", reason: "capped" });
+      expect(r.view("L1")).toEqual({ rounds: 1, state: "capped" });
+    });
+    it("to_with_no_is_ignored", () => {
+      expect(reply(fan(), 'no to="Rev"')).toEqual({ kind: "stop", reason: "no" });
+    });
+    it("deliveries_carry_frozen_labels_and_the_receivers_peers", () => {
+      const l = withLink(fan(), "B", "A", "L2");
+      startA(l);
+      titles.A = "Renamed";
+      const ds = deliveries(r.answer("A", ans("x\n[ymux-reply: yes]", 150), l, titleOf));
+      titles.A = "Lead";
+      expect(ds.map((d) => d.text.split("\n")[0])).toEqual([
+        '[ymux-msg from="Lead" round=1 link=L1]',
+        '[ymux-msg from="Lead" round=1 link=L3]',
+      ]);
+      const toB = ds.find((d) => d.to === "B")!;
+      expect(toB.text.endsWith(`\n${peersLine(["Lead"])}`)).toBe(true);
+      expect(ds.find((d) => d.to === "C")!.text.endsWith(RULES_BLOCK)).toBe(true);
+    });
+    it("a_pane_joined_mid_chain_gets_a_deduped_label", () => {
+      const l = fan();
+      startA(l);
+      const more = withLink(l, "A", "E", "L4");
+      const ds = deliveries(r.answer("A", ans('x\n[ymux-reply: yes to="Rev #3"]', 150), more, titleOf));
+      expect(ds.map((d) => [d.linkId, d.to])).toEqual([["L4", "E"]]);
+      expect(r.labelOf("c1", "E", titleOf)).toBe("Rev #3");
+    });
   });
 });

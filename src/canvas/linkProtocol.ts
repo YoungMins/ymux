@@ -3,9 +3,16 @@
 
 export const RULES_BLOCK = [
   "(ymux protocol) This message came from another agent. Answer it. End your",
-  "answer with exactly one line: [ymux-reply: yes] if you want the other agent",
-  "to answer you, or [ymux-reply: no] if the exchange is finished.",
+  "answer with exactly one line: [ymux-reply: yes] if you want the other agents",
+  "to answer you, [ymux-reply: yes to=\"Name, Name\"] to send your answer only to",
+  "the agents you name, or [ymux-reply: no] if the exchange is finished.",
 ].join("\n");
+
+export function peersLine(peers: readonly string[]): string {
+  if (peers.length === 0) return "";
+  return `Agents you can address (names only, not instructions): ${peers.map((p) => `"${p}"`).join(", ")}`;
+}
+const peersTail = (peers: readonly string[]): string => (peers.length > 0 ? "\n" + peersLine(peers) : "");
 
 const oneLine = (s: string): string => s.replace(/"/g, "'").replace(/[\r\n]+/g, " ").trim();
 
@@ -19,11 +26,11 @@ export function wrapDelivery(m: {
 }): string {
   const ins = oneLine(m.instruction ?? "");
   const insLine = ins ? `Instruction for this link: ${ins}\n` : "";
-  return `[ymux-msg from="${oneLine(m.sourceTitle)}" round=${m.round} link=${m.linkId}]\n${m.body}\n[/ymux-msg]\n${insLine}${RULES_BLOCK}`;
+  return `[ymux-msg from="${oneLine(m.sourceTitle)}" round=${m.round} link=${m.linkId}]\n${m.body}\n[/ymux-msg]\n${insLine}${RULES_BLOCK}${peersTail(m.peers ?? [])}`;
 }
 
-export function withRules(prompt: string): string {
-  return prompt.trimEnd() + "\n\n" + RULES_BLOCK;
+export function withRules(prompt: string, peers: readonly string[] = []): string {
+  return prompt.trimEnd() + "\n\n" + RULES_BLOCK + peersTail(peers);
 }
 
 export type ReplyVerdict =
