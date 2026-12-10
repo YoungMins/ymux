@@ -190,13 +190,14 @@ per workspace and need Claude Code or Codex in both panes.
   must end its turn with `[ymux-reply: yes]` (continue) or `[ymux-reply: no]`
   (stop); a missing or malformed tag stops the chain.
 - **Choose the recipient.** `[ymux-reply: yes to="A, B"]` sends only to the
-  named peers (names are the panes' titles); no match stops the chain with
-  "unknown recipient".
+  named peers (names are the panes' titles); no match stops the chain
+  ("Stopped: the agent named no linked agent").
 - **Limits.** Each link has a round limit (default 10, up to 99).
 - **Instruction.** Each link can carry an instruction (up to 500 characters),
   sent with every delivery along that link, not with the opening prompt.
 - **Codex turn end.** It is read exactly from Codex's own session log; the
-  quiet-time guess is used only until an exact end has been seen.
+  quiet-time guess applies at once until an exact end has been seen, and
+  afterwards only after a 15 s delay, cancelled if the exact end arrives.
 - **Conversation timeline.** The "Conversation" button in a link's popover and
   the "Conversations" button in the toolbar (the whole workspace) list from, to,
   round and status. It is kept in memory for this run only, the last 300
