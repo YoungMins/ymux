@@ -77,6 +77,9 @@ xattr -dr com.apple.quarantine /Applications/ymux.app
   toolbar toggle turns it off (it is hidden while a panel is fullscreen). Known
   limitation: after a terminal panel is resized its size rounds to whole
   character cells, so an edge snap can leave up to one cell of gap.
+  `Ctrl`/`Shift`+click a title bar (or `Shift`+drag on empty canvas) to select several
+  panels and drag them together; the bar above the selection aligns, distributes,
+  equalises or arranges them in a grid (also in the context menu and palette).
 - **Live cwd inheritance**: splitting a pane opens the new pane in the directory
   the parent shell is in now, not its startup directory (OSC 7 tracking).
 - **Shell auto-detection**: on Windows, `cmd.exe`, Windows PowerShell,
