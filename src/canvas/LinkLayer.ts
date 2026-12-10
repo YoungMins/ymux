@@ -11,6 +11,7 @@ import { INSTRUCTION_MAX, type LinkRefusal } from "./linkModel";
 import type { LinkState } from "./linkRouter";
 import { badgePoint, badgeText, linkAnchors, linkPath, type Pt } from "./linkGeometry";
 import type { WorkspaceCanvas } from "./WorkspaceCanvas";
+import { openLinkTimeline } from "./LinkTimeline";
 
 const SVG = "http://www.w3.org/2000/svg";
 
@@ -55,6 +56,15 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
   stopBtn.textContent = t("links.stopAll");
   stopBtn.addEventListener("click", () => manager.stopAllLinks());
   canvas.toolbar.appendChild(stopBtn);
+  let closeTimeline: (() => void) | null = null;
+  const logBtn = document.createElement("button");
+  logBtn.type = "button";
+  logBtn.className = "canvas-toolbar__link-log";
+  logBtn.textContent = t("links.log.open");
+  logBtn.addEventListener("click", () => {
+    closeTimeline = openLinkTimeline(manager.linkLog, wsId, null);
+  });
+  canvas.toolbar.appendChild(logBtn);
 
   const handles = new Map<string, HTMLElement>();
   let popover: { el: HTMLElement; close: () => void } | null = null;
@@ -232,7 +242,12 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
       });
       el.appendChild(b);
     };
-    button(t("links.reset"), () => manager.resetLinkRounds(id));
+    const lastChain = manager.linkLog.lastChainOfLink(wsId, id);
+    button(t("links.conversation"), () => {
+      closeTimeline = openLinkTimeline(manager.linkLog, wsId, lastChain);
+    });
+    if (lastChain === null) (el.lastElementChild as HTMLButtonElement).disabled = true;
+    button(t("links.reset"),() => manager.resetLinkRounds(id));
     button(t("links.delete"), () => manager.deleteLink(id));
     document.body.appendChild(el);
     const w = el.offsetWidth;
@@ -274,5 +289,7 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
     group.remove();
     defs.remove();
     stopBtn.remove();
+    logBtn.remove();
+    closeTimeline?.();
   };
 }

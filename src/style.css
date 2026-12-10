@@ -4651,6 +4651,90 @@ button.toast:hover { border-color: var(--accent); }
 .canvas-toolbar__stop-links:hover:not(:disabled) { background: var(--bg-hover); }
 .canvas-toolbar__stop-links:disabled { opacity: 0.5; cursor: default; }
 
+.canvas-toolbar__link-log {
+  background: var(--bg-alt);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.canvas-toolbar__link-log:hover { background: var(--bg-hover); }
+
+.link-timeline {
+  position: fixed;
+  inset: 0;
+  z-index: 10001;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.4);
+}
+
+.link-timeline__panel {
+  display: flex;
+  flex-direction: column;
+  width: min(720px, 90vw);
+  max-height: 80vh;
+  background: var(--bg-alt);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  font-size: 12px;
+}
+
+.link-timeline__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.link-timeline__title { font-weight: 600; }
+
+.link-timeline__head button {
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 3px 8px;
+  cursor: pointer;
+}
+
+.link-timeline__head button:hover { background: var(--bg-hover); }
+
+.link-timeline__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  overflow-y: auto;
+}
+
+.link-timeline__empty { opacity: 0.7; }
+
+.link-timeline__row {
+  padding: 4px 6px;
+  border-left: 2px solid var(--border);
+}
+
+.link-timeline__row--stop { border-left-color: var(--accent); }
+
+.link-timeline__row summary { cursor: pointer; opacity: 0.8; }
+
+.link-timeline__row pre {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+  font-family: inherit;
+}
+
 .link-popover {
   position: fixed;
   z-index: 10000;
