@@ -14,6 +14,8 @@ interface PaneTurns {
   session: string | null;
   seen: string[];
   exactSeen: boolean;
+  /// An exact end arrived since the pane last went working.
+  exactThisTurn: boolean;
   timer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -32,7 +34,7 @@ export class CodexTurnGate {
   private of(paneId: Uuid): PaneTurns {
     let p = this.panes.get(paneId);
     if (!p) {
-      p = { session: null, seen: [], exactSeen: false, timer: null };
+      p = { session: null, seen: [], exactSeen: false, exactThisTurn: false, timer: null };
       this.panes.set(paneId, p);
     }
     return p;
@@ -55,6 +57,7 @@ export class CodexTurnGate {
       if (p.seen.length > SEEN_TURNS_MAX) p.seen.splice(0, p.seen.length - SEEN_TURNS_MAX);
     }
     p.exactSeen = true;
+    p.exactThisTurn = true;
     return true;
   }
 
@@ -63,6 +66,7 @@ export class CodexTurnGate {
   fallback(paneId: Uuid): boolean {
     const p = this.of(paneId);
     if (!p.exactSeen) return true;
+    if (p.exactThisTurn) return false;
     this.cancel(p);
     p.timer = setTimeout(() => {
       p.timer = null;
@@ -70,6 +74,12 @@ export class CodexTurnGate {
       if (s === "done" || s === "attention" || s === "idle") this.hooks.delayedEnd(paneId);
     }, FALLBACK_DELAY_MS);
     return false;
+  }
+
+  /// The pane went back to working: a new turn, which has no exact end yet.
+  working(paneId: Uuid): void {
+    const p = this.panes.get(paneId);
+    if (p) p.exactThisTurn = false;
   }
 
   reset(paneId: Uuid): void {

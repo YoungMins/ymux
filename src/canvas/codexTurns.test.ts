@@ -40,15 +40,33 @@ describe("CodexTurnGate", () => {
   it("after_exact_seen_a_fallback_with_no_exact_emits_after_the_delay", () => {
     const g = make();
     g.exact("p", "s", "t1");
+    g.working("p");
     expect(g.fallback("p")).toBe(false);
     vi.advanceTimersByTime(FALLBACK_DELAY_MS - 1);
     expect(ended).toEqual([]);
     vi.advanceTimersByTime(1);
     expect(ended).toEqual(["p"]);
   });
+  it("exact_then_fallback_in_the_same_turn_emits_nothing_more", () => {
+    const g = make();
+    expect(g.exact("p", "s", "t1")).toBe(true);
+    expect(g.fallback("p")).toBe(false);
+    vi.advanceTimersByTime(FALLBACK_DELAY_MS * 2);
+    expect(ended).toEqual([]);
+  });
+  it("a_turn_without_exact_after_a_working_transition_emits_after_the_delay", () => {
+    const g = make();
+    g.exact("p", "s", "t1");
+    g.fallback("p");
+    g.working("p");
+    g.fallback("p");
+    vi.advanceTimersByTime(FALLBACK_DELAY_MS);
+    expect(ended).toEqual(["p"]);
+  });
   it("fallback_then_exact_within_the_delay_emits_only_the_exact", () => {
     const g = make();
     g.exact("p", "s", "t1");
+    g.working("p");
     g.fallback("p");
     vi.advanceTimersByTime(5_000);
     expect(g.exact("p", "s", "t2")).toBe(true);
@@ -58,6 +76,7 @@ describe("CodexTurnGate", () => {
   it("status_not_done_when_the_timer_fires_emits_nothing", () => {
     const g = make();
     g.exact("p", "s", "t1");
+    g.working("p");
     g.fallback("p");
     status = "running";
     vi.advanceTimersByTime(FALLBACK_DELAY_MS);
@@ -66,6 +85,7 @@ describe("CodexTurnGate", () => {
   it("reset_cancels_a_pending_fallback", () => {
     const g = make();
     g.exact("p", "s", "t1");
+    g.working("p");
     g.fallback("p");
     g.reset("p");
     vi.advanceTimersByTime(FALLBACK_DELAY_MS * 2);
