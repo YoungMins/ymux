@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 /// falling back to a relative directory if the OS config dir can't be
 /// determined (mirrors the fallback used by `config::store`).
 pub fn scrollback_dir() -> PathBuf {
-    dirs::config_dir()
+    crate::appdirs::config_dir()
         .map(|p| p.join("ymux").join("scrollback"))
         .unwrap_or_else(|| PathBuf::from("./ymux-scrollback"))
 }

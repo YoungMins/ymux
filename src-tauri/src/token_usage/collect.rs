@@ -22,7 +22,7 @@ static INDEX: OnceLock<Mutex<Index>> = OnceLock::new();
 
 /// Where the index shards live: `<config_dir>/ymux/token-index`.
 pub(super) fn index_dir() -> Option<PathBuf> {
-    dirs::config_dir().map(|p| p.join("ymux").join("token-index"))
+    crate::appdirs::config_dir().map(|p| p.join("ymux").join("token-index"))
 }
 
 /// One directory to scan for one provider, and who owns it.

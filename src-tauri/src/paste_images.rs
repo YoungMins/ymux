@@ -73,7 +73,7 @@ impl From<std::io::Error> for SaveRemoteError {
 /// corporate profile server on every logoff. `cache_dir` (Windows: Local
 /// AppData) is the correct home for this kind of disposable temp data.
 pub fn paste_images_dir() -> PathBuf {
-    dirs::cache_dir()
+    crate::appdirs::cache_dir()
         .map(|p| p.join("ymux").join("paste-images"))
         .unwrap_or_else(|| PathBuf::from("./ymux-paste-images"))
 }

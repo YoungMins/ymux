@@ -694,7 +694,7 @@ impl AgentSessionStore {
 /// `<config_dir>/ymux/agent-sessions.json`, with the same relative-directory
 /// fallback `scrollback::scrollback_dir` uses.
 pub fn store_path() -> PathBuf {
-    dirs::config_dir()
+    crate::appdirs::config_dir()
         .map(|p| p.join("ymux"))
         .unwrap_or_else(|| PathBuf::from("./ymux-config"))
         .join("agent-sessions.json")

@@ -106,6 +106,7 @@ ymux/
 ```sh
 pnpm install                 # Install frontend deps
 pnpm tauri dev               # Run in dev mode (hot reload)
+pwsh scripts/dev-isolated.ps1   # Dev build beside an installed ymux: own data dir (YMUX_DEV_CONFIG_DIR) + identifier
 pnpm tauri build             # MSI on Windows, .app + .dmg on macOS
 cargo test --workspace       # ⚠ Don't use on Linux — pulls GTK
 cargo test -p ytheme -p ypath
