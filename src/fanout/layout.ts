@@ -1,38 +1,27 @@
-import type { LayoutNode, PaneSpec } from "../types";
-import { uuidv4 } from "../types";
-import { newPane, paneNode, splitPane } from "../layout/LayoutTree";
+import type { CanvasPanel, PaneSpec } from "../types";
+import { GAP, MIN_H, MIN_W, gridRects, type Point, type Size } from "../canvas/geometry";
 
-const split = (direction: "horizontal" | "vertical", a: LayoutNode, b: LayoutNode): LayoutNode => ({
-  kind: "split",
-  direction,
-  ratio: 0.5,
-  a,
-  b,
-});
-
-/// Fan-out layout: 1 pane, 2 side by side, 3-4 a 2x2 grid (3 = two on top,
-/// one below), 5+ (or `forceTabs`) one tab group. "horizontal" = side by side.
-export function fanoutLayout(specs: PaneSpec[], forceTabs = false): LayoutNode {
-  const n = specs.length;
-  if (n === 0) throw new Error("fanoutLayout: no panes");
-  const p = specs.map(paneNode);
-  if (forceTabs || n >= 5) return { kind: "tabs", id: uuidv4(), active: 0, children: p };
-  if (n === 1) return p[0];
-  if (n === 2) return split("horizontal", p[0], p[1]);
-  const top = split("horizontal", p[0], p[1]);
-  return split("vertical", top, n === 3 ? p[2] : split("horizontal", p[2], p[3]));
+/// Fan-out layout on the canvas: one panel per lane in spec order, in the
+/// `gridRects` grid centred on `center` (z 1..n in lane order).
+export function fanoutPanels(specs: PaneSpec[], center: Point, cell: Size): CanvasPanel[] {
+  if (specs.length === 0) throw new Error("fanoutPanels: no panes");
+  return gridRects(specs.length, center, cell).map((r, i) => ({
+    x: r.x,
+    y: r.y,
+    w: r.w,
+    h: r.h,
+    z: i + 1,
+    spec: specs[i],
+  }));
 }
 
-/// Put `node` beside pane/group `targetId` (side by side) in `root`, reusing
-/// `splitPane`'s handling of tab groups. Returns `root` unchanged when
-/// `targetId` is not in it.
-export function attachNode(root: LayoutNode, targetId: string, node: LayoutNode): LayoutNode {
-  const marker = newPane("", null);
-  const split_ = splitPane(root, targetId, "horizontal", marker);
-  const swap = (n: LayoutNode): LayoutNode => {
-    if (n.kind === "pane") return n.id === marker.id ? node : n;
-    if (n.kind === "split") return { ...n, a: swap(n.a), b: swap(n.b) };
-    return { ...n, children: n.children.map(swap) };
+/// The grid cell that fills `area` for `n` lanes (same cols/rows as
+/// `gridRects`), never below the minimum panel size.
+export function fanoutCell(n: number, area: Size): Size {
+  const cols = n <= 2 ? Math.max(1, n) : Math.ceil(Math.sqrt(n));
+  const rows = Math.max(1, Math.ceil(n / cols));
+  return {
+    w: Math.max(MIN_W, Math.floor((area.w - GAP * (cols - 1)) / cols)),
+    h: Math.max(MIN_H, Math.floor((area.h - GAP * (rows - 1)) / rows)),
   };
-  return split_ === root ? root : swap(split_);
 }

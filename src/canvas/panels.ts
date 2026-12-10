@@ -1,7 +1,7 @@
 // Pure helpers over a workspace's canvas panel list.
 import { findAndMutatePane, panes } from "../layout/LayoutTree";
 import type { CanvasPanel, PaneSpec, Uuid, Workspace } from "../types";
-import { DEFAULT_PANEL, sanitizeRect, type Rect } from "./geometry";
+import { DEFAULT_PANEL, placeAtCenter, sanitizeRect, type Point, type Rect, type Size } from "./geometry";
 
 export function panelList(ws: Workspace): CanvasPanel[] {
   return ws.panels ?? [];
@@ -49,6 +49,24 @@ export function removePanel(ws: Workspace, id: Uuid): boolean {
   ws.panels!.splice(i, 1);
   if (ws.links) ws.links = ws.links.filter((l) => l.from !== id && l.to !== id);
   return true;
+}
+
+/**
+ * `removePanel`, but a canvas workspace never reaches zero panels (migration
+ * would resurrect the old root layout): closing the last one adds the panel
+ * `makeSpec()` makes, filling `area` around `center`. Returns that panel, or
+ * null when others remain; `removed` is false for an unknown id.
+ */
+export function removePanelKeepingOne(
+  ws: Workspace,
+  id: Uuid,
+  makeSpec: () => PaneSpec,
+  center: Point,
+  area: Size,
+): { removed: boolean; replacement: CanvasPanel | null } {
+  if (!removePanel(ws, id)) return { removed: false, replacement: null };
+  if (panelList(ws).length > 0) return { removed: true, replacement: null };
+  return { removed: true, replacement: addPanel(ws, makeSpec(), placeAtCenter(center, area, [])) };
 }
 
 /** z = max + 1 unless already on top. */

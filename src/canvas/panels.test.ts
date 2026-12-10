@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentLink, CanvasPanel, LayoutNode, PaneSpec, Workspace } from "../types";
 import {
   addPanel, findPanel, findPanelSpec, mutatePanelSpec, panelList, panelSpecs, raisePanel,
-  readingOrder, removePanel, sanitizePanels, setPanelRect, swapPanelRects, worktreePathsOf,
+  readingOrder, removePanel, removePanelKeepingOne, sanitizePanels, setPanelRect, swapPanelRects, worktreePathsOf,
 } from "./panels";
 
 const spec = (id: string, extra: Partial<PaneSpec> = {}): PaneSpec => ({ id, shell: "pwsh", env: [], ...extra });
@@ -96,6 +96,20 @@ describe("panels", () => {
     expect(sanitizePanels(w)).toBe(true);
     expect(w.panels![0]).toMatchObject({ x: 0, y: 0, w: 800, h: 500, z: 1 });
     expect(sanitizePanels(w)).toBe(false);
+  });
+  it("removePanelKeepingOne never leaves a canvas workspace without panels", () => {
+    const w = ws({ panels: [panel("a", 0, 0), panel("b", 500, 0, 2)], links: [link("1", "a", "b")] });
+    const mk = () => spec("fresh");
+    expect(removePanelKeepingOne(w, "a", mk, { x: 0, y: 0 }, { w: 1000, h: 600 })).toEqual({ removed: true, replacement: null });
+    expect(w.links).toEqual([]);
+    const last = removePanelKeepingOne(w, "b", mk, { x: 100, y: 50 }, { w: 1000, h: 600 });
+    expect(last.removed).toBe(true);
+    expect(w.panels).toHaveLength(1);
+    expect(last.replacement).toBe(w.panels![0]);
+    expect(w.panels![0]).toMatchObject({ x: -400, y: -250, w: 1000, h: 600, spec: { id: "fresh" } });
+    expect(panelSpecs(w).map((s) => s.id)).toEqual(["fresh"]);
+    expect(removePanelKeepingOne(w, "nope", mk, { x: 0, y: 0 }, { w: 1, h: 1 })).toEqual({ removed: false, replacement: null });
+    expect(w.panels).toHaveLength(1);
   });
   it("JSON round-trip of a workspace keeps panels, links, view and root", () => {
     const w = ws({

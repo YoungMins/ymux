@@ -206,24 +206,10 @@ async function main(): Promise<void> {
       return;
     }
 
-    // Ctrl+Shift+T new tab in the focused pane.
+    // Ctrl+Shift+T new panel at the viewport centre.
     if (mod && ev.shiftKey && (key === "T" || key === "t")) {
       ev.preventDefault();
-      void manager.newTabInFocused();
-      return;
-    }
-
-    // Ctrl+Shift+[ / Ctrl+Shift+] previous / next tab. Matched on `ev.code`
-    // for the same layout-independence reason as the digit and font
-    // bindings: the character Shift+bracket produces varies by keyboard.
-    if (mod && ev.shiftKey && !ev.altKey && ev.code === "BracketLeft") {
-      ev.preventDefault();
-      manager.stepTabInFocused(-1);
-      return;
-    }
-    if (mod && ev.shiftKey && !ev.altKey && ev.code === "BracketRight") {
-      ev.preventDefault();
-      manager.stepTabInFocused(1);
+      void manager.newPanel();
       return;
     }
 
@@ -254,10 +240,10 @@ async function main(): Promise<void> {
       return;
     }
 
-    // Ctrl+Shift+Z zoom / unzoom focused pane.
+    // Ctrl+Shift+Z fullscreen / restore the focused panel.
     if (mod && ev.shiftKey && (key === "Z" || key === "z")) {
       ev.preventDefault();
-      manager.toggleZoomFocused();
+      manager.toggleFullscreenFocused();
       return;
     }
 

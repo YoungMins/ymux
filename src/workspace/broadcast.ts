@@ -9,20 +9,19 @@ export interface BroadcastPane {
   id: Uuid;
   /// A terminal pane (editor, files, git, browser, ... never receive).
   terminal: boolean;
-  /// Its tab is the shown one in its group (or it is not in a group).
+  /// On screen: every panel counts, except while another one is fullscreen.
   shown: boolean;
 }
 
-/// While a workspace is zoomed only the zoomed pane's group is on screen:
-/// every other pane counts as not shown. `zoomed` = the ids of the zoomed
-/// group's tabs (or just the zoomed pane); null = nothing zoomed.
+/// While a panel is fullscreen only it is on screen: every other pane counts
+/// as not shown. `zoomed` = the fullscreen panel's id; null = none.
 export function applyZoom(panes: readonly BroadcastPane[], zoomed: ReadonlySet<Uuid> | null): BroadcastPane[] {
   if (!zoomed) return [...panes];
   return panes.map((p) => (zoomed.has(p.id) ? p : { ...p, shown: false }));
 }
 
-/// Panes that take part while broadcast is on: every terminal whose tab is
-/// currently shown. Hidden tabs are not targets (decision: what the user
+/// Panes that take part while broadcast is on: every shown terminal. A panel
+/// hidden behind a fullscreen one is not a target (decision: what the user
 /// cannot see should not receive keystrokes).
 export function broadcastParticipants(panes: readonly BroadcastPane[]): Uuid[] {
   return panes.filter((p) => p.terminal && p.shown).map((p) => p.id);

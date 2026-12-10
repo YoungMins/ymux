@@ -105,41 +105,13 @@ export function builtinCommands(manager: WorkspaceManager): CommandDef[] {
       id: "pane.newTab",
       label: () => t("shortcut.newTab"),
       keybinding: "Ctrl+Shift+T",
-      action: () => void manager.newTabInFocused(),
-    },
-    {
-      id: "pane.prevTab",
-      label: () => t("shortcut.prevTab"),
-      keybinding: "Ctrl+Shift+[",
-      action: () => manager.stepTabInFocused(-1),
-    },
-    {
-      id: "pane.nextTab",
-      label: () => t("shortcut.nextTab"),
-      keybinding: "Ctrl+Shift+]",
-      action: () => manager.stepTabInFocused(1),
-    },
-    {
-      id: "tab.rename",
-      label: () => t("tab.rename"),
-      action: async () => {
-        const id = manager.activePaneId();
-        if (id) await manager.promptRenameTab(id);
-      },
-    },
-    {
-      id: "tab.closeOthers",
-      label: () => t("tab.closeOthers"),
-      action: async () => {
-        const id = manager.activePaneId();
-        if (id) await manager.closeOtherTabs(id);
-      },
+      action: () => void manager.newPanel(),
     },
     {
       id: "pane.zoom",
       label: () => t("shortcut.zoom"),
       keybinding: "Ctrl+Shift+Z",
-      action: () => manager.toggleZoomFocused(),
+      action: () => manager.toggleFullscreenFocused(),
     },
     {
       id: "inbox.next",

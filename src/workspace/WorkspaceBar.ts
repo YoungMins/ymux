@@ -11,7 +11,7 @@ import { launchableAgents } from "./agentLaunch";
 import { ACCOUNT_NONE, agentUsesAccounts } from "../accounts/accountModel";
 import { promptNewAccount } from "../accounts/createAccount";
 import { fill } from "../git/worktreeFlow";
-import type { TabLaunch } from "./WorkspaceManager";
+import type { PanelLaunch } from "./WorkspaceManager";
 
 const panelToggleSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>`;
 const fileDockSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="15" y1="4" x2="15" y2="20"/></svg>`;
@@ -53,7 +53,7 @@ function launcherEntries(
   agents: DetectedAgent[],
   detectFailed: boolean,
   reopen: () => void,
-  pickAccount: (agentId: string, agentName: string, launch: TabLaunch) => void,
+  pickAccount: (agentId: string, agentName: string, launch: PanelLaunch) => void,
 ): ContextMenuEntry[] {
   const shell = manager.defaultShell;
   const family = shellFamilyFromExecutable(shells.find((s) => s.name === shell)?.executable);
@@ -70,7 +70,7 @@ function launcherEntries(
       onSelect: () =>
         agentUsesAccounts(agent.id)
           ? pickAccount(agent.id, agent.name, { shell, startupCmd: command })
-          : void manager.newTabInFocused({ shell, startupCmd: command }),
+          : void manager.newPanel({ shell, startupCmd: command }),
     });
   }
   if (launchable.length === 0) {
@@ -85,7 +85,7 @@ function launcherEntries(
   for (const name of ordered) {
     entries.push({
       label: name === shell ? `${name} ${t("launcher.defaultShell")}` : name,
-      onSelect: () => void manager.newTabInFocused({ shell: name, startupCmd: null }),
+      onSelect: () => void manager.newPanel({ shell: name, startupCmd: null }),
     });
   }
   entries.push(
@@ -120,9 +120,9 @@ function accountEntries(
   manager: WorkspaceManager,
   agentId: string,
   agentName: string,
-  launch: TabLaunch,
+  launch: PanelLaunch,
 ): ContextMenuEntry[] {
-  const start = (account: string): void => void manager.newTabInFocused({ ...launch, account });
+  const start = (account: string): void => void manager.newPanel({ ...launch, account });
   const entries: ContextMenuEntry[] = [
     { header: fill(t("launcher.chooseAccount"), { agent: agentName }) },
     {
@@ -217,7 +217,7 @@ export function mountWorkspaceBar(
     // Measured after the await: the bar may have moved while detecting.
     const r = launchBtn.getBoundingClientRect();
     const detectFailed = agentScanFailed;
-    const pickAccount = (agentId: string, agentName: string, launch: TabLaunch): void => {
+    const pickAccount = (agentId: string, agentName: string, launch: PanelLaunch): void => {
       // The launcher menu is already closed by its select; the chooser
       // opens in its place.
       showContextMenu(r.left, r.bottom + 2, accountEntries(manager, agentId, agentName, launch));

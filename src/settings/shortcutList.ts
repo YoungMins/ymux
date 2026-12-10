@@ -22,8 +22,6 @@ export const SHORTCUTS: ShortcutEntry[] = [
   { keys: "Ctrl+Shift+W", tKey: "shortcut.close" },
   { keys: "Ctrl+Shift+T", tKey: "shortcut.newTab" },
   { keys: "Ctrl+Shift+Y", tKey: "shortcut.reopenPane" },
-  { keys: "Ctrl+Shift+[", tKey: "shortcut.prevTab" },
-  { keys: "Ctrl+Shift+]", tKey: "shortcut.nextTab" },
   { keys: "Ctrl+Tab", tKey: "shortcut.nextPane" },
   { keys: "Ctrl+Shift+Tab", tKey: "shortcut.prevPane" },
   { keys: "Ctrl+Shift+←/→", tKey: "shortcut.swapPane" },

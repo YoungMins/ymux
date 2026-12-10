@@ -10,7 +10,6 @@ import type {
   Config,
   DetectedAgent,
   HotKeyDef,
-  LayoutNode,
   PaneSpec,
   ShellProfile,
   SplitDir,
@@ -18,6 +17,7 @@ import type {
   Uuid,
   WebhookDestination,
   Workspace,
+  CanvasPanel,
 } from "../types";
 import { defaultActivity, defaultSummarizer } from "../settings/activityModel";
 import { listen as tauriListen } from "@tauri-apps/api/event";
@@ -35,36 +35,26 @@ import { fileName } from "../editor/editorModel";
 import { closePlan, closeResult, type Closable, type CloseChoice } from "../editor/closeGuard";
 import { coldDraftEntry, orphanDraftIds } from "../editor/draft";
 import type { Pane } from "../layout/Pane";
-import {
-  findAndMutatePane,
-  findPane,
-  newPane,
-  paneNode,
-  panes,
-  removePane,
-  setRatioByPath,
-  splitPane,
-  swapPanes,
-  worktreePaths,
-} from "../layout/LayoutTree";
-import { uuidv4, type HookDirIssue } from "../types";
-import { PaneGroup } from "../layout/PaneGroup";
+import { newPane, paneNode } from "../layout/LayoutTree";
+import type { HookDirIssue } from "../types";
 import { tabLabel } from "../terminal/tabLabel";
+import { WorkspaceCanvas, type CanvasHost } from "../canvas/WorkspaceCanvas";
+import { DEFAULT_PANEL, isPanelShown, placeAtCenter, placeBeside, type Point, type Rect } from "../canvas/geometry";
+import { measureArea, migrateWorkspace } from "../canvas/migrate";
+import { panelMenuEntries } from "../canvas/panelMenu";
 import {
-  activateTabFor,
-  addTab,
-  findGroup,
-  groupOfPane,
-  isVisibleTab,
-  paneGroups,
-  stepTab,
-  swappablePanes,
-  tabIds,
-  visiblePanes,
-  wrapInTabs,
-} from "../layout/tabs";
-import { render, type RenderContext } from "../layout/SplitContainer";
-import { panelSpecs } from "../canvas/panels";
+  addPanel,
+  findPanelSpec,
+  mutatePanelSpec,
+  panelList,
+  panelSpecs,
+  raisePanel,
+  readingOrder,
+  removePanelKeepingOne,
+  sanitizePanels,
+  swapPanelRects,
+  worktreePathsOf,
+} from "../canvas/panels";
 import { beep } from "../util/beep";
 import { mergeNewShells } from "./shellList";
 import { getLang, t } from "../i18n/i18n";
@@ -88,7 +78,7 @@ import { askChoice, askConfirm, askText } from "../ui/Dialog";
 import { askFanout, type FanoutRequest } from "../fanout/FanoutDialog";
 import { showFanoutNotice } from "../fanout/FanoutCompare";
 import { laneBranches, newRunId } from "../fanout/lanes";
-import { attachNode, fanoutLayout } from "../fanout/layout";
+import { fanoutCell, fanoutPanels } from "../fanout/layout";
 import { laneAgents, laneSpec, plainAgentCommand } from "../fanout/plan";
 import { fill, gitErrorText } from "../git/worktreeFlow";
 import { isWslExecutable, shellFamilyFromExecutable, type ShellFamily } from "../terminal/shellQuote";
@@ -122,7 +112,6 @@ import {
 } from "./inbox";
 import { pickActivePaneId } from "./activePane";
 import { viewerTabAction } from "./viewerTab";
-import { zoomAction } from "./zoom";
 import { formatWorkspaceLabel, workspaceIdAtPosition, workspacePosition } from "./workspaceLabel";
 import type { PaneStatus } from "../terminal/paneStatus";
 import { ClosedPaneStack, PENDING_KEY, parsePending } from "./closedPanes";
@@ -155,9 +144,9 @@ export interface SendOrigin {
   kind: SendOriginKind;
 }
 
-/// What the top bar's "+" launcher starts in a new tab: a shell, an optional
+/// What the top bar's "+" launcher starts in a new panel: a shell, an optional
 /// command to type (an agent), and optionally the account to run it under.
-export interface TabLaunch {
+export interface PanelLaunch {
   shell: string;
   startupCmd: string | null;
   account?: string;
@@ -169,24 +158,19 @@ export class WorkspaceManager {
   private config: Config;
   private shells: ShellProfile[];
   private paneCaches = new Map<number, Map<Uuid, Pane>>();
-  /// Tab-group chrome per workspace, keyed by `LayoutNode::Tabs.id`. Mirrors
-  /// `paneCaches`: `SplitContainer.render()` rebuilds the DOM on every layout
-  /// mutation, and a `PaneGroup` owns a HotKeyBar with a language
-  /// subscription, so it must survive those rebuilds.
-  private groupCaches = new Map<number, Map<Uuid, PaneGroup>>();
-  /// Group id → the pane id of its viewer tab, the editor pane a files
-  /// pane's Enter reuses (spec §3.7). Runtime-only and deliberately not
-  /// persisted: after a restart that tab reloads as an ordinary editor pane
+  /// The canvas rendering each workspace's panels (`ws.panels` + `ws.view`),
+  /// created with the workspace container. Plan 3 (agent links) reaches them
+  /// through `canvasFor` / `onCanvasCreated`.
+  private canvases = new Map<number, WorkspaceCanvas>();
+  private canvasCreatedCbs = new Set<(wsId: number, canvas: WorkspaceCanvas) => void>();
+  /// Anchor pane id -> the pane id of its viewer editor panel, the editor a
+  /// files pane's Enter reuses (spec §3.7). Runtime-only and deliberately not
+  /// persisted: after a restart that panel reloads as an ordinary editor pane
   /// on its `file_path`, and the next Enter registers a new viewer.
   private viewerTabs = new Map<Uuid, Uuid>();
   /// Panes whose close is waiting on the unsaved-changes prompt, so a second
   /// Ctrl+Shift+W during the dialog cannot dispose the pane twice.
   private closing = new Set<Uuid>();
-  /// Workspace id → the pane zoomed in it (`Ctrl+Shift+Z`); absent when that
-  /// workspace is not zoomed. Zoom is CSS plus one re-parenting, both of
-  /// which `renderWorkspace` throws away, so it is re-applied after every
-  /// render from this — see `applyZoom` and `./zoom.ts`.
-  private zoomedPanes = new Map<number, Uuid>();
   /// Latest `panes:labels` snapshot (pane id → deepest running program).
   private _paneLabels: Record<Uuid, string> = {};
   private workspaceContainers = new Map<number, HTMLElement>();
@@ -330,7 +314,7 @@ export class WorkspaceManager {
     // A pane still in the loaded layout was closed but the layout save never
     // landed (a crash in the debounce window): it is alive, keep its files.
     const live = new Set<Uuid>();
-    for (const ws of this.config.workspaces) for (const p of panes(ws.root)) live.add(p.id);
+    for (const ws of this.config.workspaces) for (const p of panelSpecs(ws)) live.add(p.id);
     for (const id of left) if (!live.has(id)) this.deleteClosedFiles(id);
   }
 
@@ -446,16 +430,16 @@ export class WorkspaceManager {
   /// Mount the initial workspace and pre-create empty containers for the
   /// others. Panes are lazily spawned when a workspace is first activated.
   async start(): Promise<void> {
+    // Layouts saved before the canvas become panels once, laid into the host's
+    // current size (`root` is never rewritten afterwards).
+    const area = measureArea(this.host);
+    let migrated = false;
     for (const ws of this.config.workspaces) {
-      const el = document.createElement("div");
-      el.className = "workspace";
-      el.dataset.workspaceId = String(ws.id);
-      el.style.display = "none";
-      el.style.flex = "1 1 auto";
-      this.host.appendChild(el);
-      this.workspaceContainers.set(ws.id, el);
-      this.paneCaches.set(ws.id, new Map());
+      if (migrateWorkspace(ws, area)) migrated = true;
+      if (sanitizePanels(ws)) migrated = true;
     }
+    for (const ws of this.config.workspaces) this.mountWorkspace(ws);
+    if (migrated) this.persistDebounced();
 
     // Authoritative focus tracking. We listen at the host (workspace area)
     // level instead of relying on per-pane handlers because xterm.js mounts
@@ -536,11 +520,65 @@ export class WorkspaceManager {
     void this.sweepOrphanDrafts();
   }
 
+  /// The container and canvas of one workspace (hidden until activated).
+  private mountWorkspace(ws: Workspace): void {
+    const el = document.createElement("div");
+    el.className = "workspace";
+    el.dataset.workspaceId = String(ws.id);
+    el.style.display = "none";
+    el.style.flex = "1 1 auto";
+    this.host.appendChild(el);
+    this.workspaceContainers.set(ws.id, el);
+    this.paneCaches.set(ws.id, new Map());
+    const canvas = new WorkspaceCanvas(el, ws, this.canvasHost(ws.id));
+    this.canvases.set(ws.id, canvas);
+    for (const cb of [...this.canvasCreatedCbs]) cb(ws.id, canvas);
+  }
+
+  private canvasHost(wsId: number): CanvasHost {
+    return {
+      paneOf: (id) => this.paneCaches.get(wsId)?.get(id),
+      titleOf: (id) => this.tabLabelFor(id) + queueSuffix(this.promptQueues.count(id)),
+      cardInfo: (id) => {
+        const lead = this._agents[id]?.lead ?? null;
+        const spec = this.getPaneSpec(id);
+        return {
+          kind: lead?.kind ?? spec?.pane_kind ?? "terminal",
+          status: lead?.status ?? this.paneStatus.get(id) ?? "idle",
+          cwd: spec?.cwd ?? spec?.file_path ?? "",
+        };
+      },
+      baseFontPx: () => this.fontSize,
+      persist: () => this.persistDebounced(),
+      onFocusPanel: (id) => {
+        this.focusedPaneId = id;
+      },
+      onClosePanel: (id) => void this.closePane(id),
+      onToggleFullscreen: (id) => {
+        this.focusedPaneId = id;
+        this.toggleFullscreenFocused();
+      },
+      onPanelContextMenu: (id, ev) => this.showPanelFrameMenu(id, ev),
+    };
+  }
+
+  /// The canvas of workspace `wsId` (plan 3: agent links).
+  canvasFor(wsId: number): WorkspaceCanvas | undefined {
+    return this.canvases.get(wsId);
+  }
+
+  /// `cb` runs for every canvas that exists now and for each created later.
+  onCanvasCreated(cb: (wsId: number, canvas: WorkspaceCanvas) => void): () => void {
+    this.canvasCreatedCbs.add(cb);
+    for (const [id, canvas] of [...this.canvases]) cb(id, canvas);
+    return () => void this.canvasCreatedCbs.delete(cb);
+  }
+
   /// Switch to workspace `id`, creating it lazily if it doesn't exist yet.
   /// There is no upper bound — `Ctrl+Alt+1..9` cover the first nine (by
   /// position, see `activateByPosition`), the toolbar `+` button reaches the
   /// rest. A new workspace is appended, so its position is count + 1.
-  async activate(id: number, seedRoot?: LayoutNode): Promise<void> {
+  async activate(id: number, seedPanels?: CanvasPanel[]): Promise<void> {
     if (id < 1) return;
     let created = false;
     // The active workspace is never archived: opening one restores it.
@@ -556,19 +594,15 @@ export class WorkspaceManager {
         id,
         name: `workspace-${id}`,
         // `paneNode(newPane(...))`, not a hand-written literal, so a new
-        // PaneSpec field can't be missed here (CLAUDE.md rule 2).
-        root: seedRoot ?? paneNode(newPane(defaultShell)),
+        // PaneSpec field can't be missed here (CLAUDE.md rule 2). The root is
+        // only the seed the migration lays out; the panels are the truth.
+        root: paneNode(seedPanels?.[0]?.spec ?? newPane(defaultShell)),
+        panels: seedPanels ?? [],
       };
       this.config.workspaces.push(ws);
       this.normalizeInPlace();
-      const el = document.createElement("div");
-      el.className = "workspace";
-      el.dataset.workspaceId = String(id);
-      el.style.display = "none";
-      el.style.flex = "1 1 auto";
-      this.host.appendChild(el);
-      this.workspaceContainers.set(id, el);
-      this.paneCaches.set(id, new Map());
+      if (panelList(ws).length === 0) migrateWorkspace(ws, measureArea(this.host));
+      this.mountWorkspace(ws);
     }
 
     // Hide current.
@@ -752,7 +786,7 @@ export class WorkspaceManager {
     const target = this.config.workspaces.find((w) => w.id === id);
     if (!target || this.isLastVisible(target)) return;
     // One confirm for the whole workspace when any of its panes runs an agent.
-    const running = liveAgentNames(this._agents, panes(target.root).map((p) => p.id));
+    const running = liveAgentNames(this._agents, panelSpecs(target).map((p) => p.id));
     if (
       running.length &&
       !(await askConfirm(
@@ -779,8 +813,8 @@ export class WorkspaceManager {
 
     // Capture before the workspace is spliced out below — once it's gone,
     // its layout tree (and every pane's worktree_path) is gone with it.
-    const wtPaths = worktreePaths(this.config.workspaces[idx].root);
-    const specIds = panes(this.config.workspaces[idx].root).map((p) => p.id);
+    const wtPaths = worktreePathsOf(this.config.workspaces[idx]);
+    const specIds = panelSpecs(this.config.workspaces[idx]).map((p) => p.id);
 
     this.broadcast.off(id);
     const cache = this.paneCaches.get(id);
@@ -802,8 +836,8 @@ export class WorkspaceManager {
       void api.clearAgentSession(paneId).catch(() => {});
     }
     this.paneCaches.delete(id);
-    for (const group of this.groupCaches.get(id)?.values() ?? []) group.dispose();
-    this.groupCaches.delete(id);
+    this.canvases.get(id)?.dispose();
+    this.canvases.delete(id);
     this.workspaceContainers.get(id)?.remove();
     this.workspaceContainers.delete(id);
     this.hydrated.delete(id);
@@ -829,7 +863,7 @@ export class WorkspaceManager {
   /// Spawn PTYs for every pane in the workspace. Called exactly once the
   /// first time a workspace is activated in this session.
   private async hydrateWorkspace(ws: Workspace): Promise<void> {
-    const specs = panes(ws.root);
+    const specs = panelSpecs(ws);
     const cache = this.paneCaches.get(ws.id)!;
     for (const spec of specs) {
       const pane = this.createPane(spec);
@@ -848,7 +882,7 @@ export class WorkspaceManager {
       }
     }
     if (!this.focusedPaneId && this.activeId === ws.id) {
-      const first = visiblePanes(ws.root)[0];
+      const first = readingOrder(ws)[0];
       if (first) cache.get(first.id)?.focus();
     }
   }
@@ -858,7 +892,7 @@ export class WorkspaceManager {
   /// to state changes without needing to know the pane subclass.
   private createPane(spec: PaneSpec): Pane {
     if (spec.pane_kind === "token_usage") {
-      return new TokenMonitorPane({ id: spec.id, title: spec.title, ownChrome: groupOfPane(this.active.root, spec.id) === null, onFocus: () => { this.focusedPaneId = spec.id; } });
+      return new TokenMonitorPane({ id: spec.id, title: spec.title, ownChrome: true, onFocus: () => { this.focusedPaneId = spec.id; } });
     }
     if (spec.pane_kind === "browser") {
       return new BrowserPane({
@@ -873,7 +907,7 @@ export class WorkspaceManager {
         },
         onZoomRequested: () => {
           this.focusedPaneId = spec.id;
-          this.toggleZoomFocused();
+          this.toggleFullscreenFocused();
         },
       });
     }
@@ -895,7 +929,7 @@ export class WorkspaceManager {
         id: spec.id,
         dir: spec.cwd ?? null,
         title: spec.title ?? null,
-        ownChrome: groupOfPane(this.active.root, spec.id) === null,
+        ownChrome: true,
         onFocus: () => {
           this.focusedPaneId = spec.id;
         },
@@ -906,7 +940,7 @@ export class WorkspaceManager {
           this.refreshTabChrome();
         },
         // The files pane is the focused pane when Enter is pressed, so the
-        // viewer tab opens in its own group — beside the file list (§3.7).
+        // viewer panel opens beside the file list (§3.7).
         openFile: (path) => this.openFileInViewerTab(path),
         openTerminal: (dir) => this.splitTerminalAt(spec.id, dir),
       });
@@ -916,7 +950,7 @@ export class WorkspaceManager {
         id: spec.id,
         dir: spec.cwd ?? null,
         title: spec.title ?? null,
-        ownChrome: groupOfPane(this.active.root, spec.id) === null,
+        ownChrome: true,
         onFocus: () => {
           this.focusedPaneId = spec.id;
         },
@@ -945,7 +979,7 @@ export class WorkspaceManager {
         id: spec.id,
         filePath: spec.file_path ?? "",
         title: spec.title ?? null,
-        ownChrome: groupOfPane(this.active.root, spec.id) === null,
+        ownChrome: true,
         fontSize: this.fontSize,
         onFocus: () => {
           this.focusedPaneId = spec.id;
@@ -967,7 +1001,7 @@ export class WorkspaceManager {
     return new TerminalPane({
       spec: finalSpec,
       shellExecutable: this.shells.find((s) => s.name === resolvedShell)?.executable,
-      ownChrome: groupOfPane(this.active.root, spec.id) === null,
+      ownChrome: true,
       fontSize: this.fontSize,
       onFocus: () => {
         this.focusedPaneId = spec.id;
@@ -1134,22 +1168,13 @@ export class WorkspaceManager {
     );
   }
 
-  /// The badge for a pane's title row and whether the running PTY predates it.
-  private accountBadgeFor(paneId: Uuid): { badge: AccountBadge | null; pending: boolean } {
-    const pane = this.findPaneById(paneId);
-    return {
-      badge: this.accountBadgeOnly(paneId),
-      pending: pane instanceof TerminalPane && pane.isAccountPending(),
-    };
-  }
-
   /// Repaint every title row that can show an account badge.
   private refreshAccountTitles(): void {
     for (const [wsId, cache] of this.paneCaches) {
       for (const pane of cache.values()) {
         if (pane instanceof TerminalPane) pane.paintTitle();
       }
-      for (const group of this.groupsFor(wsId).values()) group.refreshLabels();
+      this.canvases.get(wsId)?.refreshTitles();
     }
   }
 
@@ -1157,8 +1182,7 @@ export class WorkspaceManager {
   /// Used by HotKey edits, browser URL changes, and future pane-metadata UIs.
   updatePaneSpec(id: Uuid, patch: (spec: PaneSpec) => void): void {
     for (const ws of this.config.workspaces) {
-      const found = findAndMutatePane(ws.root, id, patch);
-      if (found) {
+      if (mutatePanelSpec(ws, id, patch)) {
         this.persistDebounced();
         return;
       }
@@ -1168,7 +1192,7 @@ export class WorkspaceManager {
   /// Look up the current PaneSpec snapshot for an id across all workspaces.
   getPaneSpec(id: Uuid): PaneSpec | null {
     for (const ws of this.config.workspaces) {
-      const found = findPane(ws.root, id);
+      const found = findPanelSpec(ws, id);
       if (found) return found;
     }
     return null;
@@ -1186,130 +1210,11 @@ export class WorkspaceManager {
     return hotkeys;
   }
 
+  /// Reconcile the canvas frames with `ws.panels` (new panes are mounted,
+  /// closed ones' frames dropped; live pane elements are never re-parented).
   private renderWorkspace(ws: Workspace): void {
-    const container = this.workspaceContainers.get(ws.id)!;
-    const cache = this.paneCaches.get(ws.id)!;
-    this.pruneGroups(ws);
-    // A pane that has just been wrapped in a group must give up its own title
-    // row and hotkey bar (the group draws one shared set); a pane whose group
-    // has just unwrapped must get them back. Idempotent, so running it on
-    // every render is both correct and cheap.
-    for (const [paneId, pane] of cache) {
-      const grouped = groupOfPane(ws.root, paneId) !== null;
-      // A group that has just unwrapped left its last hidden tab carrying
-      // `.pane--tab-hidden` (`display: none`), and the `PaneGroup` that would
-      // have cleared it is already disposed — so the surviving pane would
-      // render invisible. Only a group's `update()` ever sets the class, so
-      // clearing it for every ungrouped pane is safe and idempotent.
-      if (!grouped) pane.element.classList.remove("pane--tab-hidden");
-      if (
-        pane instanceof TerminalPane ||
-        pane instanceof FilesPane ||
-        pane instanceof EditorPane ||
-        pane instanceof GitPane ||
-        pane instanceof TokenMonitorPane
-      ) {
-        pane.setOwnChrome(!grouped);
-      }
-    }
-    const ctx: RenderContext = {
-      paneCache: cache,
-      groupCache: this.groupsFor(ws.id),
-      makeGroup: (groupId) =>
-        new PaneGroup(groupId, {
-          labelOf: (paneId) => this.tabLabelFor(paneId) + queueSuffix(this.promptQueues.count(paneId)),
-          onSelectTab: (paneId) => this.selectTab(paneId),
-          onNewTab: () => void this.newTabInGroup(groupId),
-          onCloseTab: (paneId) => void this.closePane(paneId),
-          onCloseOthers: (paneId) => void this.closeOtherTabs(paneId),
-          onRenameTab: (paneId) => void this.promptRenameTab(paneId),
-          onHotKeysChange: (paneId, hotkeys) => {
-            this.updatePaneSpec(paneId, (p) => {
-              p.hotkeys = hotkeys;
-            });
-            // The config tree alone is not enough: the pane keeps its own
-            // `PaneSpec` copy and rebuilds its bar from it when the group
-            // unwraps, so it would come back with the pre-grouping list.
-            // Same write-both dance as `onBgColorChange` below.
-            const pane = this.findPaneById(paneId);
-            if (pane instanceof TerminalPane) pane.setHotKeys(hotkeys);
-          },
-          onBgColorChange: (paneId, color) => {
-            this.updatePaneSpec(paneId, (p) => {
-              p.bg_color = color ?? "";
-            });
-            const pane = this.findPaneById(paneId);
-            if (pane instanceof TerminalPane) pane.setBgColor(color);
-          },
-          onAccountChange: (paneId, account) => this.choosePaneAccount(paneId, account),
-          accountBadgeOf: (paneId) => this.accountBadgeFor(paneId),
-          onHotKeySubmit: (paneId) => {
-            const pane = this.findPaneById(paneId);
-            if (pane instanceof TerminalPane) pane.noteSubmit();
-          },
-        }),
-      onRatioCommitted: (path, ratio) => {
-        const wsObj = this.config.workspaces.find((w) => w.id === ws.id);
-        if (!wsObj) return;
-        wsObj.root = setRatioByPath(wsObj.root, path, ratio);
-        this.persistDebounced();
-      },
-    };
-    render(ws.root, container, ctx);
-    // `render` rebuilt the container's children, undoing the re-parenting
-    // that zoom depends on while `workspace--zoomed` is still set — which
-    // left the whole workspace hidden until the user unzoomed. Re-decide.
-    this.applyZoom(ws, container);
+    this.canvases.get(ws.id)?.sync();
     this.paintAllFlags(ws.id);
-  }
-
-  /// Re-apply (or drop) this workspace's zoom after a render. The decision is
-  /// the pure `zoomAction`; everything below is the DOM half of it.
-  private applyZoom(ws: Workspace, container: HTMLElement): void {
-    const zoomedId = this.zoomedPanes.get(ws.id) ?? null;
-    const cache = this.paneCaches.get(ws.id);
-    const exists =
-      zoomedId !== null &&
-      cache?.get(zoomedId) !== undefined &&
-      findPane(ws.root, zoomedId) !== null;
-    const groupId = zoomedId ? (groupOfPane(ws.root, zoomedId)?.id ?? null) : null;
-    const action = zoomAction(zoomedId, exists, groupId);
-    if (action.kind === "none") return;
-    if (action.kind === "clear") {
-      this.zoomedPanes.delete(ws.id);
-      container.classList.remove("workspace--zoomed");
-      return;
-    }
-    this.zoomElementFor(ws, container, action.paneId, action.groupId);
-  }
-
-  /// Put `paneId` (or the group holding it) on screen as the zoom overlay:
-  /// mark the container, clear any stale zoom classes, re-parent the element
-  /// directly under the container so the overlay covers the whole area, and
-  /// re-fit whichever terminal is actually visible — re-parenting resets
-  /// `.xterm-viewport`'s scrollTop behind xterm's back.
-  private zoomElementFor(
-    ws: Workspace,
-    container: HTMLElement,
-    paneId: Uuid,
-    groupId: Uuid | null,
-  ): void {
-    const cache = this.paneCaches.get(ws.id);
-    const pane = cache?.get(paneId);
-    if (!cache || !pane) return;
-    const groups = this.groupsFor(ws.id);
-    const group = groupId ? groups.get(groupId) : undefined;
-    for (const p of cache.values()) p.element.classList.remove("pane--zoomed");
-    for (const g of groups.values()) g.element.classList.remove("pane-group--zoomed");
-    container.classList.add("workspace--zoomed");
-    const zoomEl = group?.element ?? pane.element;
-    zoomEl.classList.add(group ? "pane-group--zoomed" : "pane--zoomed");
-    if (zoomEl.parentElement !== container) container.appendChild(zoomEl);
-    // For a group the visible terminal is its active tab, which need not be
-    // the pane the zoom was started from (the user can switch tabs zoomed).
-    const node = groupId ? findGroup(ws.root, groupId) : null;
-    const visibleId = node ? (tabIds(node)[node.active] ?? paneId) : paneId;
-    cache.get(visibleId)?.scheduleFit();
   }
 
   /// Resolve a shell name against the detected list. Falls back to the first
@@ -1356,18 +1261,23 @@ export class WorkspaceManager {
         disabled: !this.canReopenClosedPane(),
         onSelect: () => void this.reopenClosedPane(),
       },
+      ...panelMenuEntries(paneId),
     ];
     showContextMenu(ev.clientX, ev.clientY, entries);
   }
 
-  /// Split the currently focused pane.
-  /// `cwd` starts the new pane there instead of in the parent's directory.
-  /// Returns the new pane's id (null when nothing was split).
+  private placeFor(direction: SplitDir): "right" | "below" {
+    return direction === "horizontal" ? "right" : "below";
+  }
+
+  /// New panel beside the active one: "horizontal" -> right, "vertical" ->
+  /// below, same size. `cwd` starts it there instead of in the parent's
+  /// directory. Returns the new pane's id (null when nothing was added).
   async splitFocused(direction: SplitDir, cwd?: string): Promise<Uuid | null> {
     const ws = this.active;
     const focusId = this.activePaneId();
     if (!focusId) return null;
-    const existing = findPane(ws.root, focusId);
+    const existing = findPanelSpec(ws, focusId);
     // Use the picker's currently selected default shell (it lives at
     // `this.shells[0]` after `setDefaultShell`), not the focused pane's
     // shell. Users expect "I picked Git Bash, then split → new pane is Git
@@ -1388,155 +1298,53 @@ export class WorkspaceManager {
     }
     const inheritedCwd = cwd ?? liveCwd ?? existing?.cwd ?? null;
     const spec = newPane(shellName, inheritedCwd);
-    // A target the tree cannot split must not leave a live, unplaced pane.
-    const next = splitPane(ws.root, focusId, direction, spec);
-    if (!findPane(next, spec.id)) return null;
-    ws.root = next;
-
-    const cache = this.paneCaches.get(ws.id)!;
-    const pane = this.createPane(spec);
-    cache.set(spec.id, pane);
-    this.renderWorkspace(ws);
-    try {
-      await pane.spawn();
-      // The user may have switched workspace while the shell started.
-      if (this.activeId === ws.id) pane.focus();
-    } catch (e) {
-      console.error("split spawn failed", e);
-    }
-    this.persistDebounced();
-    return spec.id;
+    const ok = await this.insertPanel(ws, focusId, this.placeFor(direction), spec, "split spawn failed");
+    return ok ? spec.id : null;
   }
 
-  /// Open a tab next to the focused pane, wrapping it in a group first if it
-  /// has none (`Ctrl+Shift+T`, the palette).
+  /// Add a panel at the viewport centre (`Ctrl+Shift+T`, the palette, the top
+  /// bar's "+").
   ///
-  /// `launch` is the top bar's "+" launcher: the tab runs that shell and
-  /// types `startupCmd` (an agent) instead of copying the source's shell.
-  /// Naming its own shell, it can join any visible terminal's group when
-  /// focus is on a non-terminal pane; with no terminal on screen it splits
-  /// one in beside the focused pane rather than doing nothing.
-  /// `launch.account`, when set, is the account the launcher's picker chose
-  /// (`ACCOUNT_NONE` for the default login); otherwise the tab inherits the
-  /// source pane's.
-  async newTabInFocused(launch?: TabLaunch): Promise<void> {
+  /// The source is the active panel when it is a terminal, else the first
+  /// terminal in reading order: the shell, live cwd and account are taken from
+  /// it. `launch` is the "+" launcher: it names its own shell, types
+  /// `startupCmd` (an agent) and, with `account`, picks the login (`ACCOUNT_NONE`
+  /// for the default one). Hotkeys and background colour are not copied.
+  async newPanel(launch?: PanelLaunch): Promise<void> {
     const ws = this.active;
     // Not `focusedPaneId`: it still points into the previous workspace after
     // a switch, which made this a silent no-op (`activePane.ts`).
-    let sourceId = this.activePaneId();
-    if (!sourceId) return;
-    const source = findPane(ws.root, sourceId);
-    if (launch && (source?.pane_kind ?? "terminal") !== "terminal") {
-      const term = visiblePanes(ws.root).find((p) => (p.pane_kind ?? "terminal") === "terminal");
-      if (!term) {
-        const spec = newPane(this.resolveShell(launch.shell), source?.cwd ?? null);
-        spec.startup_cmd = launch.startupCmd;
-        if (launch.account !== undefined) spec.account = launch.account;
-        await this.insertSplit(ws, sourceId, "horizontal", spec, "launcher split failed");
-        return;
-      }
-      sourceId = term.id;
-    }
-    await this.addTabFrom(ws, sourceId, launch);
-  }
-
-  /// The strip's `+`: always adds to *that* group, whatever holds focus (the
-  /// button is not inside any `.pane`, so clicking it moves no focus).
-  private async newTabInGroup(groupId: Uuid): Promise<void> {
-    const ws = this.active;
-    const group = findGroup(ws.root, groupId);
-    if (!group) return;
-    const ids = tabIds(group);
-    const sourceId = ids[group.active] ?? ids[0];
-    if (!sourceId) return;
-    await this.addTabFrom(ws, sourceId);
-  }
-
-  /// Spec §4: a new tab runs "the same shell/cwd as the active tab". The live
-  /// OSC 7 cwd is preferred over the stale spec one, exactly as `splitFocused`
-  /// does. Hotkeys and background colour are copied too: the group shows one
-  /// bar, and copying the list is what makes it *look* shared across tabs
-  /// without inventing group-level state.
-  private async addTabFrom(
-    ws: Workspace,
-    sourceId: Uuid,
-    launch?: TabLaunch,
-  ): Promise<void> {
-    const source = findPane(ws.root, sourceId);
-    // Browser panes have no shell to duplicate and no strip — tabs are a
-    // terminal feature (spec §4), so this is a no-op there.
-    if (!source || (source.pane_kind ?? "terminal") !== "terminal") return;
-    let group = groupOfPane(ws.root, sourceId);
-    if (!group) {
-      ws.root = wrapInTabs(ws.root, sourceId, uuidv4());
-      group = groupOfPane(ws.root, sourceId);
-      if (!group) return;
-    }
-    const liveCwd = await api.getPaneCwd(sourceId).catch(() => null);
+    const activeId = this.activePaneId();
+    const isTerminal = (s: PaneSpec): boolean => (s.pane_kind ?? "terminal") === "terminal";
+    const activeSpec = activeId ? findPanelSpec(ws, activeId) : null;
+    const source =
+      activeSpec && isTerminal(activeSpec) ? activeSpec : (readingOrder(ws).find(isTerminal) ?? null);
+    const liveCwd = source ? await api.getPaneCwd(source.id).catch(() => null) : null;
     const spec = newPane(
-      this.resolveShell(launch?.shell ?? source.shell),
-      liveCwd ?? source.cwd ?? null,
+      this.resolveShell(launch?.shell ?? source?.shell ?? this.shells[0]?.name ?? ""),
+      liveCwd ?? source?.cwd ?? null,
     );
-    if (launch) spec.startup_cmd = launch.startupCmd;
-    spec.hotkeys = (source.hotkeys ?? []).map((h) => ({ ...h }));
-    spec.bg_color = source.bg_color ?? "";
-    spec.account = launch?.account ?? source.account ?? "";
-    ws.root = addTab(ws.root, group.id, spec);
-    const cache = this.paneCaches.get(ws.id)!;
-    const pane = this.createPane(spec);
-    cache.set(spec.id, pane);
-    this.renderWorkspace(ws);
-    try {
-      await pane.spawn();
-      pane.focus();
-    } catch (e) {
-      console.error("new tab spawn failed", e);
-    }
-    this.persistDebounced();
+    spec.startup_cmd = launch?.startupCmd ?? null;
+    spec.account = launch?.account ?? source?.account ?? "";
+    await this.insertPanel(ws, activeId, "center", spec, "new panel spawn failed");
   }
 
-  /// Show a tab and focus it. The strip, the workspace tree and the prev/next
-  /// shortcuts all land here.
-  selectTab(paneId: Uuid): void {
-    const ws = this.active;
-    const next = activateTabFor(ws.root, paneId);
-    if (next !== ws.root) {
-      ws.root = next;
-      this.renderWorkspace(ws);
-      this.persistDebounced();
-    }
-    this.paneCaches.get(ws.id)?.get(paneId)?.focus();
+  /// The panel bar's right-click menu: fullscreen, rename, close, then
+  /// whatever plan 3 registers (`registerPanelMenu`).
+  private showPanelFrameMenu(id: Uuid, ev: MouseEvent): void {
+    this.focusedPaneId = id;
+    const entries: ContextMenuEntry[] = [
+      { label: t("canvas.fullscreen"), onSelect: () => this.toggleFullscreenFocused() },
+      { label: t("tab.rename"), onSelect: () => void this.promptRenamePane(id) },
+      { label: t("canvas.close"), onSelect: () => void this.closePane(id) },
+      ...panelMenuEntries(id),
+    ];
+    showContextMenu(ev.clientX, ev.clientY, entries);
   }
 
-  /// `Ctrl+Shift+[` / `Ctrl+Shift+]`. A no-op when the focused pane has no
-  /// tabs, which is what makes the shortcuts harmless in a plain pane.
-  stepTabInFocused(delta: 1 | -1): void {
-    const ws = this.active;
-    const focusId = this.focusedPaneId ?? visiblePanes(ws.root)[0]?.id;
-    if (!focusId) return;
-    const group = groupOfPane(ws.root, focusId);
-    if (!group) return;
-    const nextId = tabIds(group)[stepTab(group, delta)];
-    if (nextId && nextId !== focusId) this.selectTab(nextId);
-  }
-
-  /// Tab context menu → "Close other tabs". Sequential because each close can
-  /// raise a worktree-removal prompt.
-  async closeOtherTabs(paneId: Uuid): Promise<void> {
-    const group = groupOfPane(this.active.root, paneId);
-    if (!group) return;
-    for (const id of tabIds(group).filter((x) => x !== paneId)) {
-      // A Cancel at an unsaved-changes prompt stops the whole sweep: the
-      // user just said "not that one", not "skip it and carry on".
-      if (!(await this.closePane(id))) return;
-    }
-    this.selectTab(paneId);
-  }
-
-  /// Double-click on a tab, or its context menu → "Rename tab". Writes the
-  /// title into that tab's own `PaneSpec`; there is no group-level title, so
-  /// there is no second place for it to drift out of sync.
-  async promptRenameTab(paneId: Uuid): Promise<void> {
+  /// Rename prompt for panel `id` (its bar's menu). Writes the title into
+  /// that pane's own `PaneSpec`.
+  private async promptRenamePane(paneId: Uuid): Promise<void> {
     const current = this.getPaneSpec(paneId)?.title ?? "";
     const next = await askText(t("tab.rename"), current);
     if (next === null) return;
@@ -1550,64 +1358,94 @@ export class WorkspaceManager {
     this.refreshTabChrome();
   }
 
-  /// A files pane pressed Enter on a text file (spec §3.7). It goes into the
-  /// viewer tab of `activePaneId()`'s group: for a files pane in the layout
-  /// that is its own group (the editor opens beside the list); for the dock,
-  /// whose pane is outside every layout tree and never becomes the active
-  /// one, it is the pane that was active before the dock took focus.
+  /// A files pane pressed Enter on a text file (spec §3.7). It opens in the
+  /// viewer panel of `activePaneId()`: for a files pane that is the editor
+  /// panel opened to its right; for the dock, whose pane is outside the
+  /// canvas and never becomes the active one, it is the pane that was active
+  /// before the dock took focus.
   ///
-  /// One viewer tab per group: the second Enter re-points the same editor
-  /// pane (`EditorPane.openFile`) rather than opening another tab. No PTY is
-  /// killed or respawned any more — the editor asks before replacing an
-  /// unsaved buffer, and keeps it if the user cancels.
+  /// One viewer panel per anchor: the second Enter re-points the same editor
+  /// pane (`EditorPane.openFile`) rather than opening another. No PTY is
+  /// killed or respawned — the editor asks before replacing an unsaved
+  /// buffer, and keeps it if the user cancels.
   ///
-  /// `anchorId` targets a specific pane's group instead — a terminal whose
-  /// output had a Markdown path Ctrl/Cmd+clicked passes its own id, so the
-  /// viewer opens beside *that* terminal even if another pane holds focus.
-  /// An anchor that is not in the active workspace falls back to
-  /// `activePaneId()`, as `splitTerminalAt` does.
+  /// `anchorId` targets a specific panel instead — a terminal whose output had
+  /// a Markdown path Ctrl/Cmd+clicked passes its own id, so the viewer opens
+  /// beside *that* terminal even if another pane holds focus. An anchor that is
+  /// not in the active workspace falls back to `activePaneId()`.
   async openFileInViewerTab(path: string, anchorId?: Uuid): Promise<void> {
     if (!path) return;
     const ws = this.active;
-    const targetId =
-      anchorId && findPane(ws.root, anchorId) ? anchorId : this.activePaneId();
+    const targetId = anchorId && findPanelSpec(ws, anchorId) ? anchorId : this.activePaneId();
     if (!targetId) return;
-    let group = groupOfPane(ws.root, targetId);
-    if (!group) {
-      ws.root = wrapInTabs(ws.root, targetId, uuidv4());
-      group = groupOfPane(ws.root, targetId);
-      if (!group) return;
-    }
     const cache = this.paneCaches.get(ws.id)!;
-    const action = viewerTabAction(this.viewerTabs.get(group.id), tabIds(group));
+    const action = viewerTabAction(this.viewerTabs.get(targetId), panelSpecs(ws).map((s) => s.id));
     const viewer = action.kind === "reuse" ? cache.get(action.paneId) : undefined;
     if (action.kind === "reuse" && viewer instanceof EditorPane) {
-      // Show the tab first, so the unsaved-changes prompt (if any) is asked
+      // Show the panel first, so the unsaved-changes prompt (if any) is asked
       // over the buffer it is about.
-      const next = activateTabFor(ws.root, action.paneId);
-      if (next !== ws.root) {
-        ws.root = next;
-        this.renderWorkspace(ws);
-        this.persistDebounced();
-      }
+      await this.focusPane(action.paneId);
       await viewer.openFile(path);
       return;
     }
     const spec = newPane("", null);
     spec.pane_kind = "editor";
     spec.file_path = path;
-    ws.root = addTab(ws.root, group.id, spec);
-    this.viewerTabs.set(group.id, spec.id);
+    // Registered before the (async) spawn so a quick second Enter reuses it;
+    // `viewerTabAction` re-validates against the live panels either way.
+    this.viewerTabs.set(targetId, spec.id);
+    if (!(await this.insertPanel(ws, targetId, "right", spec, "viewer panel spawn failed"))) {
+      this.viewerTabs.delete(targetId);
+    }
+  }
+
+  /// Forget viewer registrations that name a closed pane (as anchor or viewer).
+  private forgetViewer(id: Uuid): void {
+    for (const [anchor, viewer] of [...this.viewerTabs]) {
+      if (anchor === id || viewer === id) this.viewerTabs.delete(anchor);
+    }
+  }
+
+  /// Add `spec` as a panel of `ws`: beside `anchorId` ("right" / "below", the
+  /// anchor's size) or at the viewport centre ("center", the anchor's size else
+  /// `DEFAULT_PANEL`), shifted past overlaps. Mounts and spawns the pane and
+  /// scrolls it into view. A "right" / "below" with no such anchor falls back
+  /// to the centre. False only when the workspace has no canvas.
+  private async insertPanel(
+    ws: Workspace,
+    anchorId: Uuid | null,
+    place: "right" | "below" | "center",
+    spec: PaneSpec,
+    failure: string,
+  ): Promise<boolean> {
+    const canvas = this.canvases.get(ws.id);
+    if (!canvas) return false;
+    const list = panelList(ws);
+    const others: Rect[] = list.map((p) => ({ x: p.x, y: p.y, w: p.w, h: p.h }));
+    const anchor = anchorId ? list.find((p) => p.spec.id === anchorId) : undefined;
+    const rect =
+      anchor && place !== "center"
+        ? placeBeside({ x: anchor.x, y: anchor.y, w: anchor.w, h: anchor.h }, place, others)
+        : placeAtCenter(
+            canvas.viewportCenterWorld(),
+            anchor ? { w: anchor.w, h: anchor.h } : DEFAULT_PANEL,
+            others,
+          );
+    addPanel(ws, spec, rect);
+    const cache = this.paneCaches.get(ws.id)!;
     const pane = this.createPane(spec);
     cache.set(spec.id, pane);
     this.renderWorkspace(ws);
+    canvas.ensureVisible(spec.id);
     try {
       await pane.spawn();
-      pane.focus();
+      // The user may have switched workspace while the shell started.
+      if (this.activeId === ws.id) pane.focus();
     } catch (e) {
-      console.error("viewer tab spawn failed", e);
+      console.error(failure, e);
     }
     this.persistDebounced();
+    return true;
   }
 
   /// The label a tab shows: the user's title, else the running program from
@@ -1643,7 +1481,7 @@ export class WorkspaceManager {
     return this._paneLabels;
   }
 
-  /// A new `panes:labels` snapshot. Only the strips and the tree are
+  /// A new `panes:labels` snapshot. Only the panel titles and the tree are
   /// repainted — never a full layout render, which would detach every
   /// terminal every couple of seconds.
   applyPaneLabels(next: Record<Uuid, string>): void {
@@ -1653,17 +1491,17 @@ export class WorkspaceManager {
   }
 
   private refreshTabChrome(): void {
-    for (const group of this.groupsFor(this.activeId).values()) group.refreshLabels();
+    this.canvases.get(this.activeId)?.refreshTitles();
   }
 
-  /// Split the focused pane into a fresh git worktree rooted shell. Prompts
+  /// Add a panel beside the focused one in a fresh git worktree rooted shell. Prompts
   /// for a branch name, creates the worktree via the backend, then spawns a
   /// terminal pane whose cwd is the new worktree directory.
   async openWorktreePane(direction: SplitDir): Promise<void> {
     const ws = this.active;
     const focusId = this.activePaneId();
     if (!focusId) return;
-    const existing = findPane(ws.root, focusId);
+    const existing = findPanelSpec(ws, focusId);
 
     // Resolve the same way `splitFocused` does: prefer the live cwd tracked
     // by the backend (OSC 7), fall back to the config-stored cwd.
@@ -1689,11 +1527,9 @@ export class WorkspaceManager {
 
     const branch = await promptWorktreeBranch(`agent/${crypto.randomUUID().slice(0, 6)}`);
     if (!branch) return;
-    // Check the split can land *before* creating anything on disk: the pane
-    // may have closed while the prompt was up, and a split that no-ops
-    // would strand the new worktree and branch.
-    const probe = newPane("", null);
-    if (!findPane(splitPane(ws.root, focusId, direction, probe), probe.id)) return;
+    // Check the anchor is still there *before* creating anything on disk: the
+    // pane may have closed while the prompt was up.
+    if (!findPanelSpec(ws, focusId)) return;
 
     let wtPath: string;
     try {
@@ -1708,22 +1544,7 @@ export class WorkspaceManager {
     const shellName = this.resolveShell(this.shells[0]?.name ?? "");
     const spec = newPane(shellName, wtPath);
     spec.worktree_path = wtPath;
-    // A target the tree cannot split must not leave a live, unplaced pane.
-    const next = splitPane(ws.root, focusId, direction, spec);
-    if (!findPane(next, spec.id)) return;
-    ws.root = next;
-
-    const cache = this.paneCaches.get(ws.id)!;
-    const pane = this.createPane(spec);
-    cache.set(spec.id, pane);
-    this.renderWorkspace(ws);
-    try {
-      await pane.spawn();
-      pane.focus();
-    } catch (e) {
-      console.error("worktree spawn failed", e);
-    }
-    this.persistDebounced();
+    await this.insertPanel(ws, focusId, this.placeFor(direction), spec, "worktree spawn failed");
   }
 
   // ── Fan-out ───────────────────────────────────────────────────────────────
@@ -1832,27 +1653,46 @@ export class WorkspaceManager {
     showFanoutNotice(specs.length);
   }
 
-  /// Put the lane panes on screen and spawn them, trying in order: beside the
-  /// focused pane (or a new workspace when asked and one is free), then a new
-  /// workspace, then a tab group beside the whole workspace. Returns the
+  /// Put the lane panes on screen and spawn them: as a grid of panels at the
+  /// viewport centre of this workspace, or (when asked and one is free) as a
+  /// grid filling a new workspace, each falling back to the other. Returns the
   /// workspace they landed in, or null when nothing worked.
   private async placeFanout(specs: PaneSpec[], newWorkspace: boolean): Promise<number | null> {
     const room = () => visibleCount(this.config.workspaces) < MAX_WORKSPACES;
     const separate = newWorkspace && room();
-    const layout = fanoutLayout(specs, newWorkspace && !separate);
 
     const inNewWorkspace = async (): Promise<number | null> => {
       if (!room()) return null;
       const id = this.lowestFreeId();
-      await this.activate(id, layout);
+      const area = measureArea(this.host);
+      const center: Point = { x: area.w / 2, y: area.h / 2 };
+      await this.activate(id, fanoutPanels(specs, center, fanoutCell(specs.length, area)));
       return id;
     };
-    const adopt = async (root: LayoutNode): Promise<number> => {
+    const here = async (): Promise<number | null> => {
       const ws = this.active;
-      ws.root = root;
+      const canvas = this.canvases.get(ws.id);
+      if (!canvas) return null;
+      const grid = fanoutPanels(specs, canvas.viewportCenterWorld(), DEFAULT_PANEL);
+      // Shift the whole grid as one block clear of what is already there.
+      const x0 = Math.min(...grid.map((p) => p.x));
+      const y0 = Math.min(...grid.map((p) => p.y));
+      const w = Math.max(...grid.map((p) => p.x + p.w)) - x0;
+      const h = Math.max(...grid.map((p) => p.y + p.h)) - y0;
+      const placed = placeAtCenter(
+        canvas.viewportCenterWorld(),
+        { w, h },
+        panelList(ws).map((p) => ({ x: p.x, y: p.y, w: p.w, h: p.h })),
+      );
+      const dx = placed.x - x0;
+      const dy = placed.y - y0;
       const cache = this.paneCaches.get(ws.id)!;
-      for (const spec of specs) cache.set(spec.id, this.createPane(spec));
+      for (const p of grid) {
+        addPanel(ws, p.spec, { x: p.x + dx, y: p.y + dy, w: p.w, h: p.h });
+        cache.set(p.spec.id, this.createPane(p.spec));
+      }
       this.renderWorkspace(ws);
+      canvas.ensureVisible(specs[0].id);
       for (const spec of specs) {
         try {
           await cache.get(spec.id)?.spawn();
@@ -1863,23 +1703,8 @@ export class WorkspaceManager {
       this.persistDebounced();
       return ws.id;
     };
-    const beside = async (): Promise<number | null> => {
-      const anchor = this.activePaneId();
-      const next = anchor ? attachNode(this.active.root, anchor, layout) : this.active.root;
-      return next === this.active.root ? null : adopt(next);
-    };
-    const tabsBesideRoot = async (): Promise<number | null> =>
-      adopt({
-        kind: "split",
-        direction: "horizontal",
-        ratio: 0.5,
-        a: this.active.root,
-        b: fanoutLayout(specs, true),
-      });
 
-    const attempts = separate
-      ? [inNewWorkspace, beside, tabsBesideRoot]
-      : [beside, inNewWorkspace, tabsBesideRoot];
+    const attempts = separate ? [inNewWorkspace, here] : [here, inNewWorkspace];
     for (const attempt of attempts) {
       try {
         const id = await attempt();
@@ -1959,9 +1784,8 @@ export class WorkspaceManager {
     return pane.submitAfterPaste(0, fit, () => this.agentSnapshotAt);
   }
 
-  /// Split the focused pane and drop a browser pane into the new slot instead
-  /// of a terminal. URL defaults to `about:blank` so the user can type into
-  /// the URL bar.
+  /// Add a browser panel beside the focused one instead of a terminal. URL
+  /// defaults to `about:blank` so the user can type into the URL bar.
   async splitFocusedBrowser(direction: SplitDir, url: string = ""): Promise<void> {
     const ws = this.active;
     const focusId = this.activePaneId();
@@ -1977,34 +1801,20 @@ export class WorkspaceManager {
       url: url || null,
       hotkeys: [],
     };
-    // A target the tree cannot split must not leave a live, unplaced pane.
-    const next = splitPane(ws.root, focusId, direction, spec);
-    if (!findPane(next, spec.id)) return;
-    ws.root = next;
-    const cache = this.paneCaches.get(ws.id)!;
-    const pane = this.createPane(spec);
-    cache.set(spec.id, pane);
-    this.renderWorkspace(ws);
-    try {
-      await pane.spawn();
-      pane.focus();
-    } catch (e) {
-      console.error("browser split failed", e);
-    }
-    this.persistDebounced();
+    await this.insertPanel(ws, focusId, this.placeFor(direction), spec, "browser split failed");
   }
 
-  /// Split the focused pane and open a files pane in the new slot, showing
-  /// the focused pane's live directory (its OSC 7 cwd, else its stored cwd;
-  /// a files pane's stored cwd *is* the folder it shows).
+  /// Add a files panel beside the focused one, showing the focused pane's
+  /// live directory (its OSC 7 cwd, else its stored cwd; a files pane's stored
+  /// cwd *is* the folder it shows).
   async splitFocusedFiles(direction: SplitDir): Promise<void> {
     const ws = this.active;
     const focusId = this.activePaneId();
     if (!focusId) return;
     const liveCwd = await api.getPaneCwd(focusId).catch(() => null);
-    const spec = newPane("", liveCwd ?? findPane(ws.root, focusId)?.cwd ?? null);
+    const spec = newPane("", liveCwd ?? findPanelSpec(ws, focusId)?.cwd ?? null);
     spec.pane_kind = "files";
-    await this.insertSplit(ws, focusId, direction, spec, "files split failed");
+    await this.insertPanel(ws, focusId, this.placeFor(direction), spec, "files split failed");
   }
 
   /// Add a persistent monitor beside the focused pane.
@@ -2014,7 +1824,7 @@ export class WorkspaceManager {
     if (!focusId) return;
     const spec = newPane("", null);
     spec.pane_kind = "token_usage";
-    await this.insertSplit(ws, focusId, direction, spec, "token usage split failed");
+    await this.insertPanel(ws, focusId, this.placeFor(direction), spec, "token usage split failed");
   }
 
   /// Open the repository of the focused pane in a following Git pane.
@@ -2023,14 +1833,14 @@ export class WorkspaceManager {
     const focusId = this.activePaneId();
     if (!focusId) return;
     const liveCwd = await api.getPaneCwd(focusId).catch(() => null);
-    const spec = newPane("", liveCwd ?? findPane(ws.root, focusId)?.cwd ?? null);
+    const spec = newPane("", liveCwd ?? findPanelSpec(ws, focusId)?.cwd ?? null);
     spec.pane_kind = "git";
-    await this.insertSplit(ws, focusId, direction, spec, "git split failed");
+    await this.insertPanel(ws, focusId, this.placeFor(direction), spec, "git split failed");
   }
 
-  /// Split the focused pane and open an empty editor pane in the new slot
-  /// (its empty state offers "Open file…"). Files reach an editor mostly
-  /// through a files pane's Enter (`openFileInViewerTab`).
+  /// Add an empty editor panel beside the focused one (its empty state offers
+  /// "Open file…"). Files reach an editor mostly through a files pane's Enter
+  /// (`openFileInViewerTab`).
   async splitFocusedEditor(direction: SplitDir): Promise<void> {
     const ws = this.active;
     const focusId = this.activePaneId();
@@ -2038,45 +1848,21 @@ export class WorkspaceManager {
     const spec = newPane("", null);
     spec.pane_kind = "editor";
     spec.file_path = "";
-    await this.insertSplit(ws, focusId, direction, spec, "editor split failed");
+    await this.insertPanel(ws, focusId, this.placeFor(direction), spec, "editor split failed");
   }
 
-  /// Split `anchorId` (or the active pane) with a terminal whose cwd is
-  /// `dir` — a files pane's "Open terminal here".
+  /// Add a terminal panel to the right of `anchorId` (or the active pane) whose
+  /// cwd is `dir` — a files pane's "Open terminal here".
   async splitTerminalAt(anchorId: Uuid | null, dir: string): Promise<void> {
     const ws = this.active;
-    const target = anchorId && findPane(ws.root, anchorId) ? anchorId : this.activePaneId();
+    const target = anchorId && findPanelSpec(ws, anchorId) ? anchorId : this.activePaneId();
     if (!target) return;
     const spec = newPane(this.resolveShell(this.shells[0]?.name ?? ""), dir);
-    await this.insertSplit(ws, target, "horizontal", spec, "terminal split failed");
-  }
-
-  private async insertSplit(
-    ws: Workspace,
-    targetId: Uuid,
-    direction: SplitDir,
-    spec: PaneSpec,
-    failure: string,
-  ): Promise<void> {
-    // A target the tree cannot split must not leave a live, unplaced pane.
-    const next = splitPane(ws.root, targetId, direction, spec);
-    if (!findPane(next, spec.id)) return;
-    ws.root = next;
-    const cache = this.paneCaches.get(ws.id)!;
-    const pane = this.createPane(spec);
-    cache.set(spec.id, pane);
-    this.renderWorkspace(ws);
-    try {
-      await pane.spawn();
-      pane.focus();
-    } catch (e) {
-      console.error(failure, e);
-    }
-    this.persistDebounced();
+    await this.insertPanel(ws, target, "right", spec, "terminal split failed");
   }
 
   /// Bring back the most recently closed pane (within its grace period) as a
-  /// split beside the focused pane. It keeps its pane id, so `spawn()` finds
+  /// panel at the viewport centre. It keeps its pane id, so `spawn()` finds
   /// the scrollback file and agent session that `closePane` left in place and
   /// resumes the agent the way a restart does. Resolves false when there is
   /// nothing to reopen.
@@ -2091,13 +1877,9 @@ export class WorkspaceManager {
     }
     this.forgetClosed([]);
     const ws = this.active;
-    const targetId = this.activePaneId() ?? visiblePanes(ws.root)[0]?.id;
-    if (!targetId) {
-      this.deleteClosedFiles(entry.spec.id);
-      return false;
-    }
-    await this.insertSplit(ws, targetId, "horizontal", entry.spec, "reopen spawn failed");
-    if (!findPane(ws.root, entry.spec.id)) {
+    // At the viewport centre, the active panel's size.
+    await this.insertPanel(ws, this.activePaneId(), "center", entry.spec, "reopen spawn failed");
+    if (!findPanelSpec(ws, entry.spec.id)) {
       this.deleteClosedFiles(entry.spec.id);
       return false;
     }
@@ -2111,7 +1893,6 @@ export class WorkspaceManager {
   }
 
   /// Close the currently focused pane.
-  /// Close the currently focused pane — or, when it is a tab, that tab.
   async closeFocused(): Promise<void> {
     // Not `focusedPaneId`: after a keyboard workspace switch it still names a
     // pane in the hidden workspace, and closing that kills an unseen shell.
@@ -2128,10 +1909,9 @@ export class WorkspaceManager {
     return !this.findPaneById(id);
   }
 
-  /// Close one pane. `removePane` unwraps a group down to a plain pane and
-  /// drops the group entirely when its last tab goes, so `Ctrl+Shift+W` keeps
-  /// exactly today's meaning: close the active tab, and on the last one close
-  /// the pane (spec §4). There is deliberately no tab-specific branch here.
+  /// Close one pane. Closing the last panel of a workspace adds a fresh
+  /// default terminal in its place: a canvas workspace never reaches zero
+  /// panels (migration would resurrect the old root layout).
   ///
   /// Resolves `false` when the pane stayed open — the unsaved-changes guard
   /// (spec §3.5) said no, or a close of it is already waiting on that guard.
@@ -2193,14 +1973,19 @@ export class WorkspaceManager {
     const ws = this.config.workspaces.find((w) => w.id === wsId);
     if (!ws) return false;
     const isActive = ws.id === this.activeId;
-    // Captured before the tree is mutated: once the pane is gone so is its
-    // spec, and once the group may have unwrapped there is no other way to
-    // know which tab should take focus.
-    const closedSpec = findPane(ws.root, id);
+    // Captured before the panel is removed: once the pane is gone so is its spec.
+    const closedSpec = findPanelSpec(ws, id);
     const wtPath = closedSpec?.worktree_path ?? "";
-    const group = groupOfPane(ws.root, id);
-    const siblings = group ? tabIds(group).filter((x) => x !== id) : [];
-    const newRoot = removePane(ws.root, id);
+    const canvas = this.canvases.get(ws.id);
+    const area = canvas?.areaSize() ?? measureArea(this.host);
+    const { removed, replacement: replacementPanel } = removePanelKeepingOne(
+      ws,
+      id,
+      () => newPane(this.resolveShell(this.shells[0]?.name ?? "")),
+      canvas?.viewportCenterWorld() ?? { x: area.w / 2, y: area.h / 2 },
+      area,
+    );
+    if (!removed) return false;
     const cache = this.paneCaches.get(ws.id)!;
     const pane = cache.get(id);
     if (pane instanceof TerminalPane && closedSpec && !quiet) {
@@ -2218,18 +2003,17 @@ export class WorkspaceManager {
     cache.delete(id);
     this.paneStatus.delete(id);
     this.forgetInbox(id);
+    this.forgetViewer(id);
 
-    if (newRoot === null) {
-      // Workspace would be empty; create a replacement pane so there is
-      // always something to look at.
-      const defaultShell = this.resolveShell(this.shells[0]?.name ?? "");
-      const spec = newPane(defaultShell);
-      ws.root = paneNode(spec);
+    if (replacementPanel) {
+      // The workspace would be empty; the replacement is already a panel, so
+      // there is always something to look at.
+      const spec = replacementPanel.spec;
       const replacement = this.createPane(spec);
       cache.set(spec.id, replacement);
       this.renderWorkspace(ws);
-      // The tree is already mutated: a failed spawn must not skip the save
-      // and the worktree offer below (the pane shows the error itself).
+      // The panel list is already mutated: a failed spawn must not skip the
+      // save and the worktree offer below (the pane shows the error itself).
       try {
         await replacement.spawn();
         if (isActive) replacement.focus();
@@ -2237,15 +2021,9 @@ export class WorkspaceManager {
         console.error("replacement pane spawn failed", e);
       }
     } else {
-      ws.root = newRoot;
       if (isActive) this.focusedPaneId = null;
-      // Stay inside the group when one of its tabs was closed; otherwise fall
-      // back to the first pane on screen, in depth-first order, so the new
-      // focus is predictable rather than Map-insertion dependent.
-      const nextId =
-        siblings.find((s) => findPane(ws.root, s)) ?? visiblePanes(ws.root)[0]?.id;
-      if (nextId) ws.root = activateTabFor(ws.root, nextId);
       this.renderWorkspace(ws);
+      const nextId = readingOrder(ws)[0]?.id;
       if (nextId && isActive) cache.get(nextId)?.focus();
     }
     this.persistDebounced();
@@ -2327,7 +2105,7 @@ export class WorkspaceManager {
     const ws = this.config.workspaces.find((w) => w.id === wsId);
     if (!ws) return [];
     const out: { paneId: Uuid; entry: Closable }[] = [];
-    for (const spec of panes(ws.root)) {
+    for (const spec of panelSpecs(ws)) {
       if (spec.pane_kind !== "editor") continue;
       const entry = coldDraftEntry(await api.loadEditorDraft(spec.id).catch(() => ""));
       if (entry) out.push({ paneId: spec.id, entry });
@@ -2340,7 +2118,7 @@ export class WorkspaceManager {
   /// A draft of any pane still in the config — opened or not — survives.
   private async sweepOrphanDrafts(): Promise<void> {
     const ids = await api.listEditorDrafts().catch(() => [] as Uuid[]);
-    const live = this.config.workspaces.flatMap((w) => panes(w.root).map((p) => p.id));
+    const live = this.config.workspaces.flatMap((w) => panelSpecs(w).map((p) => p.id));
     for (const id of orphanDraftIds(ids, live)) {
       await api.deleteEditorDraft(id).catch(() => {});
     }
@@ -2397,7 +2175,7 @@ export class WorkspaceManager {
       const ws = this.config.workspaces.find((w) => w.id === wsId);
       if (!ws) continue;
       for (const id of cache.keys()) {
-        const spec = findPane(ws.root, id);
+        const spec = findPanelSpec(ws, id);
         if (!spec) continue;
         const kind = spec.pane_kind ?? "terminal";
         let path: string | null = null;
@@ -2410,44 +2188,17 @@ export class WorkspaceManager {
     return out;
   }
 
-  /// Toggle "zoom" on the focused pane: hide every other pane in the workspace
-  /// by css so the focused one takes the whole viewport. The layout tree is
-  /// unchanged; on unzoom, the normal render reappears.
-  toggleZoomFocused(): void {
-    const ws = this.active;
-    const container = this.workspaceContainers.get(ws.id);
-    if (!container) return;
+  /// Fullscreen / restore the focused panel (`Ctrl+Shift+Z`, the panel bar's
+  /// button): it fills the canvas area and every other panel is hidden. Runtime
+  /// only; the canvas owns the state.
+  toggleFullscreenFocused(): void {
+    const canvas = this.canvases.get(this.activeId);
     const id = this.activePaneId();
-    if (!id) return;
-    const cache = this.paneCaches.get(ws.id);
-    const pane = cache?.get(id);
-    if (!pane) return;
-
-    if (this.zoomedPanes.has(ws.id)) {
-      // Unzoom: forget the state *before* rendering, so the re-apply pass at
-      // the end of `renderWorkspace` sees "nothing zoomed" and leaves the
-      // rebuilt layout alone.
-      this.zoomedPanes.delete(ws.id);
-      container.classList.remove("workspace--zoomed");
-      for (const p of cache!.values()) p.element.classList.remove("pane--zoomed");
-      for (const g of this.groupsFor(ws.id).values()) {
-        g.element.classList.remove("pane-group--zoomed");
-      }
-      this.renderWorkspace(ws);
-      this.paintAllFlags(ws.id);
-      pane.focus();
-      pane.scheduleFit();
-      return;
-    }
-    // Zoom the group, not the tab: a tab is built with `ownChrome: false`, so
-    // zooming its element alone would show a terminal with no title row and
-    // no hotkey bar. Which element that is gets re-decided on every render,
-    // because the pane can gain or lose tabs while zoomed.
-    this.zoomedPanes.set(ws.id, id);
-    this.zoomElementFor(ws, container, id, groupOfPane(ws.root, id)?.id ?? null);
-    this.paintAllFlags(ws.id);
-    pane.focus();
-    pane.scheduleFit();
+    if (!canvas || !id) return;
+    canvas.setFullscreen(canvas.fullscreenId() === id ? null : id);
+    // Who takes part in broadcast follows what is on screen.
+    this.paintAllFlags(this.activeId);
+    this.paneCaches.get(this.activeId)?.get(id)?.focus();
   }
 
   /// Returns the current display title of the focused pane, or null if there
@@ -2471,7 +2222,6 @@ export class WorkspaceManager {
     (pane as { setTitle?: (t: string | null) => void } | undefined)?.setTitle?.(
       trimmed.length > 0 ? trimmed : null,
     );
-    // A tab's own `titleEl` is null — the group draws the shared title row.
     this.refreshTabChrome();
   }
 
@@ -2497,23 +2247,20 @@ export class WorkspaceManager {
     (pane as { toggleSearch?: () => void } | undefined)?.toggleSearch?.();
   }
 
-  /// Swap the focused pane with the previous / next pane in depth-first order
-  /// (wrapping at both ends). Only the two panes' slots in the layout change;
-  /// their ids, cache entries, DOM elements, and PTYs are preserved, so
-  /// terminal scrollback survives and focus stays on the same pane.
+  /// Swap the focused panel's rectangle with the previous / next panel in
+  /// reading order (wrapping at both ends). Ids, cache entries, DOM elements
+  /// and PTYs are preserved, so terminal scrollback survives and focus stays
+  /// on the same pane.
   swapFocused(delta: 1 | -1): void {
     const ws = this.active;
-    // Only ungrouped panes swap slots: trading a tab for a pane in another
-    // split would silently move a terminal out of the chrome it shares and
-    // pull an unrelated one in.
-    const list = swappablePanes(ws.root);
+    const list = readingOrder(ws);
     if (list.length < 2) return;
     const focusId = this.focusedPaneId ?? list[0].id;
     const idx = list.findIndex((p) => p.id === focusId);
     if (idx < 0) return;
     const targetId = list[(idx + delta + list.length) % list.length].id;
     if (targetId === focusId) return;
-    ws.root = swapPanes(ws.root, focusId, targetId);
+    if (!swapPanelRects(ws, focusId, targetId)) return;
     this.renderWorkspace(ws);
     // Same id → element is reused with its focus state; re-assert to be safe.
     this.paneCaches.get(ws.id)?.get(focusId)?.focus();
@@ -2729,7 +2476,7 @@ export class WorkspaceManager {
   private queueChanged(paneId: Uuid): void {
     this.paintFlags(paneId);
     const wsId = this.workspaceOfPane(paneId);
-    if (wsId !== null) for (const group of this.groupsFor(wsId).values()) group.refreshLabels();
+    if (wsId !== null) this.canvases.get(wsId)?.refreshTitles();
     this.notifyTree();
     for (const cb of this.queueListeners) cb();
     this.syncQueueTimer();
@@ -2840,17 +2587,14 @@ export class WorkspaceManager {
     const ws = this.config.workspaces.find((w) => w.id === wsId);
     const cache = this.paneCaches.get(wsId);
     if (!ws || !cache) return [];
-    const shown = new Set(visiblePanes(ws.root).map((p) => p.id));
-    const zoomedId = this.zoomedPanes.get(wsId);
-    const group = zoomedId ? groupOfPane(ws.root, zoomedId) : null;
-    const zoomed = zoomedId ? new Set<Uuid>(group ? tabIds(group) : [zoomedId]) : null;
+    const fs = this.canvases.get(wsId)?.fullscreenId() ?? null;
     return applyZoom(
       [...cache].map(([id, pane]) => ({
         id,
         terminal: pane instanceof TerminalPane,
-        shown: shown.has(id),
+        shown: true,
       })),
-      zoomed,
+      fs ? new Set([fs]) : null,
     );
   }
 
@@ -2979,7 +2723,7 @@ export class WorkspaceManager {
     const wsId = this.workspaceOfPane(paneId);
     if (wsId === null) return null;
     const ws = this.config.workspaces.find((w) => w.id === wsId);
-    const spec = ws ? findPane(ws.root, paneId) : null;
+    const spec = ws ? findPanelSpec(ws, paneId) : null;
     if (!ws || !spec) return null;
     return {
       paneId,
@@ -3066,7 +2810,7 @@ export class WorkspaceManager {
     for (const [paneId, a] of this.quotaAlerts) {
       const wsId = this.workspaceOfPane(paneId);
       const ws = wsId === null ? null : this.config.workspaces.find((w) => w.id === wsId);
-      const spec = ws ? findPane(ws.root, paneId) : null;
+      const spec = ws ? findPanelSpec(ws, paneId) : null;
       if (wsId === null || !ws || !spec) continue;
       rows.push({
         paneId,
@@ -3111,7 +2855,7 @@ export class WorkspaceManager {
     if (this.getWorkspaceAccount(wsId) === account) return;
     this.setWorkspaceAccount(wsId, account);
     const ws = this.config.workspaces.find((w) => w.id === wsId);
-    if (ws) void this.offerAccountRestart(panes(ws.root).map((p) => p.id));
+    if (ws) void this.offerAccountRestart(panelSpecs(ws).map((p) => p.id));
   }
 
   /// The running terminals among `paneIds` whose PTY was started under another
@@ -3314,7 +3058,7 @@ export class WorkspaceManager {
       const wsId = this.workspaceOfPane(e.paneId);
       if (wsId === null) continue;
       const ws = this.config.workspaces.find((w) => w.id === wsId);
-      const spec = ws ? findPane(ws.root, e.paneId) : null;
+      const spec = ws ? findPanelSpec(ws, e.paneId) : null;
       if (!ws || !spec) continue;
       out.push({
         ...e,
@@ -3390,15 +3134,18 @@ export class WorkspaceManager {
     const wsId = workspaceIdOfPane(this.config.workspaces, paneId);
     if (wsId === null) return;
     if (wsId !== this.activeId) await this.activate(wsId);
-    // The target may be a hidden tab (a tree row, the viewer tab): show it
-    // first, or `focus()` would land on something the user cannot see.
     const ws = this.active;
-    const next = activateTabFor(ws.root, paneId);
-    if (next !== ws.root) {
-      ws.root = next;
+    const canvas = this.canvases.get(wsId);
+    // Bring it forward and on screen; while another panel is fullscreen the
+    // fullscreen follows (the target would otherwise stay hidden).
+    if (raisePanel(ws, paneId)) {
       this.renderWorkspace(ws);
       this.persistDebounced();
     }
+    if (canvas && canvas.fullscreenId() !== null && canvas.fullscreenId() !== paneId) {
+      canvas.setFullscreen(paneId);
+    }
+    canvas?.ensureVisible(paneId);
     this.paneCaches.get(wsId)?.get(paneId)?.focus();
   }
 
@@ -3514,7 +3261,7 @@ export class WorkspaceManager {
       if (!ws) continue;
       for (const [id, pane] of cache) {
         if (!(pane instanceof TerminalPane)) continue;
-        const spec = findPane(ws.root, id);
+        const spec = findPanelSpec(ws, id);
         const cwd = (await api.getPaneCwd(id).catch(() => null)) ?? spec?.cwd ?? null;
         if (cwd) found.push({ id, cwd, shell: spec?.shell ?? "" });
       }
@@ -3551,7 +3298,7 @@ export class WorkspaceManager {
   private paneShellExecutable(paneId: Uuid): string | undefined {
     for (const [wsId] of this.paneCaches) {
       const ws = this.config.workspaces.find((w) => w.id === wsId);
-      const spec = ws ? findPane(ws.root, paneId) : null;
+      const spec = ws ? findPanelSpec(ws, paneId) : null;
       if (spec) return this.shells.find((s) => s.name === spec.shell)?.executable;
     }
     return undefined;
@@ -3641,10 +3388,20 @@ export class WorkspaceManager {
   private isPaneVisible(paneId: Uuid): boolean {
     if (!this.windowFocused) return false;
     if (this.workspaceOfPane(paneId) !== this.activeId) return false;
-    // A hidden tab is not on screen. Without this an agent finishing in a
-    // background tab would be scored "the user saw it finish" (`done`)
-    // instead of raising `attention`.
-    return isVisibleTab(this.active.root, paneId);
+    // A panel off screen, under a card, or behind a fullscreen one is not
+    // seen. Without this an agent finishing there would be scored "the user
+    // saw it finish" (`done`) instead of raising `attention`.
+    const canvas = this.canvases.get(this.activeId);
+    const panel = panelList(this.active).find((p) => p.spec.id === paneId);
+    if (!canvas || !panel) return false;
+    return isPanelShown({
+      v: canvas.view(),
+      r: { x: panel.x, y: panel.y, w: panel.w, h: panel.h },
+      area: canvas.areaSize(),
+      baseFontPx: this.fontSize,
+      fullscreenId: canvas.fullscreenId(),
+      id: paneId,
+    });
   }
 
   /// Stricter: is the user looking at *this exact pane*? Gates the OS
@@ -3671,32 +3428,6 @@ export class WorkspaceManager {
       if (pane) return pane;
     }
     return undefined;
-  }
-
-  private groupsFor(wsId: number): Map<Uuid, PaneGroup> {
-    let map = this.groupCaches.get(wsId);
-    if (!map) {
-      map = new Map();
-      this.groupCaches.set(wsId, map);
-    }
-    return map;
-  }
-
-  /// Drop the chrome of groups that have left the tree — unwrapped by a close,
-  /// or removed with their workspace — disposing the HotKeyBar each one owns
-  /// and forgetting its viewer tab.
-  private pruneGroups(ws: Workspace): void {
-    const groups = this.groupsFor(ws.id);
-    const live = new Set<Uuid>();
-    for (const entry of paneGroups(ws.root)) {
-      if (entry.groupId) live.add(entry.groupId);
-    }
-    for (const [id, group] of groups) {
-      if (live.has(id)) continue;
-      group.dispose();
-      groups.delete(id);
-      this.viewerTabs.delete(id);
-    }
   }
 
   /// Repaint pane `id`'s status border + tooltip. Called whenever a
@@ -3762,20 +3493,18 @@ export class WorkspaceManager {
     beep();
   }
 
-  /// Move focus to the next pane in depth-first order.
-  /// Move focus to the next pane in depth-first order. Skips hidden tabs:
-  /// `Ctrl+Tab` cycles panes, `Ctrl+Shift+[`/`]` cycles tabs.
+  /// Move focus to the next / previous panel in reading order (top to bottom,
+  /// left to right), bringing it on screen.
   cycleFocus(delta: 1 | -1): void {
     const ws = this.active;
-    const list = visiblePanes(ws.root);
+    const list = readingOrder(ws);
     if (list.length === 0) return;
     const idx = Math.max(
       0,
       list.findIndex((p) => p.id === this.focusedPaneId),
     );
     const next = list[(idx + delta + list.length) % list.length];
-    const cache = this.paneCaches.get(ws.id)!;
-    cache.get(next.id)?.focus();
+    void this.focusPane(next.id);
   }
 
   /// Called from the window resize listener to refit every live terminal in
@@ -3798,12 +3527,13 @@ export class WorkspaceManager {
     for (const cb of this.activePaneListeners) cb();
   }
 
-  /// See `pickActivePaneId`. Hidden tabs are not where the user works, so the
-  /// list is `visiblePanes`, not `panes` — otherwise the file dock would
-  /// follow the cwd of a terminal nobody can see.
+  /// See `pickActivePaneId`. While a panel is fullscreen it is the only one
+  /// the user works in, so the file dock follows it, not a hidden terminal.
   activePaneId(): Uuid | null {
+    const ws = this.active;
+    const fs = this.canvases.get(ws.id)?.fullscreenId() ?? null;
     return pickActivePaneId(
-      visiblePanes(this.active.root).map((p) => p.id),
+      fs ? [fs] : readingOrder(ws).map((s) => s.id),
       this._focusedPaneId,
     );
   }
@@ -4002,6 +3732,8 @@ export class WorkspaceManager {
         if (pane instanceof TerminalPane || pane instanceof EditorPane) pane.setFontSize(next);
       }
     }
+    // Frames re-measure: a terminal's box follows its font.
+    for (const canvas of this.canvases.values()) canvas.sync();
     this.persistDebounced();
     this.onFontSizeChange?.(next);
   }
@@ -4034,6 +3766,4 @@ export { MAX_WORKSPACES };
 // Re-exported so callers that already hold the manager don't need a second
 // import path for the bounds.
 export { clampFontSize, MIN_FONT_SIZE, MAX_FONT_SIZE, DEFAULT_FONT_SIZE } from "./fontSize";
-// Needed to satisfy `import type { LayoutNode }` at the top-level in other
-// files that import from this module.
-export type { LayoutNode };
+

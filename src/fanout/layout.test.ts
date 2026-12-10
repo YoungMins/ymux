@@ -1,85 +1,54 @@
 import { describe, expect, it } from "vitest";
-import { attachNode, fanoutLayout } from "./layout";
+import { fanoutCell, fanoutPanels } from "./layout";
 import { newPane } from "../layout/LayoutTree";
-import type { LayoutNode } from "../types";
+import { overlaps } from "../canvas/geometry";
+import type { CanvasPanel } from "../types";
 
 const specs = (n: number) => Array.from({ length: n }, () => newPane("pwsh", "C:/x"));
-const ids = (n: LayoutNode): string[] =>
-  n.kind === "pane" ? [n.id] : n.kind === "split" ? [...ids(n.a), ...ids(n.b)] : n.children.flatMap(ids);
+const cell = { w: 100, h: 50 };
+const bboxCentre = (p: CanvasPanel[]) => {
+  const x0 = Math.min(...p.map((q) => q.x));
+  const y0 = Math.min(...p.map((q) => q.y));
+  const x1 = Math.max(...p.map((q) => q.x + q.w));
+  const y1 = Math.max(...p.map((q) => q.y + q.h));
+  return { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
+};
 
-describe("fanoutLayout", () => {
+describe("fanoutPanels", () => {
   it("throws on empty", () => {
-    expect(() => fanoutLayout([])).toThrow();
+    expect(() => fanoutPanels([], { x: 0, y: 0 }, cell)).toThrow();
   });
-  it("1 -> single pane", () => {
-    const s = specs(1);
-    const n = fanoutLayout(s);
-    expect(n.kind).toBe("pane");
-    expect(ids(n)).toEqual([s[0].id]);
+
+  it("n panels in spec order, no two overlapping, centred on `center`, z 1..n", () => {
+    for (const n of [1, 2, 3, 4, 5, 7]) {
+      const s = specs(n);
+      const p = fanoutPanels(s, { x: 0, y: 0 }, cell);
+      expect(p.map((x) => x.spec.id)).toEqual(s.map((x) => x.id));
+      expect(p.map((x) => x.z)).toEqual(s.map((_, i) => i + 1));
+      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) expect(overlaps(p[i], p[j])).toBe(false);
+      expect(bboxCentre(p)).toEqual({ x: 0, y: 0 });
+    }
   });
-  it("2 -> side by side", () => {
-    expect(fanoutLayout(specs(2))).toMatchObject({ kind: "split", direction: "horizontal", ratio: 0.5 });
+
+  it("2 lanes sit side by side, 4 in a 2x2", () => {
+    const two = fanoutPanels(specs(2), { x: 0, y: 0 }, cell);
+    expect(two[0].y).toBe(two[1].y);
+    expect(two[0].x).not.toBe(two[1].x);
+    const four = fanoutPanels(specs(4), { x: 0, y: 0 }, cell);
+    expect(new Set(four.map((q) => q.x)).size).toBe(2);
+    expect(new Set(four.map((q) => q.y)).size).toBe(2);
   });
-  it("3 -> two top, one bottom", () => {
-    const s = specs(3);
-    const n = fanoutLayout(s);
-    if (n.kind !== "split") throw new Error("not split");
-    expect(n.direction).toBe("vertical");
-    expect(n.a).toMatchObject({ kind: "split", direction: "horizontal" });
-    expect(n.b.kind).toBe("pane");
-    expect(ids(n)).toEqual(s.map((x) => x.id));
-  });
-  it("4 -> 2x2 in order", () => {
-    const s = specs(4);
-    const n = fanoutLayout(s);
-    if (n.kind !== "split") throw new Error("not split");
-    expect(n.a.kind).toBe("split");
-    expect(n.b.kind).toBe("split");
-    expect(ids(n)).toEqual(s.map((x) => x.id));
-  });
-  it("5+ -> one tab group with all panes", () => {
-    const s = specs(7);
-    const n = fanoutLayout(s);
-    expect(n).toMatchObject({ kind: "tabs", active: 0 });
-    if (n.kind !== "tabs") throw new Error("not tabs");
-    expect(n.children.every((c) => c.kind === "pane")).toBe(true);
-    expect(ids(n)).toEqual(s.map((x) => x.id));
-  });
-  it("forceTabs groups even small counts", () => {
-    expect(fanoutLayout(specs(2), true).kind).toBe("tabs");
-  });
-  it("carries pane fields through paneNode", () => {
+
+  it("keeps the lane spec", () => {
     const s = specs(1);
     s[0].startup_cmd = "claude";
-    expect(fanoutLayout(s)).toMatchObject({ kind: "pane", startup_cmd: "claude", cwd: "C:/x" });
+    expect(fanoutPanels(s, { x: 0, y: 0 }, cell)[0].spec).toMatchObject({ startup_cmd: "claude", cwd: "C:/x" });
   });
 });
 
-describe("attachNode", () => {
-  it("puts the node beside the target, leaving the target in place", () => {
-    const target = newPane("pwsh", "C:/t");
-    const lanes = fanoutLayout(specs(2));
-    const out = attachNode({ kind: "pane", ...target } as LayoutNode, target.id, lanes);
-    expect(out.kind).toBe("split");
-    expect(ids(out)[0]).toBe(target.id);
-    expect(ids(out)).toHaveLength(3);
-  });
-  it("returns the same tree when the target is missing", () => {
-    const root = fanoutLayout(specs(2));
-    expect(attachNode(root, "nope", fanoutLayout(specs(1)))).toBe(root);
-  });
-  it("splits a tab group as a whole", () => {
-    const tabs = fanoutLayout(specs(5));
-    const first = ids(tabs)[0];
-    const out = attachNode(tabs, first, fanoutLayout(specs(2)));
-    expect(out.kind).toBe("split");
-    expect(ids(out)).toHaveLength(7);
-  });
-  it("keeps account, worktree_path and title through paneNode", () => {
-    const s = specs(1);
-    s[0].account = "ab12cd34";
-    s[0].worktree_path = "C:/wt";
-    s[0].title = "fanout/claude-1";
-    expect(fanoutLayout(s)).toMatchObject({ account: "ab12cd34", worktree_path: "C:/wt", title: "fanout/claude-1" });
+describe("fanoutCell", () => {
+  it("fills the area and respects the minimum", () => {
+    expect(fanoutCell(4, { w: 1600, h: 900 })).toEqual({ w: 792, h: 442 });
+    expect(fanoutCell(9, { w: 300, h: 200 })).toEqual({ w: 240, h: 120 });
   });
 });
