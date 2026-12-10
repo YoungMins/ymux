@@ -10,6 +10,7 @@ import { followPointer, swallowNextClick } from "../ui/pointerDrag";
 import type { Pane } from "../layout/Pane";
 import { Minimap } from "./Minimap";
 import { viewCenteredOn } from "./minimapModel";
+import { applyCanvasSurface } from "./surface";
 import {
   FALLBACK_AREA, ensureVisible as ensureVisibleView, insideArea, isCard, normalizeView, panBy,
   rectToScreen, resizeRect, screenToWorld, viewportCenterWorld, worldToScreen, zoomAt,
@@ -138,6 +139,7 @@ export class WorkspaceCanvas {
       this.ro.observe(this.element);
     }
     this.applyViewVars();
+    applyCanvasSurface(this.element);
     this.minimap = new Minimap(this, host);
   }
 
