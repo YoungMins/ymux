@@ -224,7 +224,11 @@ export class WorkspaceManager {
   /// raw screen read (cached for half a second).
   private remoteDialogs = new DialogDebounce();
   private rawDialogs = new Map<Uuid, { at: number; seen: boolean }>();
-  private codexTurns = new CodexTurnGate();
+  private codexTurns = new CodexTurnGate({
+    statusOf: (id) => this.paneStatus.get(id),
+    delayedEnd: (id) =>
+      paneEvents.emit({ kind: "agent-turn-ended", paneId: id, agent: "codex", at: Date.now() }),
+  });
   /// The remote publisher's direct triggers: a pane status change and the
   /// backend's scan heartbeat. Called synchronously, never through
   /// `requestAnimationFrame` (a hidden window does not run those).
@@ -1102,7 +1106,7 @@ export class WorkspaceManager {
         if (
           codexEnd &&
           codexTurnEnded(prevStatus, status, lead, this.rawDialog(spec.id, now)) &&
-          this.codexTurns.fallback(spec.id, now)
+          this.codexTurns.fallback(spec.id)
         ) {
           paneEvents.emit({ kind: "agent-turn-ended", paneId: spec.id, agent: "codex", at: now });
         }
@@ -2930,7 +2934,7 @@ export class WorkspaceManager {
   /// An exact Codex turn end from the rollout tail.
   noteCodexTurnEnded(e: CodexTurnEndedEvent): void {
     const now = Date.now();
-    if (this.codexTurns.exact(e.pane_id, e.session_id, e.turn_id, now)) {
+    if (this.codexTurns.exact(e.pane_id, e.session_id, e.turn_id)) {
       paneEvents.emit({ kind: "agent-turn-ended", paneId: e.pane_id, agent: "codex", at: now });
     }
   }

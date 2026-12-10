@@ -216,7 +216,7 @@ pub fn redact_raw(raw: &mut ActivityRaw) {
 
 pub fn redact_codex(item: &mut CodexItem) {
     match item {
-        CodexItem::TaskStarted { .. } => {}
+        CodexItem::TaskStarted { .. } | CodexItem::TurnAborted { .. } => {}
         CodexItem::TaskComplete {
             last_agent_message, ..
         } => red_opt(last_agent_message, MAX_MESSAGE_CHARS),
@@ -272,7 +272,7 @@ fn event_data(ev: &TurnEvent, hint: &Hint, record_prompts: bool) -> Option<(&'st
                 json!({ "tool": tool, "command": command }),
             )
         }
-        TurnEvent::Stop { .. } | TurnEvent::StopFailure { .. } => return None,
+        TurnEvent::Stop { .. } | TurnEvent::Aborted | TurnEvent::StopFailure { .. } => return None,
     })
 }
 

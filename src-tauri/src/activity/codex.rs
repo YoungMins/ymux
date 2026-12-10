@@ -6,6 +6,7 @@
 //! ```text
 //! {"type":"event_msg","payload":{"type":"task_started","turn_id":"..","started_at":1791978621}}
 //! {"type":"event_msg","payload":{"type":"task_complete","turn_id":"..","duration_ms":55061,"last_agent_message":".."}}
+//! {"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"..","reason":"interrupted"}}
 //! {"type":"event_msg","payload":{"type":"item_completed","turn_id":"..","item":
 //!    {"type":"CommandExecution","command":["bash","-lc","cargo test"],"cwd":"..",
 //!     "exit_code":0,"duration":{"secs":0,"nanos":209702600},"aggregated_output":".."}}}
@@ -33,6 +34,10 @@ pub enum CodexItem {
         turn_id: String,
         duration_ms: Option<u64>,
         last_agent_message: Option<String>,
+    },
+    /// `turn_aborted`: the user interrupted the turn; no `task_complete` follows.
+    TurnAborted {
+        turn_id: String,
     },
     Command {
         turn_id: String,
@@ -127,6 +132,7 @@ pub fn parse_line(line: &[u8]) -> Option<CodexItem> {
             last_agent_message: s(p, "last_agent_message")
                 .map(|m| clip(&m, MAX_MESSAGE_CHARS * WINDOW)),
         }),
+        "turn_aborted" => Some(CodexItem::TurnAborted { turn_id }),
         "item_completed" => {
             let item = p.get("item")?;
             match item.get("type")?.as_str()? {
@@ -178,6 +184,18 @@ mod tests {
                 turn_id: "t1".into(),
                 duration_ms: Some(55061),
                 last_agent_message: Some("done".into())
+            })
+        );
+    }
+
+    #[test]
+    fn turn_aborted() {
+        assert_eq!(
+            p(
+                r#"{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"t9","reason":"interrupted"}}"#
+            ),
+            Some(CodexItem::TurnAborted {
+                turn_id: "t9".into()
             })
         );
     }

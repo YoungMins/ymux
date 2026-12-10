@@ -1,57 +1,80 @@
 // Decides which Codex turn-end signal becomes an `agent-turn-ended` event.
-// The exact one (rollout `task_complete`, from the backend) wins; the quiet
-// decay of the pane status is the fallback and is held back once a pane has
-// shown an exact signal.
+// The exact one (rollout `task_complete` / `turn_aborted`, from the backend)
+// is always emitted, once per (pane, turn). The quiet decay of the pane
+// status is the fallback: immediate before a pane has shown an exact signal,
+// delayed (and cancelled by an exact one) after it.
 
+import type { PaneStatus } from "../terminal/paneStatus";
 import type { Uuid } from "../types";
 
-export const FALLBACK_SHADOW_MS = 10_000;
+export const FALLBACK_DELAY_MS = 15_000;
 export const SEEN_TURNS_MAX = 64;
 
 interface PaneTurns {
   session: string | null;
   seen: string[];
   exactSeen: boolean;
-  fallbackAt: number | null;
+  timer: ReturnType<typeof setTimeout> | null;
+}
+
+export interface CodexTurnGateHooks {
+  /// The pane's current status, when the delayed fallback fires.
+  statusOf: (paneId: Uuid) => PaneStatus | undefined;
+  /// A delayed fallback survived: emit the turn end.
+  delayedEnd: (paneId: Uuid) => void;
 }
 
 export class CodexTurnGate {
   private panes = new Map<Uuid, PaneTurns>();
 
+  constructor(private hooks: CodexTurnGateHooks) {}
+
   private of(paneId: Uuid): PaneTurns {
     let p = this.panes.get(paneId);
     if (!p) {
-      p = { session: null, seen: [], exactSeen: false, fallbackAt: null };
+      p = { session: null, seen: [], exactSeen: false, timer: null };
       this.panes.set(paneId, p);
     }
     return p;
   }
 
+  private cancel(p: PaneTurns): void {
+    if (p.timer !== null) clearTimeout(p.timer);
+    p.timer = null;
+  }
+
   /// True when an exact turn end should be emitted.
-  exact(paneId: Uuid, sessionId: string, turnId: string, now: number): boolean {
+  exact(paneId: Uuid, sessionId: string, turnId: string): boolean {
     const p = this.of(paneId);
     if (p.session !== sessionId) p.seen = [];
     p.session = sessionId;
+    this.cancel(p);
     if (turnId !== "") {
       if (p.seen.includes(turnId)) return false;
       p.seen.push(turnId);
       if (p.seen.length > SEEN_TURNS_MAX) p.seen.splice(0, p.seen.length - SEEN_TURNS_MAX);
     }
     p.exactSeen = true;
-    const shadowed = p.fallbackAt !== null && now - p.fallbackAt <= FALLBACK_SHADOW_MS;
-    p.fallbackAt = null;
-    return !shadowed;
-  }
-
-  /// True when the quiet-decay fallback should be emitted.
-  fallback(paneId: Uuid, now: number): boolean {
-    const p = this.of(paneId);
-    if (p.exactSeen) return false;
-    p.fallbackAt = now;
     return true;
   }
 
+  /// True when the quiet-decay fallback should be emitted now. After an exact
+  /// signal it is delayed instead: false here, `delayedEnd` later.
+  fallback(paneId: Uuid): boolean {
+    const p = this.of(paneId);
+    if (!p.exactSeen) return true;
+    this.cancel(p);
+    p.timer = setTimeout(() => {
+      p.timer = null;
+      const s = this.hooks.statusOf(paneId);
+      if (s === "done" || s === "attention" || s === "idle") this.hooks.delayedEnd(paneId);
+    }, FALLBACK_DELAY_MS);
+    return false;
+  }
+
   reset(paneId: Uuid): void {
+    const p = this.panes.get(paneId);
+    if (p) this.cancel(p);
     this.panes.delete(paneId);
   }
 }

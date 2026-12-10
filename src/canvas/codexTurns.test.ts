@@ -1,54 +1,92 @@
-import { describe, expect, it } from "vitest";
-import { CodexTurnGate, SEEN_TURNS_MAX } from "./codexTurns";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PaneStatus } from "../terminal/paneStatus";
+import { CodexTurnGate, FALLBACK_DELAY_MS, SEEN_TURNS_MAX } from "./codexTurns";
 
 describe("CodexTurnGate", () => {
+  let status: PaneStatus | undefined;
+  let ended: string[];
+  const make = () =>
+    new CodexTurnGate({ statusOf: () => status, delayedEnd: (id) => ended.push(id) });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    status = "done";
+    ended = [];
+  });
+  afterEach(() => vi.useRealTimers());
+
   it("one_event_per_turn", () => {
-    const g = new CodexTurnGate();
-    expect(g.exact("p", "s", "t1", 0)).toBe(true);
-    expect(g.exact("p", "s", "t1", 1)).toBe(false);
-    expect(g.exact("p", "s", "t2", 2)).toBe(true);
+    const g = make();
+    expect(g.exact("p", "s", "t1")).toBe(true);
+    expect(g.exact("p", "s", "t1")).toBe(false);
+    expect(g.exact("p", "s", "t2")).toBe(true);
   });
   it("empty_turn_id_never_swallows_later_turns", () => {
-    const g = new CodexTurnGate();
-    expect(g.exact("p", "s", "", 0)).toBe(true);
-    expect(g.exact("p", "s", "", 50_000)).toBe(true);
+    const g = make();
+    expect(g.exact("p", "s", "")).toBe(true);
+    expect(g.exact("p", "s", "")).toBe(true);
   });
-  it("exact_seen_suppresses_the_fallback_until_reset", () => {
-    const g = new CodexTurnGate();
-    expect(g.fallback("p", 0)).toBe(true);
-    g.exact("p", "s", "t1", 60_000);
-    expect(g.fallback("p", 61_000)).toBe(false);
+  it("fallback_is_immediate_before_any_exact", () => {
+    const g = make();
+    expect(g.fallback("p")).toBe(true);
+    vi.advanceTimersByTime(FALLBACK_DELAY_MS * 2);
+    expect(ended).toEqual([]);
+  });
+  it("exact_after_an_early_fallback_is_emitted", () => {
+    const g = make();
+    expect(g.fallback("p")).toBe(true);
+    expect(g.exact("p", "s", "t1")).toBe(true);
+  });
+  it("after_exact_seen_a_fallback_with_no_exact_emits_after_the_delay", () => {
+    const g = make();
+    g.exact("p", "s", "t1");
+    expect(g.fallback("p")).toBe(false);
+    vi.advanceTimersByTime(FALLBACK_DELAY_MS - 1);
+    expect(ended).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(ended).toEqual(["p"]);
+  });
+  it("fallback_then_exact_within_the_delay_emits_only_the_exact", () => {
+    const g = make();
+    g.exact("p", "s", "t1");
+    g.fallback("p");
+    vi.advanceTimersByTime(5_000);
+    expect(g.exact("p", "s", "t2")).toBe(true);
+    vi.advanceTimersByTime(FALLBACK_DELAY_MS * 2);
+    expect(ended).toEqual([]);
+  });
+  it("status_not_done_when_the_timer_fires_emits_nothing", () => {
+    const g = make();
+    g.exact("p", "s", "t1");
+    g.fallback("p");
+    status = "running";
+    vi.advanceTimersByTime(FALLBACK_DELAY_MS);
+    expect(ended).toEqual([]);
+  });
+  it("reset_cancels_a_pending_fallback", () => {
+    const g = make();
+    g.exact("p", "s", "t1");
+    g.fallback("p");
     g.reset("p");
-    expect(g.fallback("p", 62_000)).toBe(true);
-  });
-  it("exact_within_10s_after_a_fallback_is_dropped_but_marks_exact_seen", () => {
-    const g = new CodexTurnGate();
-    expect(g.fallback("p", 1_000)).toBe(true);
-    expect(g.exact("p", "s", "t1", 11_000)).toBe(false);
-    expect(g.fallback("p", 20_000)).toBe(false);
-    expect(g.exact("p", "s", "t2", 30_000)).toBe(true);
-  });
-  it("exact_after_the_shadow_passes", () => {
-    const g = new CodexTurnGate();
-    g.fallback("p", 0);
-    expect(g.exact("p", "s", "t1", 10_001)).toBe(true);
+    vi.advanceTimersByTime(FALLBACK_DELAY_MS * 2);
+    expect(ended).toEqual([]);
+    expect(g.fallback("p")).toBe(true);
   });
   it("a_new_session_starts_a_new_turn_space", () => {
-    const g = new CodexTurnGate();
-    g.exact("p", "s1", "t1", 0);
-    expect(g.exact("p", "s2", "t1", 1)).toBe(true);
+    const g = make();
+    g.exact("p", "s1", "t1");
+    expect(g.exact("p", "s2", "t1")).toBe(true);
   });
   it("panes_are_independent", () => {
-    const g = new CodexTurnGate();
-    g.exact("a", "s", "t1", 0);
-    expect(g.exact("b", "s", "t1", 0)).toBe(true);
-    expect(g.fallback("b", 0)).toBe(false);
-    expect(g.fallback("c", 0)).toBe(true);
+    const g = make();
+    g.exact("a", "s", "t1");
+    expect(g.exact("b", "s", "t1")).toBe(true);
+    expect(g.fallback("c")).toBe(true);
   });
   it("seen_turns_are_capped_to_the_newest", () => {
-    const g = new CodexTurnGate();
-    for (let i = 0; i < SEEN_TURNS_MAX + 1; i++) g.exact("p", "s", `t${i}`, 0);
-    expect(g.exact("p", "s", "t0", 0)).toBe(true); // evicted
-    expect(g.exact("p", "s", `t${SEEN_TURNS_MAX}`, 0)).toBe(false); // newest kept
+    const g = make();
+    for (let i = 0; i < SEEN_TURNS_MAX + 1; i++) g.exact("p", "s", `t${i}`);
+    expect(g.exact("p", "s", "t0")).toBe(true); // evicted
+    expect(g.exact("p", "s", `t${SEEN_TURNS_MAX}`)).toBe(false); // newest kept
   });
 });

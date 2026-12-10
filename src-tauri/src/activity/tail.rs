@@ -26,7 +26,7 @@ pub const CODEX_TURN_ENDED_EVENT: &str = "codex-turn-ended";
 /// Event to the page when a pane stopped being followed (gone or rebound).
 pub const CODEX_TAIL_ENDED_EVENT: &str = "codex-tail-ended";
 
-/// A Codex turn ended (`task_complete`). Carries no message text.
+/// A Codex turn ended (`task_complete` or `turn_aborted`). Carries no message text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CodexTurnEnded {
     pub pane_id: Uuid,
@@ -39,16 +39,18 @@ pub struct CodexTailEnded {
     pub pane_id: Uuid,
 }
 
-/// One entry per `task_complete` in `items`, in order; the turn id verbatim.
+/// One entry per `task_complete` or `turn_aborted` in `items`, in order; the turn id verbatim.
 pub fn turn_ends(pane: Uuid, session: &str, items: &[CodexItem]) -> Vec<CodexTurnEnded> {
     items
         .iter()
         .filter_map(|i| match i {
-            CodexItem::TaskComplete { turn_id, .. } => Some(CodexTurnEnded {
-                pane_id: pane,
-                session_id: session.to_owned(),
-                turn_id: turn_id.clone(),
-            }),
+            CodexItem::TaskComplete { turn_id, .. } | CodexItem::TurnAborted { turn_id } => {
+                Some(CodexTurnEnded {
+                    pane_id: pane,
+                    session_id: session.to_owned(),
+                    turn_id: turn_id.clone(),
+                })
+            }
             _ => None,
         })
         .collect()
@@ -282,6 +284,9 @@ mod tests {
                 duration_ms: None,
                 last_agent_message: None,
             },
+            CodexItem::TurnAborted {
+                turn_id: "t2".into(),
+            },
         ];
         let got = turn_ends(p, "s1", &items);
         assert_eq!(
@@ -296,6 +301,11 @@ mod tests {
                     pane_id: p,
                     session_id: "s1".into(),
                     turn_id: "".into()
+                },
+                CodexTurnEnded {
+                    pane_id: p,
+                    session_id: "s1".into(),
+                    turn_id: "t2".into()
                 },
             ]
         );

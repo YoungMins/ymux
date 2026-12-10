@@ -48,6 +48,8 @@ pub enum TurnEvent {
     Stop {
         message: Option<String>,
     },
+    /// The user interrupted the turn (Codex `turn_aborted`).
+    Aborted,
     StopFailure {
         error: String,
         message: Option<String>,
@@ -101,6 +103,7 @@ impl TurnEvent {
             } => TurnEvent::Stop {
                 message: last_agent_message.clone(),
             },
+            CodexItem::TurnAborted { .. } => TurnEvent::Aborted,
             CodexItem::Command {
                 command,
                 exit_code,
@@ -286,6 +289,10 @@ impl TurnTracker {
                 .open
                 .remove(&key)
                 .map(|t| finish(pane, session, t, now_ms, TurnOutcome::Completed, message)),
+            TurnEvent::Aborted => self
+                .open
+                .remove(&key)
+                .map(|t| finish(pane, session, t, now_ms, TurnOutcome::Interrupted, None)),
             TurnEvent::StopFailure { error, message } => self.open.remove(&key).map(|t| {
                 finish(
                     pane,

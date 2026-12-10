@@ -89,7 +89,7 @@ Workspaces are carried wholesale in `merge_layouts_from`, so a new `AgentLink` f
 - `codex_tick` always computes targets and polls tailers. Targets are the same as today: tracker-bound, active Codex sessions whose rollout `session_meta.cwd` matches the pane cwd (rule 17).
 - `rt.tap.offer` is called only when `tap.enabled`.
 - A newly seen pane starts at the file end. This is the same no-backfill rule as enabling the log today.
-- For each `TaskComplete`, emit `codex-turn-ended` with `{pane_id, turn_id}`.
+- For each `TaskComplete` or `TurnAborted` (rollout `turn_aborted`, written on interrupt), emit `codex-turn-ended` with `{pane_id, turn_id}`.
 - No text is carried. `last_agent_message` is not sent, because the answer is still read through `canvas_last_answer`.
 - The read cap per poll stays as it is.
 - Latency is one scan tick (about 2 s). That is acceptable.
@@ -98,8 +98,8 @@ Workspaces are carried wholesale in `merge_layouts_from`, so a new `AgentLink` f
 
 - A listener turns `codex-turn-ended` into `paneEvents` `agent-turn-ended {agent:"codex"}`.
 - In `WorkspaceManager`, the quiet-decay path (`running → done` on a Codex process lead) stays only as a fallback, for panes whose Codex has never produced an exact event this run.
-- Once a pane has had an exact event, quiet decay no longer emits `agent-turn-ended` for it, until its agent process changes.
-- Duplicates are suppressed: drop a `turn_id` already seen for that pane, and drop an exact event within the same turn after a fallback fired. The builder chooses the simplest correct rule and tests it.
+- Once a pane has had an exact event, quiet decay is delayed, not disabled: it starts a 15 s timer for the pane, an exact event for that pane cancels it, and when it fires it emits only if the pane's status is still done/idle. This covers a turn that ends with no exact line (missed line). Reset (new session id, tail ended, agent leaving) cancels a pending timer.
+- Duplicates are suppressed by (pane, `turn_id`) only; an empty `turn_id` never swallows later turns. An exact event is always emitted, even right after an early fallback (the router already skips a second read after a forwarded answer and re-reads after a no-answer).
 - This also retires the docs-note item ("Codex turn end = quiet decay"): the docs now describe the exact signal plus its fallback.
 
 ### 2. Conversation timeline
@@ -235,7 +235,7 @@ Marked as the designer's calls; the owner may overrule any.
 
 - **Peer labels (item 3):** cleaned before use. Control/format characters, quotes, commas and brackets are removed, whitespace collapsed, clipped to 40 chars, empty → `Agent`. Labels are frozen per chain at `start`, a map paneId → label over every pane reachable in the chain, deduped with ` #2`… in link-creation order. Later title changes don't break `to=` mid-chain. Labels are presented as quoted data in the rules text, never as instructions.
 - **Phone `start` (item 5):** the same as the desktop's start. `text` becomes the opening prompt to that pane through `router.start` and the prompt queue. A busy agent is queued, not refused, so the page applies no fit or dialog pre-check; the result `started` means queued. `busy` = the pane is in any running chain, whatever its position. `none` = no outgoing enabled links. Rust still applies `clean_prompt` and the `!` refusal.
-- **Codex exact-seen state (item 1):** the event carries `{pane_id, session_id, turn_id}`. "Exact seen" is kept per (pane, Codex session id). A new session id, the pane's binding dropping, or the agent leaving resets it, and the quiet-decay fallback is live again. A turn that completed before the tail started is not replayed; the fallback doesn't cover it either. Accepted: a conversation hop is only expected after a turn the user started via a link, by which time the tail exists. Duplicate rule: one `agent-turn-ended` per (pane, turn). After a fallback fired, the next exact event for that pane within 10 s is dropped.
+- **Codex exact-seen state (item 1):** the event carries `{pane_id, session_id, turn_id}`. "Exact seen" is kept per (pane, Codex session id). A new session id, the pane's binding dropping, or the agent leaving resets it, and the quiet-decay fallback is immediate again. A turn that completed before the tail started is not replayed; the fallback doesn't cover it either. Accepted: a conversation hop is only expected after a turn the user started via a link, by which time the tail exists. Duplicate rule: one `agent-turn-ended` per (pane, turn). Exact events are always emitted (dedupe by (pane, turn) only); once exact has been seen, the fallback is delayed 15 s and cancelled by an exact event, and fires only if the pane is still done/idle.
 - **Minimap setting (item 6):** toolbar toggle only, no Settings row. It saves through the normal config save at once and is copied in `merge_layouts_from`.
 - **Store text (item 7):** every language column already in `listingData.csv` is rewritten; the builder translates, as the existing columns were. Release notes are not touched.
 - **yMux-Server (item 5):** work on a new branch `feat/link-op` in `D:\Git\yMux-Server`, committed, not pushed or deployed. The PWA hides the link buttons unless the pane entry has `links`, so an older desktop without the op shows nothing new. An `unknown_op` reply shows a short "desktop too old" note.
@@ -248,3 +248,18 @@ Marked as the designer's calls; the owner may overrule any.
 - The timeline's visual layout, within the existing link popover and overlay styles.
 - Snap thresholds may be tuned, if 6 px or 8 px feels wrong in tests.
 - Whether `stop_all` fits trivially into op `link`.
+
+## 8. Antigravity CLI (`agy`) support (added 2026-12-10, owner approved scope)
+
+Facts checked on this machine: `agy.exe` at `%LOCALAPPDATA%\agy\bin\agy.exe` (native exe). Flags: `--dangerously-skip-permissions` (auto-approve), `-c`/`--continue` (latest conversation), `--conversation <id>` (resume by id). Data under `~/.gemini/antigravity/`: `conversations/<uuid>.db` (SQLite) and `brain/<uuid>/.system_generated/logs/transcript.jsonl` (JSONL; lines have `step_index`, `source` (`SYSTEM`/`MODEL`/…), `type` (e.g. `PLANNER_RESPONSE`), `status`, `created_at`, `content`). Hooks exist (`Stop` etc.) but are command-only, which does not fit ymux's http-only hook design (rule 13), so they are out of scope.
+
+In scope:
+1. **Launcher:** `agy` row in the "+" launcher (`agent_launch.rs`), bypass flag `--dangerously-skip-permissions`, PATH detection including `%LOCALAPPDATA%\agy\bin` (Windows) and `~/.local/bin` (macOS) in known dirs.
+2. **Detection:** `agy` in the process-scan matcher (`agent_scan.rs`), so it shows in the agent tree and drives pane status like Gemini (process lead).
+3. **Links:** an `agy` process lead can take part in link conversations.
+   - Turn end: quiet decay (process lead `running → done`), like Codex's fallback, no exact signal.
+   - Answer: `canvas_last_answer` reads the bound conversation's `transcript.jsonl`; the answer is the newest run of `MODEL` `PLANNER_RESPONSE` `content` after the newest user/system input line newer than the hop. Same vetting style as `remote::chat` (canonicalise, inside `~/.gemini/antigravity/brain`, the file must be that conversation's, regular file, one hard link, no links followed). Text cleaned, not redacted, never logged (as `chat::last`).
+   - Binding (fail closed, like Codex's disk guess, rule 17): a pane's `agy` is bound to a conversation only when exactly one `brain/<uuid>/…/transcript.jsonl` was created after that `agy` process started and no other `agy` process has been seen in the same cwd; `--conversation <id>` / `-c` in argv binds exactly / not at all respectively. Ambiguity → unbound → no answer read (the link shows "no answer").
+4. **Resume:** a bound agy session is resumed on restart with `agy --conversation <id>` (plus the pane's startup flags), using the existing resume machinery (`agent_sessions.rs` `AgentKind` gains `Agy`).
+
+Out of scope: exact turn end via `Stop` hook; per-account config dirs (no documented env var); phone `chat`/`image` for agy; fan-out lanes and the token monitor.
