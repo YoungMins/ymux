@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { phaseOf, PromptQueues, queueSuffix, REARM_MS, RETRY_MS, MAX_QUEUED, TYPING_QUIET_MS } from "./promptQueue";
+import { describe, expect, it, vi } from "vitest";
+import { phaseOf, PromptQueues, runDelivery, queueSuffix, REARM_MS, RETRY_MS, MAX_QUEUED, TYPING_QUIET_MS } from "./promptQueue";
 
 const no = () => false;
 
@@ -248,5 +248,52 @@ describe("tagged items", () => {
     q.add("q", "b", "x");
     expect(q.dropTagged((t) => t === "x")).toEqual(["q"]);
     expect(q.dropTagged(() => true)).toEqual([]);
+  });
+});
+
+describe("runDelivery", () => {
+  const setup = () => {
+    const queues = new PromptQueues();
+    queues.add("p", "hi", "t1");
+    queues.claim("p", "ready", () => false, 0);
+    const announce = vi.fn();
+    const changed = vi.fn();
+    return { queues, announce, changed };
+  };
+  it("announces once with sent:false when the submit throws after the paste", async () => {
+    const { queues, announce, changed } = setup();
+    await expect(
+      runDelivery({
+        queues, paneId: "p", now: () => 1, announce, changed,
+        attempt: async (m) => {
+          m.delivered();
+          throw new Error("boom");
+        },
+      }),
+    ).rejects.toThrow("boom");
+    expect(announce).toHaveBeenCalledTimes(1);
+    expect(announce).toHaveBeenCalledWith("t1", false);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(queues.list("p")).toEqual([]);
+  });
+  it("announces sent:true on a full delivery, nothing on retry", async () => {
+    const a = setup();
+    await runDelivery({ ...a, paneId: "p", now: () => 1, attempt: async (m) => { m.delivered(); m.entered(); } });
+    expect(a.announce).toHaveBeenCalledWith("t1", true);
+    const b = setup();
+    await runDelivery({ ...b, paneId: "p", now: () => 1, attempt: async () => {} });
+    expect(b.announce).not.toHaveBeenCalled();
+    expect(b.queues.list("p")).toEqual(["hi"]);
+  });
+  it("still runs changed when announce throws", async () => {
+    const { queues, changed } = setup();
+    await expect(
+      runDelivery({
+        queues, paneId: "p", now: () => 1, changed,
+        announce: () => { throw new Error("x"); },
+        attempt: async (m) => { m.delivered(); },
+      }),
+    ).rejects.toThrow("x");
+    expect(changed).toHaveBeenCalledTimes(1);
   });
 });

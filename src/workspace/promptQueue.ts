@@ -202,6 +202,41 @@ export class PromptQueues {
   }
 }
 
+/// Run one claimed delivery. `attempt` reports progress through `mark`; the
+/// settle, the tagged-delivery announcement and `changed` run in a `finally`,
+/// so a throw after the paste went in still consumes the prompt and still
+/// tells the router (sent: false). Returns the outcome (the error, if any,
+/// propagates after that).
+export async function runDelivery(d: {
+  queues: PromptQueues;
+  paneId: Uuid;
+  now: () => number;
+  attempt: (mark: { delivered(): void; entered(): void }) => Promise<void>;
+  announce: (tag: string, sent: boolean) => void;
+  changed: () => void;
+}): Promise<{ outcome: SettleOutcome; entered: boolean }> {
+  let outcome: SettleOutcome = "retry";
+  let entered = false;
+  try {
+    await d.attempt({
+      delivered: () => {
+        outcome = "delivered";
+      },
+      entered: () => {
+        entered = true;
+      },
+    });
+  } finally {
+    const tag = d.queues.settle(d.paneId, outcome, d.now(), entered);
+    try {
+      if (tag !== undefined) d.announce(tag, entered);
+    } finally {
+      d.changed();
+    }
+  }
+  return { outcome, entered };
+}
+
 /// Suffix for a tab label: "" or " ▸2".
 export function queueSuffix(n: number): string {
   return n > 0 ? ` ▸${n}` : "";

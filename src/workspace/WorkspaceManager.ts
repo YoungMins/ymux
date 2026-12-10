@@ -130,7 +130,7 @@ import { answerNotesSubmit, buildPaneList, queuePhase, remotePhase, type RemoteL
 import { StatusClock } from "../remote/statusClock";
 import { MenuIds, agentKey } from "../remote/menuId";
 import { inputGeneration } from "../remote/inputGen";
-import { PromptQueues, queueSuffix, QUEUE_TICK_MS, type AgentPhase } from "./promptQueue";
+import { PromptQueues, runDelivery, queueSuffix, QUEUE_TICK_MS, type AgentPhase } from "./promptQueue";
 import { quotaPollWanted } from "../accounts/quotaModel";
 import { BroadcastSwitch, applyZoom, broadcastTargets, broadcastParticipants, type BroadcastPane } from "./broadcast";
 import { paintPaneFlags } from "./paneFlags";
@@ -2553,30 +2553,32 @@ export class WorkspaceManager {
     const fit = (): boolean => {
       return !!this._agents[paneId]?.lead && this.queuePhaseOf(paneId) !== "waiting";
     };
-    let outcome: "delivered" | "retry" = "retry";
-    let entered = false;
-    let tag: string | undefined;
-    try {
-      if (pane.pasteText(text)) {
+    const { outcome, entered } = await runDelivery({
+      queues: this.promptQueues,
+      paneId,
+      now: Date.now,
+      announce: (tag, sent) =>
+        paneEvents.emit({ kind: "tagged-prompt-delivered", paneId, tag, sent, at: Date.now() }),
+      changed: () => this.queueChanged(paneId),
+      attempt: async (mark) => {
+        if (!pane.pasteText(text)) return;
         // Written (even if only partly): this prompt is spent whatever
         // follows, or it would be pasted a second time on top of itself.
-        outcome = "delivered";
+        mark.delivered();
         // A torn paste gets no Enter; both cases end as "not sent".
         if (await pane.pasteFlushed()) {
-          entered = await pane.submitAfterPaste(
-            300,
-            () => fit() && pane.screenBlock(text) === null,
-            () => this.agentSnapshotAt,
-          );
+          if (
+            await pane.submitAfterPaste(
+              300,
+              () => fit() && pane.screenBlock(text) === null,
+              () => this.agentSnapshotAt,
+            )
+          ) {
+            mark.entered();
+          }
         }
-      }
-    } finally {
-      tag = this.promptQueues.settle(paneId, outcome, Date.now(), entered);
-      this.queueChanged(paneId);
-    }
-    if (tag !== undefined) {
-      paneEvents.emit({ kind: "tagged-prompt-delivered", paneId, tag, sent: entered, at: Date.now() });
-    }
+      },
+    });
     if (outcome !== "delivered") return;
     const label = this.tabLabelFor(paneId);
     if (!entered) {
