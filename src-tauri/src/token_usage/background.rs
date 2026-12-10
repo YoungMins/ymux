@@ -1,7 +1,7 @@
 //! Keeping the index current without any window open.
 //!
 //! `collect` otherwise runs only when something asks for usage (the Usage
-//! view, the office hero, the quota poll, the digest). Claude Code deletes
+//! view, the quota poll, the digest). Claude Code deletes
 //! transcripts after `cleanupPeriodDays` (14 by default), so a transcript no
 //! refresh has seen by then is lost for good. This worker refreshes once
 //! shortly after startup and then every half hour, and keeps going every few

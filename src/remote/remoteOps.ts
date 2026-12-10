@@ -133,7 +133,7 @@ export function peek(host: RemoteHost, id: Uuid, lines: number | undefined): Pee
   };
 }
 
-/// Type the option number (no Enter, like the office peek's buttons) when
+/// Type the option number (no Enter, like the menu buttons in `menuDetect`) when
 /// `menuId` is the pane's current menu id, all three things it was minted for
 /// (the menu block, the pane's input generation, the agent's status
 /// generation) are unchanged, AND that very option is still on screen. The id
@@ -157,7 +157,7 @@ export function answer(host: RemoteHost, id: Uuid, n: number, label: string, men
   if (!gens || !host.menus.holds(id, menuId, gens)) return "stale";
   const o = options.find((x) => x.n === String(n) && labelMatches(x.label, label));
   if (!o) return "stale";
-  // Re-check through the same function the office peek uses, on a fresh read.
+  // Re-check through the same `menuDetect` function that built the options, on a fresh read.
   if (!sameOption(term.screenText(MAX_PEEK_LINES), o)) return "stale";
   if (o.input) return "failed";
   // One answer per appearance of a menu: retired before the key goes out.

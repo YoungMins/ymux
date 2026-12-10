@@ -17,7 +17,7 @@ export class StatusClock {
   /// Record that `id` is in `status` now, and return when it entered it.
   /// Unchanged status keeps its time; a different one starts now. The first
   /// sighting takes `seed` (when the status is known to have begun earlier,
-  /// e.g. the office log's time for a hook agent), else now.
+  /// e.g. the agent clock's time (`AgentClocks.statusSince`) for a hook agent), else now.
   observe(id: string, status: string, seed: number | null): number {
     const e = this.seen.get(id);
     if (e && e.status === status) return e.at;

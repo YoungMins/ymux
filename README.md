@@ -172,59 +172,6 @@ runtime-only: it is off again after a restart or when the terminal closes.
 Risk: the recommended option is only Claude's suggestion and is not always the
 right one, so use it where an unattended wrong answer is cheap to undo.
 
-#### Office view
-
-Press the office button in the top bar (or `Ctrl+Shift+O`) to see the current
-workspace as a pixel-art office. Each pane, or tab group, is a room laid out
-the way you split it, with corridors between the rooms, and each tab is a
-desk. Agents are slimes in their CLI's colour (Claude Code orange, Codex dark
-grey, Gemini blue): they jiggle at their desk while working (with the tool in
-a speech bubble), stand tall when they need you, sip a coffee when done and
-melt into a nap when idle. A subagent hops in as a little slime with a sprout,
-works in the front row, reports to its lead when it finishes and leaves.
-
-The picker at the top dresses the same floor plan as an office, a cave, a
-castle, a ranch, a space station, the sea floor, a snow village or a desert
-temple: desks become stone slabs, hay bales or consoles whose crystal, lantern
-or screen glows with the pane's status. The choice is remembered.
-
-**Heroes.** Every account is an RPG hero: its all-time token total in the
-Usage view (Claude Code and Codex together) is its experience, one level per
-100M tokens. *⚔ Heroes* in the office header opens the adventurers' guild with
-each account's level, XP bar, class (warrior, mage, rogue, cleric or cat) and
-look: a slime or a human adventurer, whose hair takes the agent's colour.
-Agents on the floor wear their account's class gear and a level badge, and the
-gear grows with the level in ten steps: plain clothes at Lv 0, starter gear at
-Lv 1, the full outfit at Lv 3, a jewel at Lv 5, the class item (sword, staff,
-dagger, holy staff, fish) at Lv 10, a cape (a sash on slimes) at Lv 20, gold at
-Lv 30, wings at Lv 50, a glowing aura with sparkles at Lv 75 and, at Lv 100, a
-legendary crown with a rainbow glow and a star in orbit. A level-up is announced
-with a banner while the office is open.
-
-- **Finished work** — the agent does a victory hop with confetti, and a flag
-  goes up outside its room until you open that pane.
-- **Mail** — work ymux hands from one place to another (a fan-out prompt, diff
-  review comments, a commit request) is carried over through the corridors
-  and left in the room's mailbox: a sealed letter until the agent starts on
-  it, an opened one while it works, gone when that turn ends. Hover a mailbox
-  for what is in it.
-- **Board** — the cork board in the lobby pins a note for every finished turn
-  and hand-over; click it for the list, and click an entry to jump there.
-
-Click a room, desk or slime to peek at its terminal in place: a window over
-the room shows the live screen, with a button for each choice of a menu the
-agent is showing (a choice that takes text, like "tell Claude what to do
-differently", opens a field for it first), key buttons (arrows, Enter, Esc, Tab, 1–3) and a box for
-typing a prompt (Enter sends, Shift+Enter adds a line; while it is empty the
-arrow keys, Tab and Enter go to the terminal). Click the screen itself to type
-straight into the terminal. Double-click a room, or use *Open terminal*, to jump
-to the pane; a flag, mailbox or board note jumps there directly. `Esc` closes
-the peek, then the office; the terminals keep running underneath.
-The flags, mail and board live for the session only. Everything is drawn at
-a fixed pixel size, so a bigger window gives the office more room rather than
-bigger pixels. A cat and a dog (and, in bigger offices, a rabbit and a chick)
-wander the corridors and the lobby, sit and nap; click one for a heart.
-
 #### Multiple accounts
 
 Keep several Claude Code or Codex logins side by side, the way a website lets
@@ -594,10 +541,6 @@ the application switcher, and workspace switching drops the `Alt`.
 | `Ctrl+Shift+U`              | `Cmd+Shift+U`      | Jump to next pane needing attention  |
 | `Ctrl+Shift+K`              | `Cmd+Shift+K`      | Queue a prompt for the focused pane's agent (sent when its turn ends) |
 | `Ctrl+Shift+B`              | `Cmd+Shift+B`      | Toggle broadcast input to this workspace's shown terminals |
-| `Tab` / `N` (office)        | `Tab` / `N`        | Office: next agent waiting for you   |
-| `Alt+N` (office peek)       | `Opt+N`            | Office peek: next one waiting        |
-| `1`…`9` (office peek)       | `1`…`9`            | Office peek: answer the menu         |
-| `?` (office)                | `?`                | Office: show its keys                |
 | `Ctrl+Shift+←/→`            | `Cmd+Shift+←/→`    | Swap pane with previous / next       |
 | `Ctrl+Shift+R`              | `Cmd+Shift+R`      | Rename focused pane                  |
 | `Ctrl+Shift+P`              | `Cmd+Shift+P`      | Open command palette                 |

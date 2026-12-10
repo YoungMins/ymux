@@ -148,14 +148,14 @@ import { AgentClocks, type AgentClock } from "./agentTiming";
 import { accountRestartCommand, launchableAgents, switchAccountCommand } from "./agentLaunch";
 import { handoffStep, type Handoff } from "./handoff";
 
-/// What the top bar's "+" launcher starts in a new tab: a shell, an optional
-/// command to type (an agent), and optionally the account to run it under.
 export type SendOriginKind = "prompt" | "review" | "commit";
 export interface SendOrigin {
   from: Uuid | null;
   kind: SendOriginKind;
 }
 
+/// What the top bar's "+" launcher starts in a new tab: a shell, an optional
+/// command to type (an agent), and optionally the account to run it under.
 export interface TabLaunch {
   shell: string;
   startupCmd: string | null;

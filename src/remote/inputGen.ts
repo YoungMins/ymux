@@ -2,7 +2,7 @@
 //
 // A counter per pane that advances on EVERY write the page makes to that
 // pane's terminal, whatever its source: local keystrokes, paste, the prompt
-// queue, the Office view's keys and prompt box, approve-all, a broadcast, a
+// queue, approve-all, a broadcast, a
 // remote command. It is bumped at the one place all of them pass through,
 // `api.writePane` in `ipc/bridge.ts` (the only caller of the PTY write
 // command; `inputGen.test.ts` greps for that), and on every automatic answer
