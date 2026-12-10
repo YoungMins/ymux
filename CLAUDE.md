@@ -645,21 +645,28 @@ send data to hosts the user names. The rules:
   no guess) and it is not background (`is_background_agy`: updater
   `--bg-updater`, `-p`/`--print`, help/version, a subcommand) nor `-c`
   (`agy_continues`: which conversation it continues is not in argv).
+
   `--conversation <id>` in argv binds exactly. Rivals are machine-wide
   (deviation 4): any other interactive agy visible in the scan, in any folder
   and outside the process's own tree, blocks the guess for good
   (`SessionTracker::agy_rivals`, memory only), and there is no
   `wants_revalidation` for agy. A pane whose agy fans out sub-processes before
   the first scan may therefore stay unbound (fails closed; the link shows
-  waiting-session until that agy is restarted). Resume is
+  waiting-session until that agy is restarted).
+
+  Resume is
   `agy --conversation <id>` with only the startup flags `agent_sessions`
   knows, and no bypass flag is added. Because a disk-guessed agy conversation
   has no recorded cwd to check (deviation 3), `chat::recorded_in` accepts it
-  for the canvas (`canvas_last_answer`); the phone never reads it. agy's turn
+  for the canvas (`canvas_last_answer`); the phone never reads it.
+
+  agy's turn
   end is the page's quiet-decay transition only (`canvas/turnEnd.ts`
   `agyTurnEnded`; its `Stop` hook is command-only and rule 13 is http-only),
   so a long silent pause mid-turn can end the turn early and hand a link a
-  partial answer. Per-account agy dirs are not supported. The agent sessions
+  partial answer. Per-account agy dirs are not supported.
+
+  The agent sessions
   store skips records it cannot read (an unknown kind, a bad pane id; the
   count is logged) instead of loading empty: ymux up to v0.22.1 treats a file
   holding an agy record as empty and the next save erases every record, so do

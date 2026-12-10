@@ -185,7 +185,7 @@ xattr -dr com.apple.quarantine /Applications/ymux.app
 
 패널의 연결 핸들에서 다른 패널로 끌면 화살표가 그려지고, 첫 에이전트가 턴을
 마치면 받는 쪽이 그 마지막 답변을 받습니다. 링크는 작업공간별이며 두 pane 모두에
-Claude Code 또는 Codex가 필요합니다.
+Claude Code, Codex 또는 Antigravity CLI(`agy`)가 필요합니다.
 
 - **시작하기 전에는 아무것도 실행되지 않습니다.** 패널 메뉴(또는 명령 팔레트)의
   "연결된 에이전트와 대화 시작…" 또는 휴대폰으로 시작합니다. 에이전트는 턴을

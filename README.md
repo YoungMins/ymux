@@ -195,7 +195,7 @@ right one, so use it where an unattended wrong answer is cheap to undo.
 
 Drag from a panel's connector handle to another panel to draw an arrow: when
 the first agent finishes a turn, the receiver gets its last answer. Links are
-per workspace and need Claude Code or Codex in both panes.
+per workspace and need Claude Code, Codex or Antigravity CLI (`agy`) in both panes.
 
 - **Nothing runs until you start it.** Use "Start conversation with linked
   agents…" in the panel menu (or the command palette), or the phone. The agent
