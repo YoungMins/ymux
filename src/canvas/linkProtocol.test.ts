@@ -1,0 +1,43 @@
+import { describe, expect, it } from "vitest";
+import { RULES_BLOCK, parseReply, stripReplyLine, withRules, wrapDelivery } from "./linkProtocol";
+
+describe("parseReply", () => {
+  it("yes_and_no", () => {
+    expect(parseReply("Done.\n[ymux-reply: yes]")).toEqual({ verdict: "yes", to: null });
+    expect(parseReply("Done.\n[ymux-reply: no]\n\n  ")).toEqual({ verdict: "no", to: null });
+  });
+  it("to_is_parsed", () => {
+    expect(parseReply('x\n[ymux-reply: yes to="Reviewer"]')).toEqual({ verdict: "yes", to: "Reviewer" });
+  });
+  it("missing_and_not_last", () => {
+    expect(parseReply("Done.")).toEqual({ verdict: "missing" });
+    expect(parseReply("[ymux-reply: yes]\nmore text")).toEqual({ verdict: "missing" });
+    expect(parseReply("")).toEqual({ verdict: "missing" });
+  });
+  it("malformed", () => {
+    for (const l of ["[ymux-reply: maybe]", "[ymux-reply yes]", "[ymux-reply: YES]", "[ymux-reply: yes"])
+      expect(parseReply(`a\n${l}`)).toEqual({ verdict: "malformed" });
+  });
+  it("decorated_tags", () => {
+    expect(parseReply("a\n`[ymux-reply: yes]`")).toEqual({ verdict: "yes", to: null });
+    expect(parseReply("a\n**[ymux-reply: no]**")).toEqual({ verdict: "no", to: null });
+    expect(parseReply("a\n> [ymux-reply: yes]")).toEqual({ verdict: "missing" });
+  });
+});
+it("stripReplyLine", () => {
+  expect(stripReplyLine("Answer\n\n[ymux-reply: yes]\n")).toBe("Answer");
+  expect(stripReplyLine("Answer\n[ymux-reply: maybe]")).toBe("Answer");
+  expect(stripReplyLine("Answer only")).toBe("Answer only");
+});
+it("wrapDelivery_exact", () => {
+  expect(wrapDelivery({ sourceTitle: "Impl", round: 2, linkId: "L1", body: "Hi" })).toBe(
+    `[ymux-msg from="Impl" round=2 link=L1]\nHi\n[/ymux-msg]\n${RULES_BLOCK}`,
+  );
+});
+it("title_is_sanitised", () => {
+  const w = wrapDelivery({ sourceTitle: 'a"b\nc', round: 1, linkId: "L", body: "x" });
+  expect(w.split("\n")[0]).toBe(`[ymux-msg from="a'b c" round=1 link=L]`);
+});
+it("withRules", () => {
+  expect(withRules("Discuss X  \n")).toBe(`Discuss X\n\n${RULES_BLOCK}`);
+});
