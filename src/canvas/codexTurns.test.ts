@@ -92,6 +92,12 @@ describe("CodexTurnGate", () => {
     expect(ended).toEqual([]);
     expect(g.fallback("p")).toBe(true);
   });
+  it("reset_then_fallback_behaves_like_a_fresh_pane", () => {
+    const g = make();
+    g.exact("p", "s", "t1");
+    g.reset("p");
+    expect(g.fallback("p")).toBe(true);
+  });
   it("a_new_session_starts_a_new_turn_space", () => {
     const g = make();
     g.exact("p", "s1", "t1");

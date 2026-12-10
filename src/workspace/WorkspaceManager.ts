@@ -1097,7 +1097,7 @@ export class WorkspaceManager {
         this.paneStatus.set(spec.id, status);
         const now = Date.now();
         const lead = this._agents[spec.id]?.lead;
-        if (status === "running" && lead?.kind === "codex") this.codexTurns.working(spec.id);
+        if (status === "running") this.codexTurns.working(spec.id);
         // The screen is read only on a Codex process lead's running -> done transition.
         const codexEnd =
           lead?.kind === "codex" &&

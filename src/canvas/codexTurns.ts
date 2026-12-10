@@ -84,7 +84,10 @@ export class CodexTurnGate {
 
   reset(paneId: Uuid): void {
     const p = this.panes.get(paneId);
-    if (p) this.cancel(p);
+    if (p) {
+      this.cancel(p);
+      p.exactThisTurn = false;
+    }
     this.panes.delete(paneId);
   }
 }
