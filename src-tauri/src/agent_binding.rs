@@ -501,7 +501,11 @@ pub fn guess_transcript(
     // so with two candidates there is no telling whose is whose: only a lone
     // one is a guess.
     // agy's conversations carry no cwd and its sub-agents write more of
-    // them, so the same lone-candidate rule holds.
+    // them, so the same lone-candidate rule holds. An unknown start time
+    // (0) would make every conversation on the machine eligible.
+    if agent == AgentKind::Agy && proc.start_secs == 0 {
+        return None;
+    }
     if matches!(agent, AgentKind::Codex | AgentKind::Agy) && eligible().count() != 1 {
         return None;
     }
@@ -603,6 +607,8 @@ mod tests {
             argv(&["agy", "--model", "m", "mcp", "list"]),
             argv(&["agy", "--bg-updater"]),
             argv(&["agy", "--help"]),
+            argv(&["agy", "--bg-updater=x"]),
+            argv(&["agy", "--model", "m", "-p", "x"]),
         ] {
             assert!(is_background_agy(&a), "{a:?}");
         }
@@ -622,7 +628,11 @@ mod tests {
         ] {
             assert!(agy_continues(&a), "{a:?}");
         }
-        for a in [argv(&["agy", "-c=false"]), argv(&["agy"])] {
+        for a in [
+            argv(&["agy", "-c=false"]),
+            argv(&["agy", "--model", "m", "-c=false"]),
+            argv(&["agy"]),
+        ] {
             assert!(!agy_continues(&a), "{a:?}");
         }
     }
@@ -642,6 +652,11 @@ mod tests {
         let one = [transcript(ID_A, 1_500)];
         assert_eq!(guess_agy(&one, &[rival]), None);
         assert_eq!(guess_agy(&one, &[]), Some(ID_A.to_string()));
+        // An unknown process start time makes every conversation eligible.
+        let unknown = proc(10, 0);
+        assert!(
+            guess_transcript(AgentKind::Agy, CWD, &unknown, &one, &HashSet::new(), &[]).is_none()
+        );
         assert_eq!(
             guess_agy(&[transcript(ID_A, 1_500), transcript(ID_B, 1_600)], &[]),
             None
