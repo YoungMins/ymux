@@ -8,7 +8,7 @@
 use serde_json::{json, Map, Value};
 
 use super::chat::pics::{self, IMAGE_MAX, PARTS_MAX, PART_BYTES, PER_ITEM};
-use super::proto::{is_menu_id, is_picture_id, is_uuid, Op, Pane, LINES_MAX};
+use super::proto::{is_menu_id, is_picture_id, is_uuid, Op, Pane, PaneLinks, LINES_MAX};
 use crate::activity::redact::{clip, redact};
 
 /// Longest screen line or question line sent out.
@@ -338,9 +338,19 @@ pub fn panes(v: &Value) -> Option<Vec<Pane>> {
             queued: u32::try_from(as_count(p.get("queued")).min(9999)).unwrap_or(0),
             account,
             account_color,
+            links: p.get("links").and_then(pane_links),
         });
     }
     Some(out)
+}
+
+/// `out` (clipped to 999) and `active`, both of the right JSON type, else none.
+fn pane_links(v: &Value) -> Option<PaneLinks> {
+    let o = v.as_object()?;
+    Some(PaneLinks {
+        out: u32::try_from(o.get("out")?.as_u64()?.min(999)).ok()?,
+        active: o.get("active")?.as_bool()?,
+    })
 }
 
 fn strings(v: Option<&Value>, max_items: usize, keep_tail: bool) -> Vec<String> {
@@ -599,6 +609,11 @@ pub fn reply_data(op: Op, data: &Value) -> Option<Value> {
             data,
             &["sent", "queued", "waiting", "blocked", "gone", "failed"],
         ),
+        // `refused` is Rust's own answer here too, as for `Prompt`.
+        Op::Link => result(
+            data,
+            &["started", "stopped", "none", "busy", "gone", "failed"],
+        ),
     }
 }
 
@@ -607,6 +622,53 @@ mod tests {
     use super::*;
 
     const P: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+
+    #[test]
+    fn link_replies_allow_only_the_link_results() {
+        for r in ["started", "stopped", "none", "busy", "gone", "failed"] {
+            assert_eq!(
+                reply_data(Op::Link, &json!({"result": r})),
+                Some(json!({"result": r}))
+            );
+        }
+        for r in ["refused", "sent", "queued", "missing"] {
+            assert_eq!(reply_data(Op::Link, &json!({"result": r})), None, "{r}");
+        }
+    }
+
+    #[test]
+    fn pane_links_are_rebuilt_field_by_field() {
+        let base = json!({"pane":P,"ws":"w","title":"t","kind":"claude","status":"idle","since_ms":0,"queued":0});
+        let with = |l: Value| {
+            let mut p = base.clone();
+            p["links"] = l;
+            panes(&json!([p])).unwrap().remove(0).links
+        };
+        assert_eq!(
+            with(json!({"out":2,"active":true,"x":"leak"})),
+            Some(PaneLinks {
+                out: 2,
+                active: true
+            })
+        );
+        assert_eq!(
+            with(json!({"out":100000,"active":false})),
+            Some(PaneLinks {
+                out: 999,
+                active: false
+            })
+        );
+        assert_eq!(with(json!({"out":"2","active":true})), None);
+        assert_eq!(with(json!({"out":1,"active":"yes"})), None);
+        assert_eq!(with(json!([1, true])), None);
+        assert_eq!(panes(&json!([base.clone()])).unwrap()[0].links, None);
+    }
+
+    #[test]
+    fn panes_without_links_serialize_as_before() {
+        let p = panes(&json!([{"pane":P,"ws":"w","title":"t","kind":"","status":"none","since_ms":0,"queued":0}])).unwrap();
+        assert!(serde_json::to_value(&p[0]).unwrap().get("links").is_none());
+    }
 
     /// The phone echoes an option label back and the page's `labelMatches`
     /// (src/remote/remoteModel.ts) accepts it when it is equal to the screen's

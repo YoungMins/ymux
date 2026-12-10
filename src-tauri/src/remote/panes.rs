@@ -125,6 +125,7 @@ mod tests {
             queued: 0,
             account: String::new(),
             account_color: String::new(),
+            links: None,
         }
     }
 

@@ -113,7 +113,7 @@ impl Cap {
     }
 }
 
-/// The seven ops there are. Nothing else (raw keys, new panes, files) exists.
+/// The ops there are. Nothing else (raw keys, new panes, files) exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Op {
     List,
@@ -130,6 +130,8 @@ pub enum Op {
     /// by the desktop itself, never by the page.
     Upload,
     Prompt,
+    /// Starts or stops agent-link conversations, carried out by the page.
+    Link,
 }
 
 impl Op {
@@ -143,6 +145,7 @@ impl Op {
             "interrupt" => Some(Op::Interrupt),
             "upload" => Some(Op::Upload),
             "prompt" => Some(Op::Prompt),
+            "link" => Some(Op::Link),
             _ => None,
         }
     }
@@ -157,6 +160,7 @@ impl Op {
             Op::Interrupt => "interrupt",
             Op::Upload => "upload",
             Op::Prompt => "prompt",
+            Op::Link => "link",
         }
     }
 
@@ -164,7 +168,7 @@ impl Op {
     pub fn needs(self) -> Cap {
         match self {
             Op::List | Op::Peek | Op::Chat | Op::Image => Cap::View,
-            Op::Answer | Op::Interrupt => Cap::Respond,
+            Op::Answer | Op::Interrupt | Op::Link => Cap::Respond,
             Op::Upload | Op::Prompt => Cap::Prompt,
         }
     }
@@ -362,6 +366,31 @@ pub enum Request {
         sha256: [u8; 32],
         data: upload::Blob,
     },
+    /// Start or stop the agent-link conversations of a pane.
+    Link {
+        pane: String,
+        action: LinkAction,
+    },
+}
+
+/// What a [`Request::Link`] asks for. `Start` text is already cleaned and
+/// not blank.
+#[derive(Clone, PartialEq)]
+pub enum LinkAction {
+    Start { text: String },
+    Stop,
+}
+
+// The text is a prompt: it never reaches a log (rule 19), only its length.
+impl std::fmt::Debug for LinkAction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            LinkAction::Start { text } => {
+                write!(f, "Start {{ text: <{} chars> }}", text.chars().count())
+            }
+            LinkAction::Stop => f.write_str("Stop"),
+        }
+    }
 }
 
 impl Request {
@@ -375,6 +404,7 @@ impl Request {
             Request::Interrupt { .. } => Op::Interrupt,
             Request::Upload { .. } => Op::Upload,
             Request::Prompt { .. } => Op::Prompt,
+            Request::Link { .. } => Op::Link,
         }
     }
 
@@ -386,7 +416,20 @@ impl Request {
             | Request::Image { pane, .. }
             | Request::Answer { pane, .. }
             | Request::Interrupt { pane }
-            | Request::Prompt { pane, .. } => pane,
+            | Request::Prompt { pane, .. }
+            | Request::Link { pane, .. } => pane,
+        }
+    }
+
+    /// The lowest capability that may run this request: starting a link
+    /// conversation sends a prompt, so it needs `prompt`.
+    pub fn needs(&self) -> Cap {
+        match self {
+            Request::Link {
+                action: LinkAction::Start { .. },
+                ..
+            } => Cap::Prompt,
+            _ => self.op().needs(),
         }
     }
 
@@ -418,6 +461,12 @@ impl Request {
             } => {
                 json!({"id": id, "op": "prompt", "pane": pane, "text": text, "queue": queue})
             }
+            Request::Link { pane, action } => match action {
+                LinkAction::Start { text } => {
+                    json!({"id": id, "op": "link", "pane": pane, "action": "start", "text": text})
+                }
+                LinkAction::Stop => json!({"id": id, "op": "link", "pane": pane, "action": "stop"}),
+            },
         }
     }
 }
@@ -644,10 +693,42 @@ pub fn parse_request(cmd: &Value) -> Result<Request, Code> {
                 images,
             })
         }
+        Op::Link => {
+            let action = match obj.get("action").and_then(Value::as_str) {
+                Some("start") => {
+                    let text = obj
+                        .get("text")
+                        .and_then(Value::as_str)
+                        .ok_or(Code::BadRequest)?;
+                    if text.chars().count() > PROMPT_MAX_CHARS {
+                        return Err(Code::BadRequest);
+                    }
+                    let text = super::clip::clean_prompt(text);
+                    if text.trim().is_empty() {
+                        return Err(Code::BadRequest);
+                    }
+                    LinkAction::Start { text }
+                }
+                Some("stop") if !obj.contains_key("text") => LinkAction::Stop,
+                _ => return Err(Code::BadRequest),
+            };
+            Ok(Request::Link {
+                pane: pane_field(cmd)?,
+                action,
+            })
+        }
     }
 }
 
 // ------------------------------------------------------------ shared shapes
+
+/// Agent-link counts of a pane: conversations it starts (`out`) and whether
+/// one is running (`active`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PaneLinks {
+    pub out: u32,
+    pub active: bool,
+}
 
 /// A pane as the phone sees it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -666,6 +747,8 @@ pub struct Pane {
     /// `#rrggbb` of that account, empty (not sent) when absent or invalid.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub account_color: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub links: Option<PaneLinks>,
 }
 
 // ---------------------------------------------------------- outgoing frames
@@ -800,6 +883,69 @@ mod tests {
     use crate::remote::keys;
 
     const P: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+
+    #[test]
+    fn link_parses_start_and_stop() {
+        assert_eq!(Op::parse("link"), Some(Op::Link));
+        assert_eq!(Op::Link.as_str(), "link");
+        assert_eq!(Op::Link.needs(), Cap::Respond);
+        let s = parse_request(
+            &json!({"op":"link","pane":P,"action":"start","text":"a\u{1b}[2Jb\r\nc"}),
+        )
+        .unwrap();
+        assert_eq!(
+            s,
+            Request::Link {
+                pane: P.into(),
+                action: LinkAction::Start {
+                    text: "a[2Jb\nc".into()
+                }
+            }
+        );
+        assert_eq!(s.needs(), Cap::Prompt);
+        assert_eq!(s.pane(), P);
+        assert_eq!(
+            s.event(7),
+            json!({"id":7,"op":"link","pane":P,"action":"start","text":"a[2Jb\nc"})
+        );
+        let t = parse_request(&json!({"op":"link","pane":P,"action":"stop"})).unwrap();
+        assert_eq!(t.needs(), Cap::Respond);
+        assert_eq!(
+            t.event(8),
+            json!({"id":8,"op":"link","pane":P,"action":"stop"})
+        );
+    }
+
+    #[test]
+    fn bad_link_requests_are_bad_request() {
+        for bad in [
+            json!({"op":"link","pane":P}),
+            json!({"op":"link","pane":P,"action":"stop_all"}),
+            json!({"op":"link","pane":"nope","action":"stop"}),
+            json!({"op":"link","pane":P,"action":"start"}),
+            json!({"op":"link","pane":P,"action":"start","text":""}),
+            json!({"op":"link","pane":P,"action":"start","text":" \u{1b}\r\n "}),
+            json!({"op":"link","pane":P,"action":"start","text":"x".repeat(PROMPT_MAX_CHARS + 1)}),
+            json!({"op":"link","pane":P,"action":"start","text":7}),
+            json!({"op":"link","pane":P,"action":"stop","text":"hi"}),
+            json!({"op":"link","pane":P,"action":"stop","text":null}),
+        ] {
+            assert_eq!(parse_request(&bad), Err(Code::BadRequest), "{bad}");
+        }
+        assert!(parse_request(
+            &json!({"op":"link","pane":P,"action":"start","text":"x".repeat(PROMPT_MAX_CHARS)})
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn link_text_never_reaches_debug() {
+        let r = parse_request(&json!({"op":"link","pane":P,"action":"start","text":"secret plan"}))
+            .unwrap();
+        let d = format!("{r:?}");
+        assert!(!d.contains("secret"), "{d}");
+        assert!(d.contains("11 chars"), "{d}");
+    }
 
     #[test]
     fn signed_strings_are_exact() {
