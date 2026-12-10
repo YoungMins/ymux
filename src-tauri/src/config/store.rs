@@ -14,14 +14,14 @@ use parking_lot::Mutex;
 use super::model::Config;
 use crate::error::YmuxResult;
 
-/// Relative path below `dirs::config_dir()` (or `%APPDATA%`).
+/// Relative path below `crate::appdirs::config_dir()` (or `%APPDATA%`).
 const SUBDIR: &str = "ymux";
 const FILE: &str = "config.toml";
 
 /// Return the resolved config file path. Falls back to `./ymux-config.toml`
 /// if no platform config directory is available.
 pub fn config_path() -> PathBuf {
-    dirs::config_dir()
+    crate::appdirs::config_dir()
         .map(|p| p.join(SUBDIR).join(FILE))
         .unwrap_or_else(|| PathBuf::from("./ymux-config.toml"))
 }

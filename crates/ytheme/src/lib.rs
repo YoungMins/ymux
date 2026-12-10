@@ -12,7 +12,43 @@ use serde::{Deserialize, Serialize};
 /// Return the root configuration directory for the ymux family.
 /// `%APPDATA%\ymux` on Windows, `~/.config/ymux` on others.
 pub fn config_dir() -> Option<PathBuf> {
-    dirs::config_dir().map(|d| d.join("ymux"))
+    base_config_dir().map(|d| d.join("ymux"))
+}
+
+/// The platform config directory that holds the `ymux` folder. Debug builds
+/// only: a non-empty `YMUX_DEV_CONFIG_DIR` replaces it, so a development build
+/// can run beside an installed ymux without sharing its data. Release builds
+/// ignore the variable.
+pub fn base_config_dir() -> Option<PathBuf> {
+    base_config_dir_from(
+        std::env::var_os("YMUX_DEV_CONFIG_DIR"),
+        cfg!(debug_assertions),
+    )
+}
+
+/// Pure decision behind [`base_config_dir`].
+pub fn base_config_dir_from(env: Option<std::ffi::OsString>, debug: bool) -> Option<PathBuf> {
+    match env {
+        Some(v) if debug && !v.is_empty() => Some(PathBuf::from(v)),
+        _ => dirs::config_dir(),
+    }
+}
+
+/// Like [`base_config_dir_from`] for the local (non-roaming) data folder: the
+/// override's `local` subfolder, else the platform cache directory.
+pub fn base_cache_dir_from(env: Option<std::ffi::OsString>, debug: bool) -> Option<PathBuf> {
+    match env {
+        Some(v) if debug && !v.is_empty() => Some(PathBuf::from(v).join("local")),
+        _ => dirs::cache_dir(),
+    }
+}
+
+/// Cache-directory counterpart of [`base_config_dir`].
+pub fn base_cache_dir() -> Option<PathBuf> {
+    base_cache_dir_from(
+        std::env::var_os("YMUX_DEV_CONFIG_DIR"),
+        cfg!(debug_assertions),
+    )
 }
 
 /// Ensure the config directory tree exists. Returns the directory path.
@@ -211,6 +247,20 @@ mod tests {
     fn load_missing_file_returns_default() {
         let theme = Theme::load_from_path(Some(Path::new("/nonexistent/theme.toml")));
         assert_eq!(theme.bg, Theme::default().bg);
+    }
+
+    #[test]
+    fn dev_override_applies_only_in_debug_and_when_non_empty() {
+        let o = |s: &str| Some(std::ffi::OsString::from(s));
+        assert_eq!(base_config_dir_from(o("X"), true), Some(PathBuf::from("X")));
+        assert_eq!(base_config_dir_from(o("X"), false), dirs::config_dir());
+        assert_eq!(base_config_dir_from(o(""), true), dirs::config_dir());
+        assert_eq!(base_config_dir_from(None, true), dirs::config_dir());
+        assert_eq!(
+            base_cache_dir_from(o("X"), true),
+            Some(PathBuf::from("X").join("local"))
+        );
+        assert_eq!(base_cache_dir_from(o("X"), false), dirs::cache_dir());
     }
 
     #[test]

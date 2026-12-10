@@ -1,0 +1,18 @@
+{
+  "identifier": "dev.ymux.app.devbuild",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "yMux (dev)",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 640,
+        "minHeight": 400,
+        "resizable": true,
+        "fullscreen": false,
+        "decorations": true
+      }
+    ]
+  }
+}

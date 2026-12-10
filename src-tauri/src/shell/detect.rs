@@ -213,7 +213,7 @@ esac
     /// its absolute, real (see `fspath::real_path`) path. Errors are logged and swallowed — Git Bash just
     /// won't have cwd tracking in that case.
     pub(super) fn ensure_bash_rcfile() -> Option<PathBuf> {
-        let dir = dirs::config_dir()?.join("ymux");
+        let dir = crate::appdirs::config_dir()?.join("ymux");
         if let Err(e) = std::fs::create_dir_all(&dir) {
             tracing::warn!(error = %e, "failed to create ymux config dir for bash rcfile");
             return None;
@@ -841,7 +841,7 @@ mod unix_detect {
     /// `<config_dir>/ymux`, created on demand. Shared with `theme.toml` via
     /// `ytheme::config_dir`.
     fn ymux_dir() -> Option<PathBuf> {
-        let dir = dirs::config_dir()?.join("ymux");
+        let dir = crate::appdirs::config_dir()?.join("ymux");
         if let Err(e) = std::fs::create_dir_all(&dir) {
             tracing::warn!(error = %e, "failed to create ymux config dir for shell integration");
             return None;

@@ -24,7 +24,7 @@ pub const MAX_DRAFT_BYTES: usize = 32 * 1024 * 1024;
 /// `<config_dir>/ymux/drafts`, falling back to a relative directory the way
 /// `scrollback::scrollback_dir` does.
 pub fn drafts_dir() -> PathBuf {
-    dirs::config_dir()
+    crate::appdirs::config_dir()
         .map(|p| p.join("ymux").join("drafts"))
         .unwrap_or_else(|| PathBuf::from("./ymux-drafts"))
 }
