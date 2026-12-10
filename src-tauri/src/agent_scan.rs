@@ -622,7 +622,8 @@ pub fn start_agent_scan(app: tauri::AppHandle) {
                     }
                 }
                 // Codex has no hooks: its bound sessions' rollouts are tailed
-                // here for the activity log. Outside every lock.
+                // here for the activity log and for link turn ends. Outside
+                // every lock.
                 crate::activity::runtime::codex_tick(&app, &live);
             }
         })

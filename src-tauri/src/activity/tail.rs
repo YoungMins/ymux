@@ -14,11 +14,45 @@
 
 use super::codex::{parse_line, CodexItem};
 use crate::agent_scan_disk::{codex_rollout_path, parse_codex_meta, MAX_HEAD_BYTES};
+use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
+
+/// Event to the page when a followed Codex pane's turn ended.
+pub const CODEX_TURN_ENDED_EVENT: &str = "codex-turn-ended";
+/// Event to the page when a pane stopped being followed (gone or rebound).
+pub const CODEX_TAIL_ENDED_EVENT: &str = "codex-tail-ended";
+
+/// A Codex turn ended (`task_complete`). Carries no message text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CodexTurnEnded {
+    pub pane_id: Uuid,
+    pub session_id: String,
+    pub turn_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CodexTailEnded {
+    pub pane_id: Uuid,
+}
+
+/// One entry per `task_complete` in `items`, in order; the turn id verbatim.
+pub fn turn_ends(pane: Uuid, session: &str, items: &[CodexItem]) -> Vec<CodexTurnEnded> {
+    items
+        .iter()
+        .filter_map(|i| match i {
+            CodexItem::TaskComplete { turn_id, .. } => Some(CodexTurnEnded {
+                pane_id: pane,
+                session_id: session.to_owned(),
+                turn_id: turn_id.clone(),
+            }),
+            _ => None,
+        })
+        .collect()
+}
 
 /// Bytes read per pane per poll.
 pub const MAX_READ: u64 = 1024 * 1024;
@@ -94,6 +128,8 @@ impl PaneTail {
 #[derive(Debug, Default)]
 pub struct CodexTailer {
     panes: HashMap<Uuid, PaneTail>,
+    /// Pane to session id, as of the last [`CodexTailer::sync_targets`].
+    targets: HashMap<Uuid, String>,
 }
 
 impl CodexTailer {
@@ -115,8 +151,25 @@ impl CodexTailer {
         self.panes.retain(|p, _| live.contains(p));
     }
 
+    /// Follow exactly `targets` (pane to session id): drops the state of any
+    /// other pane, and returns, sorted, every pane of the previous call that is
+    /// now absent or bound to another session, so its link chain can be ended.
+    pub fn sync_targets(&mut self, targets: &HashMap<Uuid, String>) -> Vec<Uuid> {
+        self.panes.retain(|p, _| targets.contains_key(p));
+        let mut ended: Vec<Uuid> = self
+            .targets
+            .iter()
+            .filter(|(p, s)| targets.get(*p) != Some(*s))
+            .map(|(p, _)| *p)
+            .collect();
+        ended.sort();
+        self.targets = targets.clone();
+        ended
+    }
+
     pub fn forget(&mut self, pane: Uuid) {
         self.panes.remove(&pane);
+        self.targets.remove(&pane);
     }
 
     /// Takes a pane's state out so its reads can run without the caller
@@ -210,6 +263,70 @@ mod tests {
     use std::io::Write;
 
     const SID: &str = "01a00000-0000-0000-0000-0000000000aa";
+
+    #[test]
+    fn turn_ends_one_per_task_complete_without_text() {
+        let p = Uuid::new_v4();
+        let items = vec![
+            CodexItem::TaskStarted {
+                turn_id: "t1".into(),
+                started_at: None,
+            },
+            CodexItem::TaskComplete {
+                turn_id: "t1".into(),
+                duration_ms: Some(5),
+                last_agent_message: Some("secret".into()),
+            },
+            CodexItem::TaskComplete {
+                turn_id: "".into(),
+                duration_ms: None,
+                last_agent_message: None,
+            },
+        ];
+        let got = turn_ends(p, "s1", &items);
+        assert_eq!(
+            got,
+            vec![
+                CodexTurnEnded {
+                    pane_id: p,
+                    session_id: "s1".into(),
+                    turn_id: "t1".into()
+                },
+                CodexTurnEnded {
+                    pane_id: p,
+                    session_id: "s1".into(),
+                    turn_id: "".into()
+                },
+            ]
+        );
+        let json = serde_json::to_string(&got[0]).unwrap();
+        assert!(
+            json.contains("\"pane_id\"")
+                && json.contains("\"session_id\"")
+                && json.contains("\"turn_id\"")
+        );
+        assert!(!json.contains("secret"));
+    }
+
+    #[test]
+    fn sync_targets_reports_dropped_and_rebound_panes() {
+        let (a, b, c) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        let mut t = CodexTailer::new();
+        let m = |v: &[(Uuid, &str)]| {
+            v.iter()
+                .map(|(p, s)| (*p, s.to_string()))
+                .collect::<HashMap<_, _>>()
+        };
+        assert!(t.sync_targets(&m(&[(a, "s1"), (b, "s2")])).is_empty());
+        let mut got = t.sync_targets(&m(&[(a, "s9"), (c, "s3")]));
+        got.sort();
+        let mut want = vec![a, b];
+        want.sort();
+        assert_eq!(got, want); // a rebound, b gone, c new
+        assert!(t.sync_targets(&m(&[(a, "s9"), (c, "s3")])).is_empty());
+        t.forget(c);
+        assert!(t.sync_targets(&m(&[(a, "s9")])).is_empty()); // forgotten panes are not reported
+    }
 
     fn rollout(root: &Path, sid: &str) -> PathBuf {
         let dir = root.join("2026/10/16");

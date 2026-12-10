@@ -6,7 +6,7 @@
 //! `AppState`. The runtime is managed state (`app.manage`) created in `setup`
 //! *before* the hook receiver, which takes its [`ActivityTap`] from it.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -21,7 +21,9 @@ use uuid::Uuid;
 use super::gitstat::{self, GitBaseline};
 use super::hub::ActivityHub;
 use super::store::{ActivityStore, Record};
-use super::tail::CodexTailer;
+use super::tail::{
+    turn_ends, CodexTailEnded, CodexTailer, CODEX_TAIL_ENDED_EVENT, CODEX_TURN_ENDED_EVENT,
+};
 use super::turn::DiffStat;
 use super::worker::{self, Env, PaneCtx, Settings, Worker};
 use super::ActivityMsg;
@@ -202,16 +204,15 @@ pub fn start(app: &AppHandle) {
 
 /// One tick of the Codex tail, called by the agent scan with the panes that
 /// are alive. Reads only for panes whose tracker record is an active Codex
-/// session, at most 1 MiB each, and queues the parsed items without waiting.
+/// session, at most 1 MiB each. The tail runs for every bound Codex pane, for
+/// the page's link turn ends; only `tap.offer` (queueing the items without
+/// waiting) is behind the activity-log opt-in. A newly seen pane still starts
+/// at the file end.
 pub fn codex_tick(app: &AppHandle, live: &HashSet<Uuid>) {
     let Some(rt) = app.try_state::<ActivityRuntime>() else {
         return;
     };
-    if !rt.tap.enabled.load(Ordering::Relaxed) {
-        // Off: follow nothing, so turning it on starts at the end of files.
-        rt.tailer.lock().retain(&HashSet::new());
-        return;
-    }
+    let capture = rt.tap.enabled.load(Ordering::Relaxed);
     let targets: Vec<Target> = {
         let sessions = app.state::<SharedSessions>();
         let tracker = sessions.0.lock();
@@ -230,9 +231,20 @@ pub fn codex_tick(app: &AppHandle, live: &HashSet<Uuid>) {
             .collect()
     };
     let now = crate::agent_sessions::now_secs();
-    rt.tailer
-        .lock()
-        .retain(&targets.iter().map(|t| t.pane).collect());
+    let map: HashMap<Uuid, String> = targets
+        .iter()
+        .map(|t| (t.pane, t.session.clone()))
+        .collect();
+    // Bound first so the lock is released before any emit.
+    let resets = rt.tailer.lock().sync_targets(&map);
+    for pane_id in resets {
+        let _ = tauri::Emitter::emit_to(
+            app,
+            "main",
+            CODEX_TAIL_ENDED_EVENT,
+            CodexTailEnded { pane_id },
+        );
+    }
     let state = app.state::<AppState>();
     for t in targets {
         let dir = if t.config_dir.is_empty() {
@@ -255,15 +267,20 @@ pub fn codex_tick(app: &AppHandle, live: &HashSet<Uuid>) {
         if state.pty.has(t.pane) {
             rt.tailer.lock().put(t.pane, st);
         }
-        for item in items {
-            rt.tap.offer(
-                t.pane,
-                ActivityMsg::Codex {
-                    session: t.session.clone(),
-                    source: t.source,
-                    item,
-                },
-            );
+        for ended in turn_ends(t.pane, &t.session, &items) {
+            let _ = tauri::Emitter::emit_to(app, "main", CODEX_TURN_ENDED_EVENT, ended);
+        }
+        if capture {
+            for item in items {
+                rt.tap.offer(
+                    t.pane,
+                    ActivityMsg::Codex {
+                        session: t.session.clone(),
+                        source: t.source,
+                        item,
+                    },
+                );
+            }
         }
     }
 }
