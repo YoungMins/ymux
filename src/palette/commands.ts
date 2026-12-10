@@ -31,6 +31,11 @@ export function builtinCommands(manager: WorkspaceManager): CommandDef[] {
       action: () => void manager.splitFocused("vertical"),
     },
     {
+      id: "canvas.splitToggle",
+      label: () => t("canvas.splitToggle"),
+      action: () => manager.toggleSplitLayout(),
+    },
+    {
       id: "diff.review",
       label: () => t("diff.command"),
       action: async () => {

@@ -19,6 +19,11 @@ import {
   type Edge, type Point, type Rect, type SnapGuide, type Size,
 } from "./geometry";
 import { findPanel, panelList, raisePanel, setPanelRect } from "./panels";
+import {
+  buildFromRects, dragRatio, insertLeaf, layoutSplit as layoutSplitTree, leaves, longerSide, parseSplit,
+  reconcile, removeLeaf, resolveLayoutMode, serializeSplit, setRatio,
+  type Divider, type LayoutMode, type SplitDirKey, type SplitNode,
+} from "./splitTree";
 
 export interface CanvasHost {
   paneOf(id: Uuid): Pane | undefined;
@@ -36,6 +41,10 @@ export interface CanvasHost {
   canvasSettings?(): CanvasSettings;
   /** Add a memo panel centred on `at` (world coordinates), else the view centre. */
   addMemo?(at?: Point): void;
+  /** The user's default layout mode (`Config.default_layout_mode`), for a workspace with no choice of its own. */
+  defaultLayoutMode?(): string;
+  /** The focused panel, where split mode puts a new tile. */
+  focusedId?(): Uuid | null;
   /** Right click on empty canvas; `world` is the clicked point. */
   onCanvasContextMenu?(world: Point, ev: MouseEvent): void;
 }
@@ -73,6 +82,8 @@ interface Frame {
   live: boolean | null;
   retries: number;
   drawn: Rect;
+  /** Split mode: the tile the pane was last fitted to (null = fit on the next layout). */
+  lastSplit: Rect | null;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent?: HTMLElement): HTMLElementTagNameMap[K] {
@@ -97,6 +108,13 @@ export class WorkspaceCanvas {
   private readonly geoCbs = new Set<() => void>();
   private readonly zoomBtn: HTMLButtonElement;
   private readonly minimapBtn: HTMLButtonElement;
+  private readonly layoutBtn: HTMLButtonElement;
+  /** Split layout mode: panel frames sit at `tiles` (screen space, zoom 1); `ws.panels` rects are never touched. */
+  private split = false;
+  private tree: SplitNode | null = null;
+  private tiles = new Map<Uuid, Rect>();
+  private dividers: Divider[] = [];
+  private readonly dividerEls: HTMLElement[] = [];
   private minimap: Minimap | null = null;
   private fs: Uuid | null = null;
   private guideLayer: SVGGElement | null = null;
@@ -129,6 +147,11 @@ export class WorkspaceCanvas {
     memoBtn.textContent = t("memo.add");
     memoBtn.title = t("memo.buttonTitle");
     memoBtn.addEventListener("click", () => this.host.addMemo?.());
+    this.layoutBtn = el("button", "canvas__layout-toggle", this.toolbar);
+    this.layoutBtn.type = "button";
+    this.layoutBtn.textContent = "\u25EB";
+    this.layoutBtn.title = t("canvas.splitToggle");
+    this.layoutBtn.addEventListener("click", () => this.toggleMode());
     this.minimapBtn = el("button", "canvas__minimap-toggle", this.toolbar);
     this.minimapBtn.type = "button";
     this.minimapBtn.textContent = "\u25A3";
@@ -167,6 +190,158 @@ export class WorkspaceCanvas {
     this.applyViewVars();
     this.refreshSurface();
     this.minimap = new Minimap(this, host);
+    this.applyMode();
+  }
+
+  // ----- layout mode -----------------------------------------------------
+
+  /** The mode this workspace shows: its own choice, else the user's default. */
+  mode(): LayoutMode {
+    return resolveLayoutMode(this.ws.layout_mode, this.host.defaultLayoutMode?.());
+  }
+
+  isSplit(): boolean {
+    return this.split;
+  }
+
+  /** Stores an explicit choice for this workspace. */
+  setMode(mode: LayoutMode): void {
+    this.ws.layout_mode = mode;
+    this.applyMode();
+    this.host.persist();
+  }
+
+  toggleMode(): void {
+    this.setMode(this.split ? "canvas" : "split");
+  }
+
+  /** The default changed: re-resolve (a no-op for a workspace with its own choice). */
+  refreshMode(): void {
+    this.applyMode();
+  }
+
+  private applyMode(): void {
+    const want = this.mode() === "split";
+    this.layoutBtn.setAttribute("aria-pressed", String(want));
+    if (want === this.split) return;
+    this.split = want;
+    this.element.classList.toggle("canvas--split", want);
+    this.clearSelection();
+    this.tree = null;
+    if (want) {
+      this.reconcileTree();
+      for (const f of this.frames.values()) {
+        f.boxZoom = NaN;
+        f.box = null;
+        f.hold = false;
+        f.lastSplit = null;
+      }
+      this.layoutAll();
+    } else {
+      this.tiles.clear();
+      this.dividers = [];
+      this.renderDividers();
+      // Back to the free layout: the stored rects are drawn again and every pane
+      // gets the same real fit a finished resize gets (rule 14).
+      const zoom = this.view().zoom;
+      for (const [id, f] of this.frames) {
+        f.lastSplit = null;
+        f.boxZoom = NaN;
+        f.box = null;
+        this.host.paneOf(id)?.setCanvasZoom?.(zoom);
+      }
+      this.refitPanels([...this.frames.keys()]);
+    }
+    this.minimap?.update();
+    this.emitGeometry();
+  }
+
+  private storeTree(): void {
+    const json = this.tree ? serializeSplit(this.tree) : "";
+    if (json === (this.ws.split_layout ?? "")) return;
+    this.ws.split_layout = json;
+    this.host.persist();
+  }
+
+  /** Make the tree match the panel list; builds a first one from the canvas rects when none is stored. */
+  private reconcileTree(): void {
+    const list = panelList(this.ws);
+    const base =
+      this.tree ??
+      parseSplit(this.ws.split_layout ?? "") ??
+      buildFromRects(list.map((p) => ({ id: p.spec.id, x: p.x, y: p.y, w: p.w, h: p.h })));
+    this.tree = reconcile(base, list.map((p) => p.spec.id), this.host.focusedId?.() ?? null);
+    this.storeTree();
+  }
+
+  /**
+   * Split mode: put the new panel `id` into the tree next to `anchorId` (default: the
+   * focused tile), along `dir` or, without one, the anchor tile's longer side.
+   */
+  splitInsert(id: Uuid, anchorId: Uuid | null, dir: SplitDirKey | null): void {
+    if (!this.split) return;
+    if (!this.tree) this.reconcileTree();
+    if (this.tree && leaves(this.tree).includes(id)) this.tree = removeLeaf(this.tree, id);
+    const anchor = anchorId ?? this.host.focusedId?.() ?? null;
+    const a = this.areaSize();
+    const tile = (anchor && this.tiles.get(anchor)) || { x: 0, y: 0, w: a.w, h: a.h };
+    this.tree = insertLeaf(this.tree, anchor, id, dir ?? longerSide(tile));
+    this.storeTree();
+  }
+
+  private layoutTiles(): void {
+    const a = this.areaSize();
+    if (this.tree) {
+      const r = layoutSplitTree(this.tree, { x: 0, y: 0, w: a.w, h: a.h });
+      this.tiles = r.tiles;
+      this.dividers = r.dividers;
+    } else {
+      this.tiles = new Map();
+      this.dividers = [];
+    }
+    this.renderDividers();
+  }
+
+  private renderDividers(): void {
+    const shown = this.fs === null ? this.dividers : [];
+    while (this.dividerEls.length > shown.length) this.dividerEls.pop()!.remove();
+    while (this.dividerEls.length < shown.length) {
+      const i = this.dividerEls.length;
+      const d = el("div", "canvas__divider", this.element);
+      d.addEventListener("pointerdown", (ev) => this.startDivider(i, d, ev));
+      this.dividerEls.push(d);
+    }
+    shown.forEach((dv, i) => {
+      const d = this.dividerEls[i];
+      d.className = `canvas__divider canvas__divider--${dv.dir}` + (d.classList.contains("canvas__divider--drag") ? " canvas__divider--drag" : "");
+      d.style.left = `${dv.rect.x}px`;
+      d.style.top = `${dv.rect.y}px`;
+      d.style.width = `${dv.rect.w}px`;
+      d.style.height = `${dv.rect.h}px`;
+    });
+  }
+
+  private startDivider(i: number, handle: HTMLElement, ev: PointerEvent): void {
+    const d = this.dividers[i];
+    if (!d || ev.button !== 0 || !this.tree) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const o = this.element.getBoundingClientRect();
+    handle.classList.add("canvas__divider--drag");
+    this.follow(
+      (m) => {
+        if (!this.tree) return;
+        const pos = d.dir === "h" ? m.clientX - o.left : m.clientY - o.top;
+        this.tree = setRatio(this.tree, d.path, dragRatio(d.parent, d.dir, pos));
+        this.layoutAll();
+        this.emitGeometry();
+      },
+      () => {
+        handle.classList.remove("canvas__divider--drag");
+        swallowNextClick();
+        this.storeTree();
+      },
+    );
   }
 
   // ----- view ------------------------------------------------------------
@@ -273,7 +448,7 @@ export class WorkspaceCanvas {
 
   ensureVisible(id: Uuid): void {
     const f = this.frames.get(id);
-    if (!f) return;
+    if (!f || this.split) return;
     const v = this.view();
     const w: Rect = { x: (f.drawn.x - v.pan_x) / v.zoom, y: (f.drawn.y - v.pan_y) / v.zoom, w: f.drawn.w / v.zoom, h: f.drawn.h / v.zoom };
     const next = ensureVisibleView(v, w, this.areaSize());
@@ -287,6 +462,7 @@ export class WorkspaceCanvas {
   setFullscreen(id: Uuid | null): void {
     if (id !== null && !this.frames.has(id)) id = null;
     if (id === this.fs) return;
+    // The dividers hide while a panel is fullscreen and come back with the tiles.
     const prev = this.fs;
     this.fs = id;
     if (prev !== null) this.leaveFullscreen(prev, id === null);
@@ -302,7 +478,7 @@ export class WorkspaceCanvas {
 
   /** Restore a panel that was fullscreen; `toCanvas` = no other panel takes over. */
   private leaveFullscreen(prev: Uuid, toCanvas: boolean): void {
-    const zoom = this.view().zoom;
+    const zoom = this.split ? 1 : this.view().zoom;
     const pane = this.host.paneOf(prev);
     const f = this.frames.get(prev);
     if (f) f.boxZoom = NaN;
@@ -373,7 +549,7 @@ export class WorkspaceCanvas {
    * fullscreen panel, which is always at 100%.
    */
   refitAll(): void {
-    const pin = this.view().zoom !== 1;
+    const pin = !this.split && this.view().zoom !== 1;
     for (const [id, f] of this.frames) {
       if (f.wasCard || f.el.style.visibility === "hidden") continue;
       this.host.paneOf(id)?.scheduleFit({ pinGrid: pin && this.fs !== id });
@@ -428,6 +604,7 @@ export class WorkspaceCanvas {
       f.retries = 0;
       this.fillTexts(id, f);
     }
+    if (this.split) this.reconcileTree();
     this.layoutAll();
     // The fullscreen panel was closed: the panels it hid are shown again and
     // need the refit `leaveFullscreen` would have given them (rule 14).
@@ -464,7 +641,7 @@ export class WorkspaceCanvas {
       if (!ev.shiftKey && !hasMod(ev) && !this.selected.has(id)) this.clearSelection();
     }, true);
     bar.addEventListener("pointerdown", (ev) => {
-      if ((ev.target as HTMLElement).closest("button")) return;
+      if (this.split || (ev.target as HTMLElement).closest("button")) return;
       if (ev.button === 0 && (ev.shiftKey || hasMod(ev))) {
         ev.preventDefault();
         // preventDefault keeps DOM focus in the pane; blur it so Esc reaches the canvas.
@@ -484,7 +661,7 @@ export class WorkspaceCanvas {
 
     return {
       el: root, bar, title, body, card, paused, box: null, boxZoom: NaN, hold: false, reconcile: false, unmeasured: false,
-      wasCard: false, live: null, retries: 0, drawn: { x: 0, y: 0, w: 0, h: 0 },
+      wasCard: false, live: null, retries: 0, drawn: { x: 0, y: 0, w: 0, h: 0 }, lastSplit: null,
     };
   }
 
@@ -499,7 +676,7 @@ export class WorkspaceCanvas {
   }
 
   private focusPanel(id: Uuid): void {
-    if (raisePanel(this.ws, id)) {
+    if (!this.split && raisePanel(this.ws, id)) {
       const p = findPanel(this.ws, id);
       const f = this.frames.get(id);
       if (p && f && this.fs !== id) f.el.style.zIndex = String(p.z);
@@ -523,6 +700,7 @@ export class WorkspaceCanvas {
 
   private layoutAll(): void {
     let unmeasured = false;
+    if (this.split) this.layoutTiles();
     for (const p of panelList(this.ws)) {
       const f = this.frames.get(p.spec.id);
       if (f && this.layoutFrame(p, f)) unmeasured = true;
@@ -539,8 +717,9 @@ export class WorkspaceCanvas {
     const pane = this.host.paneOf(id);
     const fs = this.fs;
     const isFs = fs === id;
-    const card = !isFs && isCard(this.host.baseFontPx(), v.zoom);
     const s = f.el.style;
+    if (this.split && !isFs) return this.layoutTile(id, f, pane);
+    const card = !isFs && isCard(this.host.baseFontPx(), v.zoom);
 
     f.el.classList.toggle("canvas-panel--fullscreen", isFs);
     f.el.classList.toggle("canvas-panel--card", card);
@@ -602,6 +781,40 @@ export class WorkspaceCanvas {
     return unmeasured;
   }
 
+  /** Split mode: the frame fills its tile; the pane is fitted to it (rule 14). Never touches `ws.panels`. */
+  private layoutTile(id: Uuid, f: Frame, pane: Pane | undefined): boolean {
+    const tile = this.tiles.get(id);
+    const s = f.el.style;
+    f.el.classList.remove("canvas-panel--fullscreen", "canvas-panel--card");
+    f.body.style.visibility = "";
+    f.wasCard = false;
+    s.visibility = this.fs !== null || !tile ? "hidden" : "";
+    if (!tile) return false;
+    let unmeasured = false;
+    if (f.boxZoom !== 1) {
+      const res = pane?.setCanvasZoom?.(1);
+      if (res === "unmeasured") {
+        f.unmeasured = true;
+        unmeasured = true;
+      } else {
+        f.unmeasured = false;
+        f.boxZoom = 1;
+        f.box = null;
+      }
+    }
+    s.left = `${tile.x}px`;
+    s.top = `${tile.y}px`;
+    s.width = `${tile.w}px`;
+    s.height = `${tile.h}px`;
+    s.zIndex = "1";
+    const last = f.lastSplit;
+    const changed = !last || last.x !== tile.x || last.y !== tile.y || last.w !== tile.w || last.h !== tile.h;
+    f.drawn = { ...tile };
+    f.lastSplit = { ...tile };
+    if (changed || unmeasured) pane?.scheduleFit();
+    return unmeasured;
+  }
+
   private refreshWorldSize(p: CanvasPanel, w: number, h: number): void {
     if (Math.abs(p.w - w) < 0.5 && Math.abs(p.h - h) < 0.5) return;
     setPanelRect(this.ws, p.spec.id, { x: p.x, y: p.y, w, h });
@@ -630,10 +843,11 @@ export class WorkspaceCanvas {
       const f = this.frames.get(id);
       const pane = this.host.paneOf(id);
       if (!f || !pane?.setCanvasLive) continue;
-      const card = isCard(this.host.baseFontPx(), v.zoom);
+      const card = !this.split && isCard(this.host.baseFontPx(), v.zoom);
+      const inView = this.split ? this.tiles.has(id) : insideArea(v, p, area);
       const live =
-        v.zoom === 1 && !busy && !card &&
-        (this.fs === id || (this.fs === null && insideArea(v, p, area)));
+        (this.split || v.zoom === 1) && !busy && !card &&
+        (this.fs === id || (this.fs === null && inView));
       f.el.classList.toggle("canvas-panel--paused", !live);
       if (f.live !== live) {
         f.live = live;
@@ -645,7 +859,7 @@ export class WorkspaceCanvas {
   // ----- gestures --------------------------------------------------------
 
   private onWheel(ev: WheelEvent): void {
-    if (!(ev.ctrlKey || ev.metaKey)) return;
+    if (this.split || !(ev.ctrlKey || ev.metaKey)) return;
     ev.preventDefault();
     ev.stopPropagation();
     const o = this.element.getBoundingClientRect();
@@ -661,6 +875,7 @@ export class WorkspaceCanvas {
   }
 
   private onPanDown(ev: PointerEvent, bubble: boolean): void {
+    if (this.split) return;
     const target = ev.target as Node;
     const onBackground = target === this.element || target === (this.overlay as unknown as Node);
     const start =
@@ -705,7 +920,7 @@ export class WorkspaceCanvas {
 
   private startMove(id: Uuid, ev: PointerEvent): void {
     const p = findPanel(this.ws, id);
-    if (!p || ev.button !== 0 || this.fs === id) return;
+    if (!p || ev.button !== 0 || this.fs === id || this.split) return;
     ev.preventDefault();
     // A selected panel drags the whole selection; anything else drags alone.
     const ids = this.selected.has(id) && this.selected.size > 1 ? this.selectedIds() : [id];
@@ -760,7 +975,7 @@ export class WorkspaceCanvas {
   private startResize(id: Uuid, edge: Edge, ev: PointerEvent): void {
     const p = findPanel(this.ws, id);
     const f = this.frames.get(id);
-    if (!p || !f || ev.button !== 0 || this.fs === id) return;
+    if (!p || !f || ev.button !== 0 || this.fs === id || this.split) return;
     ev.preventDefault();
     ev.stopPropagation();
     const v = this.view();
@@ -871,7 +1086,7 @@ export class WorkspaceCanvas {
     if (down && ev.key === "Escape" && this.selected.size > 0 && !inTextInput() && this.element.getClientRects().length > 0) {
       this.clearSelection();
     }
-    if (ev.code !== "Space" || hasMod(ev)) return;
+    if (this.split || ev.code !== "Space" || hasMod(ev)) return;
     if (down) {
       if (this.spaceDown) {
         ev.preventDefault();

@@ -627,6 +627,8 @@ export class WorkspaceManager {
       minimapEnabled: () => this.config.canvas_minimap !== false,
       setMinimapEnabled: (on) => this.setCanvasMinimap(on),
       canvasSettings: () => this.config,
+      defaultLayoutMode: () => this.config.default_layout_mode ?? "",
+      focusedId: () => this.activePaneId(),
       addMemo: (at) => void this.addMemo(wsId, { center: at }),
       onCanvasContextMenu: (world, ev) =>
         showContextMenu(ev.clientX, ev.clientY, [
@@ -1598,6 +1600,9 @@ export class WorkspaceManager {
             others,
           );
     addPanel(ws, spec, rect);
+    // Split layout: the tile goes into the tree next to the anchor (right = a
+    // horizontal split, below = vertical, centre = the anchor tile's longer side).
+    canvas.splitInsert(spec.id, anchorId, place === "right" ? "h" : place === "below" ? "v" : null);
     const cache = this.paneCaches.get(ws.id)!;
     const pane = this.createPane(spec);
     cache.set(spec.id, pane);
@@ -2492,6 +2497,18 @@ export class WorkspaceManager {
     Object.assign(this.config, patch);
     this.persistDebounced();
     for (const canvas of this.canvases.values()) canvas.refreshSurface();
+  }
+
+  /// Layout mode of workspaces with no choice of their own (Settings -> Canvas).
+  setDefaultLayoutMode(mode: "canvas" | "split"): void {
+    this.config.default_layout_mode = mode;
+    this.persistDebounced();
+    for (const canvas of this.canvases.values()) canvas.refreshMode();
+  }
+
+  /// Toggle the active workspace between the free canvas and the split layout.
+  toggleSplitLayout(): void {
+    this.canvases.get(this.activeId)?.toggleMode();
   }
 
   get canvasSettings(): Readonly<Config> {

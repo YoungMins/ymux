@@ -427,6 +427,19 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
       (v) => manager.setCanvasSettings({ canvas_grid_color: v }),
     );
     toggle(t("settings.canvas.shadow"), cfg.canvas_shadow !== false, (v) => manager.setCanvasSettings({ canvas_shadow: v }));
+    const modeRow = row(t("settings.canvas.layoutMode"));
+    const modeSel = document.createElement("select");
+    modeSel.className = "settings-hex-input";
+    modeSel.style.width = "auto";
+    for (const [value, key] of [["canvas", "settings.canvas.layoutCanvas"], ["split", "settings.canvas.layoutSplit"]] as const) {
+      const opt = document.createElement("option");
+      opt.value = value;
+      opt.textContent = t(key);
+      opt.selected = (cfg.default_layout_mode === "split" ? "split" : "canvas") === value;
+      modeSel.appendChild(opt);
+    }
+    modeSel.addEventListener("change", () => manager.setDefaultLayoutMode(modeSel.value === "split" ? "split" : "canvas"));
+    modeRow.appendChild(modeSel);
   }
 
   // ── Section: General ────────────────────────────────────────────────
