@@ -150,6 +150,7 @@ function treeLabels(): TreeLabels {
     subagent: t("tree.subagent"),
     git: t("git.title"),
     token_usage: t("usage.title"),
+    memo: t("memo.title"),
   };
 }
 

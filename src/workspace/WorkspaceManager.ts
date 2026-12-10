@@ -30,6 +30,8 @@ import { EmbeddedBrowserPane } from "../browser/EmbeddedBrowserPane";
 import { FilesPane } from "../files/FilesPane";
 import { baseName } from "../files/fileModel";
 import { EditorPane } from "../editor/EditorPane";
+import { NotePane } from "../note/NotePane";
+import { clipNoteText, noteTitle } from "../note/noteModel";
 import { TokenMonitorPane } from "../tokenmonitor/TokenMonitor";
 import { GitPane } from "../git/GitPane";
 import { fileName } from "../editor/editorModel";
@@ -41,7 +43,7 @@ import type { HookDirIssue } from "../types";
 import { tabLabel } from "../terminal/tabLabel";
 import { ALIGN_ACTIONS, alignMinCount, type AlignAction } from "../canvas/align";
 import { WorkspaceCanvas, type CanvasHost } from "../canvas/WorkspaceCanvas";
-import { DEFAULT_PANEL, isPanelShown, placeAtCenter, placeBeside, type Point, type Rect } from "../canvas/geometry";
+import { DEFAULT_PANEL, MEMO_PANEL, isPanelShown, placeAtCenter, placeBeside, type Point, type Rect, type Size } from "../canvas/geometry";
 import { measureArea, migrateWorkspace } from "../canvas/migrate";
 import { panelMenuEntries } from "../canvas/panelMenu";
 import {
@@ -949,6 +951,25 @@ export class WorkspaceManager {
     if (spec.pane_kind === "token_usage") {
       return new TokenMonitorPane({ id: spec.id, title: spec.title, onFocus: () => { this.focusedPaneId = spec.id; } });
     }
+    if (spec.pane_kind === "note") {
+      return new NotePane({
+        id: spec.id,
+        text: spec.note_text ?? "",
+        color: spec.note_color ?? "",
+        onFocus: () => {
+          this.focusedPaneId = spec.id;
+        },
+        onChange: (text, color) => {
+          this.updatePaneSpec(spec.id, (p) => {
+            p.note_text = text;
+            p.note_color = color;
+          });
+          this.canvases.get(this.workspaceOfPane(spec.id) ?? -1)?.refreshTitles();
+          this.notifyTree();
+          this.persistDebounced();
+        },
+      });
+    }
     if (spec.pane_kind === "browser") {
       return new BrowserPane({
         spec,
@@ -1419,6 +1440,24 @@ export class WorkspaceManager {
     await this.insertPanel(ws, activeId, "center", spec, "new panel spawn failed");
   }
 
+  /// Add a new memo panel (`pane_kind: "note"`) to workspace `wsId` (default the
+  /// active one), centred on `center` (world coordinates) or the view centre;
+  /// `placeAtCenter` offsets it from any memo already there so they never
+  /// stack exactly. `text` seeds it (the old-notes migration).
+  async addMemo(wsId: number = this.activeId, opts?: { center?: Point; text?: string }): Promise<Uuid | null> {
+    if (wsId !== this.activeId) await this.activate(wsId);
+    const ws = this.active;
+    const spec = newPane("", null);
+    spec.pane_kind = "note";
+    spec.note_text = clipNoteText(opts?.text ?? "");
+    spec.note_color = "";
+    const ok = await this.insertPanel(ws, null, "center", spec, "memo spawn failed", {
+      size: MEMO_PANEL,
+      center: opts?.center,
+    });
+    return ok ? spec.id : null;
+  }
+
   /// The panel bar's right-click menu: fullscreen, rename, close, then
   /// whatever plan 3 registers (`registerPanelMenu`).
   private showPanelFrameMenu(id: Uuid, ev: MouseEvent): void {
@@ -1527,6 +1566,7 @@ export class WorkspaceManager {
     place: "right" | "below" | "center",
     spec: PaneSpec,
     failure: string,
+    at?: { size?: Size; center?: Point },
   ): Promise<boolean> {
     const canvas = this.canvases.get(ws.id);
     if (!canvas) return false;
@@ -1537,8 +1577,8 @@ export class WorkspaceManager {
       anchor && place !== "center"
         ? placeBeside({ x: anchor.x, y: anchor.y, w: anchor.w, h: anchor.h }, place, others)
         : placeAtCenter(
-            canvas.viewportCenterWorld(),
-            anchor ? { w: anchor.w, h: anchor.h } : DEFAULT_PANEL,
+            at?.center ?? canvas.viewportCenterWorld(),
+            at?.size ?? (anchor ? { w: anchor.w, h: anchor.h } : DEFAULT_PANEL),
             others,
           );
     addPanel(ws, spec, rect);
@@ -1567,6 +1607,8 @@ export class WorkspaceManager {
   tabLabelFor(paneId: Uuid): string {
     const spec = this.getPaneSpec(paneId);
     if (spec?.pane_kind === "token_usage") return spec.title || t("usage.title");
+    // A memo shows its first line.
+    if (spec?.pane_kind === "note") return spec.title || noteTitle(spec.note_text ?? "", t("memo.title"));
     // A files pane has no shell or process: its label is the folder it shows.
     if (spec?.pane_kind === "files") {
       return spec.title || (spec.cwd ? baseName(spec.cwd) : t("files.title"));
@@ -3064,6 +3106,7 @@ export class WorkspaceManager {
       subagent: t("tree.subagent"),
       git: t("git.title"),
       token_usage: t("usage.title"),
+      memo: t("memo.title"),
     };
   }
 

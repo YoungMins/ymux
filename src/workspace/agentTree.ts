@@ -1,6 +1,7 @@
 // Pure model behind the workspace panel's Workspace › Pane › Agent tree.
 // No DOM, no IPC: WorkspacePanel renders whatever `buildAgentTree` returns.
 
+import { noteTitle } from "../note/noteModel";
 import type {
   AgentSnapshot,
   AgentSource,
@@ -53,6 +54,8 @@ export interface TreeLabels {
   /// A git pane with no repository yet (`git.title`).
   git: string;
   token_usage?: string;
+  /// A memo with no text (`memo.title`).
+  memo?: string;
 }
 
 /// The backend can't know a process-only agent's status; the pane's own
@@ -81,6 +84,7 @@ export function effectiveLeadStatus(
 
 export function paneLabel(spec: PaneSpec, labels: TreeLabels): string {
   if (spec.pane_kind === "token_usage") return spec.title || labels.token_usage || "AI token usage";
+  if (spec.pane_kind === "note") return spec.title || noteTitle(spec.note_text ?? "", labels.memo ?? "Memo");
   if ((spec.pane_kind ?? "terminal") === "terminal") {
     return spec.title || spec.shell || labels.terminal;
   }

@@ -16,6 +16,8 @@ export type Edge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 
 export const FALLBACK_AREA: Size = { w: 1600, h: 900 };
 export const DEFAULT_PANEL: Size = { w: 800, h: 500 };
+/** A new memo panel (a sticky note, not a terminal). */
+export const MEMO_PANEL: Size = { w: 260, h: 220 };
 
 const MAX_STEPS = 64;
 
