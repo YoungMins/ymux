@@ -97,6 +97,13 @@ export class PromptQueues {
     return e.items.length;
   }
 
+  /// The tag of the prompt that would be delivered next, when it is tagged and
+  /// not already mid-delivery.
+  headTag(id: Uuid): string | undefined {
+    const e = this.panes.get(id);
+    return e && !e.pending ? e.items[0]?.tag : undefined;
+  }
+
   list(id: Uuid): readonly string[] {
     return (this.panes.get(id)?.items ?? []).map((i) => i.text);
   }

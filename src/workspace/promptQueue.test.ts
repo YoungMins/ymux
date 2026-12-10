@@ -233,6 +233,14 @@ describe("tagged items", () => {
     q.claim("p", "ready", () => false, 0);
     expect(q.settle("p", "retry", 1)).toBeUndefined();
   });
+  it("headTag_is_the_next_tagged_item_and_none_once_claimed", () => {
+    const q = new PromptQueues();
+    q.add("p", "a", "link:1");
+    expect(q.headTag("p")).toBe("link:1");
+    q.claim("p", "ready", () => false, 0);
+    expect(q.headTag("p")).toBeUndefined();
+    expect(q.headTag("other")).toBeUndefined();
+  });
   it("dropTagged_skips_the_item_being_delivered", () => {
     const q = new PromptQueues();
     q.add("p", "a", "link:1");

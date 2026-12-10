@@ -12,6 +12,11 @@ describe("i18n completeness (rule 7)", () => {
     expect(langDir("ja")).toBe("ltr");
   });
 
+  it("has every link string in all 13 languages", () => {
+    expect(t("links.stopAll")).toBe("Stop all links");
+    expect(translationGaps("links.")).toEqual([]);
+  });
+
   it("has every files pane string in all 13 languages", () => {
     expect(t("files.title")).toBe("Files");
     expect(translationGaps("files.")).toEqual([]);

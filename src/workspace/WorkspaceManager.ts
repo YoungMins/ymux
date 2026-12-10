@@ -21,7 +21,7 @@ import type {
 } from "../types";
 import { defaultActivity, defaultSummarizer } from "../settings/activityModel";
 import { listen as tauriListen } from "@tauri-apps/api/event";
-import { api, describeError, fsApi, gitApi } from "../ipc/bridge";
+import { api, canvasApi, describeError, fsApi, gitApi } from "../ipc/bridge";
 import { TerminalPane, type PendingPromptState } from "../terminal/TerminalPane";
 import { clampFontSize, DEFAULT_FONT_SIZE } from "./fontSize";
 import { BrowserPane } from "../browser/BrowserPane";
@@ -137,6 +137,11 @@ import { paintPaneFlags } from "./paneFlags";
 import { openQueueDialog } from "./queueDialog";
 import { AgentClocks, type AgentClock } from "./agentTiming";
 import { paneEvents } from "../canvas/events";
+import { wireLinks, type LinkControl } from "../canvas/linkWiring";
+import { LinkRouter, type LinkView } from "../canvas/linkRouter";
+import { linkRefusal, patchLink, withLink, withoutLink, type LinkRefusal } from "../canvas/linkModel";
+import { registerPanelMenu } from "../canvas/panelMenu";
+import type { AgentLink } from "../types";
 import { claudeTurnEnds, codexTurnEnded } from "../canvas/turnEnd";
 import { accountRestartCommand, launchableAgents, switchAccountCommand } from "./agentLaunch";
 import { handoffStep, type Handoff } from "./handoff";
@@ -267,6 +272,9 @@ export class WorkspaceManager {
   /// to another pane, or a workspace switch. No payload; read
   /// `activePaneId()`. The file dock subscribes.
   private activePaneListeners = new Set<() => void>();
+  /// Agent links: router + pane-event wiring, and who watches link changes.
+  private linkCtl: LinkControl;
+  private linkListeners = new Set<() => void>();
 
   constructor(
     private host: HTMLElement,
@@ -275,6 +283,29 @@ export class WorkspaceManager {
   ) {
     this.config = config;
     this.shells = shells;
+    this.linkCtl = wireLinks(
+      {
+        linksOfPane: (id) => this.linksOfPane(id),
+        titleOf: (id) => this.tabLabelFor(id),
+        enqueueTagged: (id, text, tag) => this.enqueueTagged(id, text, tag),
+        dropTaggedPrompts: (pred) => this.dropTaggedPrompts(pred),
+        fetchAnswer: (id, since) => canvasApi.lastAnswer(id, since),
+      },
+      paneEvents,
+    );
+    this.linkCtl.router.onChange(() => this.fireLinksChange());
+    registerPanelMenu((id) =>
+      this.findPaneById(id) instanceof TerminalPane
+        ? [
+            {
+              label: t("links.start"),
+              disabled: !this.canStartLinkConversation(id),
+              onSelect: () => void this.startLinkConversation(id),
+            },
+            { label: t("links.stopAll"), onSelect: () => this.stopAllLinks() },
+          ]
+        : [],
+    );
     setAccountsList(config.accounts ?? []);
     // The AUTO badge (and its answer log) lives in the title row.
     onAutoContinueChange(() => this.refreshAccountTitles());
@@ -2492,6 +2523,99 @@ export class WorkspaceManager {
     return true;
   }
 
+  // ── Agent links ───────────────────────────────────────────────────────────
+
+  private fireLinksChange(): void {
+    for (const cb of [...this.linkListeners]) cb();
+  }
+
+  onLinksChange(cb: () => void): () => void {
+    this.linkListeners.add(cb);
+    return () => {
+      this.linkListeners.delete(cb);
+    };
+  }
+
+  linksOf(wsId: number): readonly AgentLink[] {
+    return this.config.workspaces.find((w) => w.id === wsId)?.links ?? [];
+  }
+
+  private linksOfPane(paneId: Uuid): readonly AgentLink[] {
+    const wsId = this.workspaceOfPane(paneId);
+    return wsId === null ? [] : this.linksOf(wsId);
+  }
+
+  private setLinks(wsId: number, next: AgentLink[]): void {
+    const ws = this.config.workspaces.find((w) => w.id === wsId);
+    if (!ws) return;
+    ws.links = next;
+    this.persistDebounced();
+    this.fireLinksChange();
+  }
+
+  /// Link `from` -> `to` (same workspace). Null on success, else why not.
+  createLink(from: Uuid, to: Uuid): LinkRefusal | null {
+    const wsId = this.workspaceOfPane(from);
+    if (wsId === null || wsId !== this.workspaceOfPane(to)) return "not-terminal";
+    const links = this.linksOf(wsId);
+    const refusal = linkRefusal(links, from, to, (id) => this.findPaneById(id) instanceof TerminalPane);
+    if (refusal) return refusal;
+    this.setLinks(wsId, withLink(links, from, to, crypto.randomUUID()));
+    return null;
+  }
+
+  private linkWorkspace(id: string): { wsId: number; link: AgentLink } | null {
+    for (const ws of this.config.workspaces) {
+      const link = (ws.links ?? []).find((l) => l.id === id);
+      if (link) return { wsId: ws.id, link };
+    }
+    return null;
+  }
+
+  updateLink(id: string, patch: { enabled?: boolean; max_rounds?: number }): void {
+    const found = this.linkWorkspace(id);
+    if (!found) return;
+    this.setLinks(found.wsId, patchLink(this.linksOf(found.wsId), id, patch));
+    if (patch.enabled === false) this.linkCtl.endChainOf(found.link.from, "stopped");
+  }
+
+  deleteLink(id: string): void {
+    const found = this.linkWorkspace(id);
+    if (!found) return;
+    this.linkCtl.endChainOf(found.link.from, "stopped");
+    this.setLinks(found.wsId, withoutLink(this.linksOf(found.wsId), id));
+  }
+
+  resetLinkRounds(id: string): void {
+    this.linkCtl.router.resetRounds(id);
+  }
+
+  linkView(id: string): LinkView {
+    return this.linkCtl.router.view(id);
+  }
+
+  canStartLinkConversation(paneId: Uuid): boolean {
+    return !!this._agents[paneId]?.lead && this.linksOfPane(paneId).some((l) => l.enabled && l.from === paneId);
+  }
+
+  async startLinkConversation(paneId: Uuid): Promise<void> {
+    if (!this.canStartLinkConversation(paneId)) return;
+    const text = await askText(t("links.startPrompt"));
+    if (text === null || text.trim() === "") return;
+    if (!this.linkCtl.start(paneId, text)) {
+      showToast(fill(t("links.queueFull"), { pane: this.tabLabelFor(paneId) }));
+    }
+  }
+
+  startLinkConversationFocused(): void {
+    const id = this.activePaneId();
+    if (id) void this.startLinkConversation(id);
+  }
+
+  stopAllLinks(): void {
+    this.linkCtl.stopAll();
+  }
+
   /// Cancel queued prompts whose tag `pred` accepts (never one mid-delivery).
   dropTaggedPrompts(pred: (tag: string) => boolean): void {
     for (const id of this.promptQueues.dropTagged(pred)) this.queueChanged(id);
@@ -2537,6 +2661,12 @@ export class WorkspaceManager {
   private pumpQueue(paneId: Uuid): void {
     const pane = this.findPaneById(paneId);
     if (!(pane instanceof TerminalPane)) return;
+    // A link hop whose chain ended (or whose pane the human took over) is never pasted.
+    const head = this.promptQueues.headTag(paneId);
+    if (head !== undefined && LinkRouter.isLinkTag(head) && !this.linkCtl.router.liveTag(head)) {
+      this.dropTaggedPrompts((t) => t === head);
+      paneEvents.emit({ kind: "tagged-prompt-delivered", paneId, tag: head, sent: false, at: Date.now() });
+    }
     const text = this.promptQueues.claim(
       paneId,
       this.queuePhaseOf(paneId),
@@ -2689,6 +2819,9 @@ export class WorkspaceManager {
   // ── Attention inbox ───────────────────────────────────────────────────────
 
   private forgetInbox(paneId: Uuid): void {
+    const dropped = this.linkCtl.router.forgetPane(paneId);
+    this.dropTaggedPrompts((t) => dropped.includes(t) || (LinkRouter.isLinkTag(t) && !this.linkCtl.router.liveTag(t)));
+    this.fireLinksChange();
     this.promptQueues.forget(paneId);
     this.handoffs.delete(paneId);
     this.syncQueueTimer();

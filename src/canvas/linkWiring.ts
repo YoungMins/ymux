@@ -1,0 +1,149 @@
+// Glue between pane events, the pure LinkRouter and the prompt queue.
+// Deliveries are queued prompts (never "user input"); every router call is
+// followed by a sweep that drops queued link prompts of chains that ended.
+import type { AgentLink, LastAnswerReply, Uuid } from "../types";
+import type { PaneEventBus } from "./events";
+import { LinkRouter, type LinkState } from "./linkRouter";
+
+export interface LinkHost {
+  /** The links of the pane's workspace. */
+  linksOfPane(paneId: Uuid): readonly AgentLink[];
+  titleOf(paneId: Uuid): string;
+  enqueueTagged(paneId: Uuid, text: string, tag: string): boolean;
+  dropTaggedPrompts(pred: (tag: string) => boolean): void;
+  fetchAnswer(paneId: Uuid, sinceMs: number): Promise<LastAnswerReply>;
+}
+
+export const POLL_INTERVAL_MS = 300;
+export const POLL_TOTAL_MS = 3000;
+/** One `canvas_last_answer` call that never resolves counts as stale after this long. */
+export const FETCH_TIMEOUT_MS = 10_000;
+
+const STALE: LastAnswerReply = { kind: "stale" };
+
+/** First reply that is not `stale` wins; a rejected fetch counts as `stale`. */
+export async function pollAnswer(
+  fetch: () => Promise<LastAnswerReply>,
+  sleep: (ms: number) => Promise<void>,
+): Promise<LastAnswerReply> {
+  const tries = POLL_TOTAL_MS / POLL_INTERVAL_MS + 1;
+  for (let i = 0; i < tries; i++) {
+    if (i > 0) await sleep(POLL_INTERVAL_MS);
+    let reply: LastAnswerReply;
+    try {
+      reply = await fetch();
+    } catch {
+      reply = STALE;
+    }
+    if (reply.kind !== "stale") return reply;
+  }
+  return STALE;
+}
+
+export function withTimeout(p: Promise<LastAnswerReply>, ms: number): Promise<LastAnswerReply> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => resolve(STALE), ms);
+    p.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(timer);
+        reject(e);
+      },
+    );
+  });
+}
+
+export interface LinkControl {
+  readonly router: LinkRouter;
+  start(paneId: Uuid, prompt: string): boolean;
+  stopAll(): void;
+  endChainOf(paneId: Uuid, state?: LinkState): void;
+  dispose(): void;
+}
+
+export function wireLinks(
+  host: LinkHost,
+  bus: PaneEventBus,
+  router: LinkRouter = new LinkRouter(() => crypto.randomUUID()),
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+): LinkControl {
+  const sweep = (dropped: readonly string[] = []): void => {
+    host.dropTaggedPrompts((t) => LinkRouter.isLinkTag(t) && (dropped.includes(t) || !router.liveTag(t)));
+  };
+  // Panes whose answer is being read, and those whose turn ended meanwhile.
+  const reading = new Set<Uuid>();
+  const again = new Set<Uuid>();
+
+  const handleTurn = async (paneId: Uuid): Promise<void> => {
+    const plan = router.turnEnded(paneId, host.linksOfPane(paneId));
+    if (!plan.read) return;
+    const reply = await pollAnswer(() => withTimeout(host.fetchAnswer(paneId, plan.sinceMs), FETCH_TIMEOUT_MS), sleep);
+    const out = router.answer(paneId, reply, host.linksOfPane(paneId), host.titleOf);
+    if (out.kind === "deliver") {
+      for (const d of out.deliveries) {
+        if (!host.enqueueTagged(d.to, d.text, d.tag)) {
+          sweep(router.endChainOf(paneId, "stopped"));
+          break;
+        }
+      }
+    }
+    sweep();
+  };
+
+  const onTurnEnded = async (paneId: Uuid): Promise<void> => {
+    if (reading.has(paneId)) {
+      // The turn ended while the previous read was in flight: read again after it.
+      again.add(paneId);
+      return;
+    }
+    reading.add(paneId);
+    try {
+      do {
+        again.delete(paneId);
+        try {
+          await handleTurn(paneId);
+        } catch (e) {
+          console.error("link turn handling failed", e);
+          break;
+        }
+      } while (again.has(paneId));
+    } finally {
+      reading.delete(paneId);
+      again.delete(paneId);
+    }
+  };
+
+  const unsubs = [
+    bus.subscribe("agent-turn-ended", (e) => void onTurnEnded(e.paneId)),
+    bus.subscribe("user-input", (e) => sweep(router.humanInput(e.paneId))),
+    bus.subscribe("tagged-prompt-delivered", (e) => {
+      if (LinkRouter.isLinkTag(e.tag)) sweep(router.delivered(e.tag, e.sent, e.at));
+    }),
+  ];
+
+  return {
+    router,
+    start(paneId, prompt) {
+      const s = router.start(paneId, prompt, host.linksOfPane(paneId));
+      sweep(s.dropped);
+      if (!host.enqueueTagged(paneId, s.text, s.tag)) {
+        sweep(router.endChainOf(paneId, "stopped"));
+        return false;
+      }
+      return true;
+    },
+    stopAll() {
+      router.stopAll();
+      host.dropTaggedPrompts(LinkRouter.isLinkTag);
+    },
+    endChainOf(paneId, state) {
+      sweep(router.endChainOf(paneId, state));
+    },
+    dispose() {
+      for (const u of unsubs) u();
+    },
+  };
+}

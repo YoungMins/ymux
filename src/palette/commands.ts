@@ -89,6 +89,16 @@ export function builtinCommands(manager: WorkspaceManager): CommandDef[] {
       action: () => manager.toggleBroadcast(),
     },
     {
+      id: "links.start",
+      label: () => t("links.start"),
+      action: () => manager.startLinkConversationFocused(),
+    },
+    {
+      id: "links.stopAll",
+      label: () => t("links.stopAll"),
+      action: () => manager.stopAllLinks(),
+    },
+    {
       id: "pane.autoContinue",
       label: () => t("autoContinue.command"),
       action: async () => {

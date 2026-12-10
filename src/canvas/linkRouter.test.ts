@@ -276,4 +276,39 @@ describe("LinkRouter", () => {
       expect(r.turnEnded("B", links)).toEqual({ read: false });
     });
   });
+  describe("every dropped hop is returned", () => {
+    const yesA = (l: readonly AgentLink[], from: string, at: number) => {
+      r.turnEnded(from, l);
+      return deliveries(r.answer(from, ans("x\n[ymux-reply: yes]", at), l, () => from));
+    };
+    it("start_returns_the_hops_of_the_chain_it_replaces", () => {
+      const s = r.start("A", "Go", links);
+      r.delivered(s.tag, true, 100);
+      const d = yesA(links, "A", 150)[0];
+      expect(r.start("A", "Again", links).dropped).toEqual([d.tag]);
+      expect(r.start("A", "Third", links).dropped).toEqual([]);
+    });
+    it("human_input_returns_the_hops_of_a_chain_it_empties", () => {
+      const s = r.start("A", "Go", links);
+      r.delivered(s.tag, true, 100);
+      const d = yesA(links, "A", 150)[0];
+      expect(r.humanInput("A")).toEqual([d.tag]);
+    });
+    it("a_delivery_that_steals_a_member_returns_the_stolen_chains_hops", () => {
+      const l = withLink(withLink(withLink([], "A", "B", "L1"), "A", "C", "L3"), "D", "B", "L4");
+      const s = r.start("A", "Go", l);
+      r.delivered(s.tag, true, 100);
+      const [tB, tC] = yesA(l, "A", 150).map((d) => d.tag);
+      r.delivered(tB, true, 200);
+      const s2 = r.start("D", "Go", l);
+      r.delivered(s2.tag, true, 210);
+      const dB = yesA(l, "D", 250)[0];
+      expect(r.delivered(dB.tag, true, 300)).toEqual([tC]);
+      expect(r.liveTag(tC)).toBe(false);
+    });
+    it("a_failed_start_paste_returns_the_chains_hops", () => {
+      const s = r.start("A", "Go", links);
+      expect(r.delivered(s.tag, false, 1)).toEqual([]);
+    });
+  });
 });

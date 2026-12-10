@@ -83,32 +83,35 @@ export class LinkRouter {
       dropped.push(tag);
       if (this.view(p.linkId).state === "in-flight") this.setView(p.linkId, { state: "idle" });
     }
-    this.leave(paneId, false);
+    dropped.push(...this.leave(paneId, false));
     return dropped;
   }
 
-  start(paneId: Uuid, prompt: string, links: readonly AgentLink[]): { text: string; tag: string } {
+  /** `dropped`: undelivered hops of the chain this start replaced, for the caller to drop. */
+  start(
+    paneId: Uuid,
+    prompt: string,
+    links: readonly AgentLink[],
+  ): { text: string; tag: string; dropped: string[] } {
     this.remember(links);
-    this.leave(paneId, true);
+    const dropped = this.leave(paneId, true);
     const id = this.newId();
     this.chains.set(id, { id, members: new Set([paneId]), left: new Set() });
     this.chainOf.set(paneId, id);
     for (const l of links) this.views.set(l.id, { rounds: 0, state: "idle" });
     this.emit();
-    return { text: withRules(prompt), tag: `link:${id}:start:${paneId}` };
+    return { text: withRules(prompt), tag: `link:${id}:start:${paneId}`, dropped };
   }
 
   /** Removes a pane's chain entirely (whole chain), or just the pane. */
-  private leave(paneId: Uuid, wholeChain: boolean): void {
+  private leave(paneId: Uuid, wholeChain: boolean): string[] {
     const cid = this.chainOf.get(paneId);
-    if (cid === undefined) return;
-    if (wholeChain) this.endChain(cid);
-    else {
-      const c = this.chains.get(cid);
-      c?.members.delete(paneId);
-      this.forgetPaneClocks(paneId);
-      if (c && c.members.size === 0) this.endChain(cid);
-    }
+    if (cid === undefined) return [];
+    if (wholeChain) return this.endChain(cid);
+    const c = this.chains.get(cid);
+    c?.members.delete(paneId);
+    this.forgetPaneClocks(paneId);
+    return c && c.members.size === 0 ? this.endChain(cid) : [];
   }
 
   private parseTag(tag: string): { chain: string; link: string; to: Uuid } | null {
@@ -123,29 +126,31 @@ export class LinkRouter {
     return !!t && !!c && !c.left.has(t.to);
   }
 
-  delivered(tag: string, sent: boolean, now: number): void {
+  /** A queued hop was pasted (or not). Returns the hops of any chain this ended, to drop. */
+  delivered(tag: string, sent: boolean, now: number): string[] {
     const t = this.parseTag(tag);
-    if (!t) return;
+    if (!t) return [];
     const chain = this.chains.get(t.chain);
-    if (!chain) return;
+    if (!chain) return [];
     this.pending.delete(tag);
     if (chain.left.has(t.to)) {
       if (t.link !== "start" && this.view(t.link).state === "in-flight") this.setView(t.link, { state: "idle" });
       this.emit();
-      return;
+      return [];
     }
     if (!sent) {
-      this.endChain(t.chain);
+      const dropped = this.endChain(t.chain);
       this.emit();
-      return;
+      return dropped;
     }
     const prior = this.chainOf.get(t.to);
-    if (prior !== undefined && prior !== t.chain) this.leave(t.to, true);
+    const dropped = prior !== undefined && prior !== t.chain ? this.leave(t.to, true) : [];
     this.chains.get(t.chain)!.members.add(t.to);
     this.chainOf.set(t.to, t.chain);
     this.sentAt.set(t.to, now);
     if (t.link !== "start" && this.view(t.link).state === "in-flight") this.setView(t.link, { state: "idle" });
     this.emit();
+    return dropped;
   }
 
   turnEnded(paneId: Uuid, links: readonly AgentLink[]): TurnPlan {
