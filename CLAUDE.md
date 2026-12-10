@@ -16,7 +16,7 @@ ymux/
 │       ├── main.rs             # Entry point (desktop only)
 │       ├── lib.rs              # Library crate (all modules)
 │       ├── commands.rs         # Tauri IPC commands (desktop)
-│       ├── activity/           # Opt-in activity log: hook/Codex events -> worker (redact, git stat, per-day JSONL store, hub); ActivityTap fed by hook_http (pure; runtime.rs is desktop)
+│       ├── activity/           # Opt-in activity log: hook/Codex events -> worker (redact, git stat, per-day JSONL store, hub); ActivityTap fed by hook_http; tail.rs: Codex rollout tail, emits `codex-turn-ended` / `codex-tail-ended` (pure; runtime.rs is desktop)
 │       ├── accounts.rs         # Per-pane AI-CLI accounts: effective account -> CLAUDE_CONFIG_DIR / CODEX_HOME env at PTY spawn, managed_dirs layout under `~/.ymux` (new) or `<config>/accounts` (old), removal roots + in-use check (pure; folder create/trash commands in settings.rs)
 │       ├── agent_binding.rs    # Which conversation a pane's agent process runs: hook / sessions pid file / argv / transcript sources, most exact first (pure)
 │       ├── agent_launch.rs     # Top-bar "+" launcher: agent CLI table, permission-bypass flags, login-shell PATH detection (detect_agents)
@@ -77,7 +77,7 @@ ymux/
 │   ├── terminal/           # TerminalPane + HotKeyBar + bottomAnchor (bottom-anchored prompt), menuDetect (menu detection for remote answer/peek and the dialog check), pathLinks (clickable paths: pathRow -> pathMatch -> pathProbe -> pathOpen); paste, ime, dropPaths, shellQuote, paneStatus, tabLabel, resumePlan (resume vs replay on spawn), restoreGuard/scrollbackPersist, viewportSync, pinnedGrid (the FitAddon's inverse: the grid a box holds, for the canvas zoom pin)
 │   ├── browser/            # BrowserPane (iframe) + NativeBrowserPane
 │   ├── layout/             # LayoutTree (legacy `root` tree: read by canvas migration and written once for a new workspace's `root`) + Pane interface
-│   ├── canvas/             # Canvas workspaces: geometry (pure: transforms, zoom, placement, card threshold, visibility), panels (pure: panel list ops, links dropped with their panel), migrate (root tree → panels, once, area size), panelMenu (context-menu extension registry), WorkspaceCanvas (DOM: frames, pan/zoom, cards, fullscreen, SVG overlay, `onDispose`), agent links: events (pane event bus: turn ended, user input, tagged prompt delivered), linkProtocol (delivery wrapper + `[ymux-reply: yes|no]` parser, pure), linkModel (add/remove/patch/refusals, pure), linkRouter (chains, rounds, states; pure) + linkWiring (router <-> pane events <-> prompt queue, `canvas_last_answer` poll with a 3 s deadline), linkGeometry (arrow anchors/path/badge, pure), LinkLayer (DOM: arrows in the overlay, connector handles, popover, stop-all button)
+│   ├── canvas/             # Canvas workspaces: geometry (pure: transforms, zoom, placement, card threshold, visibility, `snapMove`/`snapResize`: edge/centre-line then 8 px grid snap, `Alt` bypasses; known limit: a resized terminal panel rounds to whole cells, so an edge snap can leave up to one cell of gap), minimapModel (pure) + Minimap (DOM; `canvas_minimap` in `config/model.rs`, hidden while a panel is fullscreen), panels (pure: panel list ops, links dropped with their panel), migrate (root tree → panels, once, area size), panelMenu (context-menu extension registry), WorkspaceCanvas (DOM: frames, pan/zoom, cards, fullscreen, SVG overlay, `onDispose`), agent links: events (pane event bus: turn ended, user input, tagged prompt delivered), linkProtocol (delivery wrapper + `[ymux-reply: yes|no]` parser with `to="A, B"`, peer labels and the per-link instruction line, pure), linkLabels (peer labels, pure), linkModel (add/remove/patch/refusals, instruction up to 500 chars, pure), linkRouter (chains, rounds, states, the `unknown-recipient` stop; pure), linkLog (conversation timeline ring buffer, 300 per workspace, memory only, pure) + LinkTimeline (DOM), codexTurns (`CodexTurnGate`: exact Codex turn end from `codex-turn-ended` vs the quiet-decay fallback, pure) + turnEnd + linkWiring (router <-> pane events <-> prompt queue, `canvas_last_answer` poll with a 3 s deadline), linkGeometry (arrow anchors/path/badge, pure), LinkLayer (DOM: arrows in the overlay, connector handles, popover, stop-all button)
 │   ├── palette/            # Command Palette (Ctrl+Shift+P)
 │   ├── menu/               # Terminal right-click context menu (ContextMenu.ts)
 │   ├── notes/              # Per-workspace notes overlay (NotesOverlay.ts)
@@ -620,7 +620,17 @@ send data to hosts the user names. The rules:
   second candidate and so unbinds the pane until the app or the Codex process
   restarts (by design: fail closed). A guessed Codex session IS auto-resumed
   with the pane's startup flags (`outcome_for`; pre-existing policy,
-  unchanged). A background
+  unchanged). **The tail runs whether or not the activity log is on**:
+  `activity::runtime::codex_tick` tails every tracker-bound Codex session
+  because the canvas links need the exact turn end; only `tap.offer` (capture)
+  stays behind the opt-in. A `task_complete` or `turn_aborted` record emits
+  `codex-turn-ended {pane_id, session_id, turn_id}` (no text), and a pane
+  leaving the tail emits `codex-tail-ended {pane_id}`; a newly seen pane starts
+  at the file end (no backfill). The page (`canvas/codexTurns.ts`) keeps the
+  quiet-decay turn end as a fallback: immediate until an exact end was seen for
+  that (pane, Codex session), then delayed 15 s (`FALLBACK_DELAY_MS`) and
+  cancelled by an exact end; exact ends are deduplicated per (pane, turn), and
+  `codex-tail-ended` resets the seen state. A background
   `codex app-server` / `exec-server` / `exec` / `mcp-server` process
   (`agent_binding::is_background_codex`) is not a competing author in
   `scan::other_agents`, since ChatGPT and the Claude Code plugin keep those
@@ -689,11 +699,25 @@ relay server (protocol: `yMux-Server/PROTOCOL.md`). A paired phone can list
 agent panes, read a pane's screen, read a pane's agent conversation (`chat`)
 and, if the owner switched it on, the pictures in it (`image`), answer a menu
 option, send Escape and send a prompt, which, if the owner switched it on, may
-carry pictures the phone uploaded (`upload`). That is all: there is no
-op for raw keys, new or closed panes, or reading files (the only file op is
+carry pictures the phone uploaded (`upload`), and start (capability `prompt`)
+or stop (capability `respond`) a conversation between linked agents (`link`).
+That is all: there is no op for raw keys, new or closed panes, creating,
+editing or deleting links, or reading files (the only file op is
 `upload` of JPEG/PNG pictures for a prompt), and an unknown op is
 `unknown_op`. Code is `src-tauri/src/remote/`.
 
+- **`link` starts or stops a link chain, nothing else.** Fields: `pane`,
+  `action` (`start` with `text`, or `stop`; there is no `stop_all`). The engine
+  checks the capability per action, `clean_prompt` is applied to the text, and a
+  `start` whose first non-blank character is `!` is `refused` in Rust, without
+  asking the page (same rule as `prompt`; the page can never answer `refused`).
+  The page executes it through `WorkspaceManager.startLinkChain` (the router's
+  `start` plus the prompt queue) and `stopLinkChainsOf`. Results are checked per
+  action in `clip::link_reply`: start -> `started|none|busy|gone|failed`, stop
+  -> `stopped|none|gone|failed`. `list` panes carry `links: {out, active}`
+  (numbers and booleans only), rebuilt field by field in `clip::panes`. An
+  accepted `link` is an individual audit line like the other writes. The phone
+  needs an up-to-date yMux-Server web app to show the buttons.
 - **The relay is not trusted, even to read.** Every body between a paired
   device and this desktop is sealed with that device's *link key* (AES-256-GCM,
   fresh random 96-bit nonce per message, the §1 additional-data strings,
