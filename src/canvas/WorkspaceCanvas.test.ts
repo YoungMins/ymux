@@ -49,6 +49,8 @@ beforeEach(() => {
     onClosePanel: vi.fn(),
     onToggleFullscreen: vi.fn(),
     onPanelContextMenu: vi.fn(),
+    minimapEnabled: () => true,
+    setMinimapEnabled: vi.fn(),
   };
 });
 

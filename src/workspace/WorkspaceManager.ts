@@ -610,6 +610,8 @@ export class WorkspaceManager {
         this.toggleFullscreenFocused();
       },
       onPanelContextMenu: (id, ev) => this.showPanelFrameMenu(id, ev),
+      minimapEnabled: () => this.config.canvas_minimap !== false,
+      setMinimapEnabled: (on) => this.setCanvasMinimap(on),
     };
   }
 
@@ -2375,6 +2377,13 @@ export class WorkspaceManager {
       }
     }
     this.persistDebounced();
+  }
+
+  /// Show/hide the canvas minimap on every workspace canvas and persist it.
+  setCanvasMinimap(on: boolean): void {
+    this.config.canvas_minimap = on;
+    this.persistDebounced();
+    for (const canvas of this.canvases.values()) canvas.refreshMinimap();
   }
 
   get bottomAnchor(): boolean {

@@ -26,6 +26,8 @@ export interface CanvasHost {
   onClosePanel(id: Uuid): void;
   onToggleFullscreen(id: Uuid): void;
   onPanelContextMenu(id: Uuid, ev: MouseEvent): void;
+  minimapEnabled(): boolean;
+  setMinimapEnabled(on: boolean): void;
 }
 
 const BAR_H = 22;
@@ -293,6 +295,9 @@ export class WorkspaceCanvas {
     if (typeof requestAnimationFrame === "function") requestAnimationFrame(done);
     else setTimeout(done, 16);
   }
+
+  /** Re-read the minimap setting and redraw it. Filled in by the minimap task. */
+  refreshMinimap(): void {}
 
   /**
    * Refit every panel that is shown: not hidden behind a fullscreen panel, not

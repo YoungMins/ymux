@@ -71,6 +71,10 @@ pub struct Config {
     /// so no `CONFIG_VERSION` bump.
     #[serde(default = "default_bottom_anchor")]
     pub bottom_anchor: bool,
+    /// Show the canvas minimap. User setting, copied in `merge_layouts_from`;
+    /// additive with a serde default, no `CONFIG_VERSION` bump.
+    #[serde(default = "default_true")]
+    pub canvas_minimap: bool,
     #[serde(default = "default_paste_image_retention_hours")]
     pub paste_image_retention_hours: u32,
     /// Base directory under which ymux creates git worktrees for panes opened
@@ -342,6 +346,7 @@ impl Default for Config {
             notify_on_bell: true,
             persist_scrollback: true,
             bottom_anchor: true,
+            canvas_minimap: true,
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: default_font_size(),
@@ -452,6 +457,7 @@ impl Config {
         self.notify_on_bell = incoming.notify_on_bell;
         self.persist_scrollback = incoming.persist_scrollback;
         self.bottom_anchor = incoming.bottom_anchor;
+        self.canvas_minimap = incoming.canvas_minimap;
         self.paste_image_retention_hours = incoming.paste_image_retention_hours;
         self.worktree_base_dir = incoming.worktree_base_dir;
         self.font_size = incoming.font_size;
@@ -1210,6 +1216,36 @@ mod tests {
     }
 
     #[test]
+    fn canvas_minimap_defaults_true_when_absent() {
+        let parsed: Config = toml::from_str("version = 7\n").expect("parse");
+        assert!(parsed.canvas_minimap);
+    }
+
+    #[test]
+    fn canvas_minimap_roundtrips_false() {
+        let config = Config {
+            canvas_minimap: false,
+            ..Config::default()
+        };
+        let toml_str = toml::to_string_pretty(&config).expect("serialize");
+        let loaded: Config = toml::from_str(&toml_str).expect("deserialize");
+        assert!(!loaded.canvas_minimap);
+    }
+
+    #[test]
+    fn merge_layouts_carries_canvas_minimap() {
+        let mut backend = Config::default();
+        assert!(backend.canvas_minimap);
+        backend.merge_layouts_from(Config {
+            canvas_minimap: false,
+            ..Config::default()
+        });
+        assert!(!backend.canvas_minimap);
+        backend.merge_layouts_from(Config::default());
+        assert!(backend.canvas_minimap);
+    }
+
+    #[test]
     fn paste_image_retention_hours_defaults_to_24_when_absent() {
         let toml_str = "version = 5\nactive_workspace = 1\n";
         let parsed: Config = toml::from_str(toml_str).expect("deserialize");
@@ -1704,6 +1740,7 @@ mod tests {
             notify_on_bell: true,
             persist_scrollback: true,
             bottom_anchor: true,
+            canvas_minimap: true,
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -1725,6 +1762,7 @@ mod tests {
             notify_on_bell: true,
             persist_scrollback: true,
             bottom_anchor: true,
+            canvas_minimap: true,
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -1803,6 +1841,7 @@ mod tests {
             notify_on_bell: true,
             persist_scrollback: true,
             bottom_anchor: true,
+            canvas_minimap: true,
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -1844,6 +1883,7 @@ mod tests {
             notify_on_bell: true,
             persist_scrollback: true,
             bottom_anchor: true,
+            canvas_minimap: true,
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -1988,6 +2028,7 @@ shell = "PowerShell 7"
             notify_on_bell: true,
             persist_scrollback: true,
             bottom_anchor: true,
+            canvas_minimap: true,
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -2026,6 +2067,7 @@ shell = "PowerShell 7"
             notify_on_bell: true,
             persist_scrollback: true,
             bottom_anchor: true,
+            canvas_minimap: true,
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -2106,6 +2148,7 @@ shell = "PowerShell 7"
             notify_on_bell: true,
             persist_scrollback: true,
             bottom_anchor: true,
+            canvas_minimap: true,
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -2496,6 +2539,7 @@ shell = "PowerShell 7"
             notify_on_bell: true,
             persist_scrollback: true,
             bottom_anchor: true,
+            canvas_minimap: true,
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,

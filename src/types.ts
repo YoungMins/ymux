@@ -149,6 +149,8 @@ export interface Config {
   /// Draw short terminal content against the pane's bottom edge (the prompt
   /// sits on the last row). See `src/terminal/bottomAnchor.ts`.
   bottom_anchor: boolean;
+  /// Show the canvas minimap. Absent means true (Rust serde default).
+  canvas_minimap?: boolean;
   paste_image_retention_hours: number;
   worktree_base_dir: string;
   /// Terminal font size in CSS pixels, shared by every pane.
