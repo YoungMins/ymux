@@ -54,11 +54,20 @@ describe("pollAnswer", () => {
   it("poll_starts_no_fetch_after_the_total_elapsed", async () => {
     let t = 0;
     const fetch = vi.fn(async () => {
-      t += 1500;
+      t += 1600;
       return { kind: "stale" } as const;
     });
     expect(await pollAnswer(fetch, sleep, () => t)).toEqual({ kind: "stale" });
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+  it("poll_allows_the_attempt_at_exactly_the_total", async () => {
+    let t = 0;
+    const fetch = vi.fn(async () => {
+      t += 1500;
+      return { kind: "stale" } as const;
+    });
+    await pollAnswer(fetch, sleep, () => t);
+    expect(fetch).toHaveBeenCalledTimes(3);
   });
   it("poll_returns_the_first_real_answer", async () => {
     const replies: LastAnswerReply[] = [{ kind: "stale" }, { kind: "stale" }, ANSWER_YES];

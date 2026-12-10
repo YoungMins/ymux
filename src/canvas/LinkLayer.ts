@@ -60,6 +60,7 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
   let popover: { el: HTMLElement; close: () => void } | null = null;
   let disposed = false;
   let frame = 0;
+  let cancelDrag: (() => void) | null = null;
 
   const local = (ev: PointerEvent): Pt => {
     const o = canvas.overlay.getBoundingClientRect();
@@ -81,10 +82,23 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
     const a: Pt = { x: hr.left + hr.width / 2 - o.left, y: hr.top + hr.height / 2 - o.top };
     const draw = (b: Pt): void => temp.setAttribute("d", linkPath(a, b));
     draw(local(down));
-    followPointer(
-      (ev) => draw(local(ev)),
+    let target: HTMLElement | null = null;
+    const mark = (id: string | null): void => {
+      const el = id === null ? null : canvas.panelFrame(id);
+      if (el === target) return;
+      target?.classList.remove("canvas-panel--link-target");
+      target = el;
+      target?.classList.add("canvas-panel--link-target");
+    };
+    cancelDrag = followPointer(
+      (ev) => {
+        draw(local(ev));
+        mark(canvas.hitTestPanel(ev.clientX, ev.clientY));
+      },
       (ev) => {
         temp.remove();
+        mark(null);
+        cancelDrag = null;
         if (!ev) return;
         swallowNextClick();
         const over = canvas.hitTestPanel(ev.clientX, ev.clientY);
@@ -124,6 +138,8 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
     const links = manager.linksOf(wsId);
     stopBtn.disabled = links.length === 0;
     group.replaceChildren();
+    // Arrows over a fullscreen terminal are noise.
+    group.style.display = canvas.fullscreenId() === null ? "" : "none";
     for (const l of links) {
       const from = canvas.panelRect(l.from);
       const to = canvas.panelRect(l.to);
@@ -232,6 +248,7 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
     disposed = true;
     if (frame) cancelAnimationFrame(frame);
     for (const off of offs) off();
+    cancelDrag?.();
     closePopover();
     for (const h of handles.values()) h.remove();
     handles.clear();

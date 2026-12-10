@@ -231,16 +231,19 @@ export class LinkRouter {
     return dropped;
   }
 
-  /** Typing runs per keystroke: false when it changes nothing (no chain, no hop to the pane, no counters to reset). */
+  /** Typing runs per keystroke: false when it changes nothing. A live chain may still reach the pane later, so it must be marked left first. */
   private humanInputMatters(paneId: Uuid): boolean {
     if (this.chainOf.has(paneId)) return true;
     for (const p of this.pending.values()) if (p.to === paneId) return true;
+    let inLink = false;
     for (const [id, e] of this.ends) {
       if (e.from !== paneId && e.to !== paneId) continue;
-      if (e.to === paneId && this.chainOf.has(e.from)) return true;
+      inLink = true;
       const v = this.view(id);
       if (v.rounds !== 0 || v.state !== "idle") return true;
     }
+    if (!inLink) return false;
+    for (const c of this.chains.values()) if (!c.left.has(paneId)) return true;
     return false;
   }
 

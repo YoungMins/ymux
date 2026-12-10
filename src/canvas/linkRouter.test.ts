@@ -176,6 +176,27 @@ describe("LinkRouter", () => {
     r.humanInput("A");
     expect(k).toBe(1);
   });
+  it("typing_in_a_pane_two_hops_ahead_still_keeps_the_chain_out_of_it", () => {
+    const l = withLink(withLink([], "A", "B", "L1"), "B", "C", "L2");
+    const s = r.start("A", "Go", l);
+    r.delivered(s.tag, true, 100);
+    r.turnEnded("A", l);
+    const d = deliveries(r.answer("A", ans("x\n[ymux-reply: yes]", 150), l, () => "A"))[0];
+    r.delivered(d.tag, true, 200);
+    r.humanInput("C"); // C is neither a member nor a target yet
+    expect(r.turnEnded("B", l)).toEqual({ read: true, sinceMs: 200 });
+    expect(r.answer("B", ans("y\n[ymux-reply: yes]", 250), l, () => "B")).toEqual({ kind: "stop", reason: "left" });
+  });
+  it("repeated_typing_is_silent_once_the_pane_is_marked_left", () => {
+    const l = withLink(withLink([], "A", "B", "L1"), "B", "C", "L2");
+    r.start("A", "Go", l);
+    let k = 0;
+    r.onChange(() => k++);
+    r.humanInput("C");
+    expect(k).toBe(1);
+    r.humanInput("C");
+    expect(k).toBe(1);
+  });
   it("view_is_idle_for_unknown_and_onChange_fires", () => {
     expect(r.view("zz")).toEqual({ rounds: 0, state: "idle" });
     let k = 0;

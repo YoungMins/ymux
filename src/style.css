@@ -151,7 +151,8 @@ body,
   width: 100%;
   height: 100%;
   pointer-events: none;
-  z-index: 0;
+  /* Above every panel (z < FULLSCREEN_Z 1000000), below the toolbar (2000000). */
+  z-index: 1500000;
 }
 
 .canvas__toolbar {
@@ -4683,3 +4684,15 @@ button.toast:hover { border-color: var(--accent); }
 }
 
 .link-popover button:hover { background: var(--bg-hover); }
+
+/* Bridge the gap between the panel edge and the connector so hover persists. */
+.canvas-link-handle::before {
+  content: "";
+  position: absolute;
+  right: 100%;
+  top: -8px;
+  bottom: -8px;
+  width: 16px;
+}
+
+.canvas-panel--link-target { outline: 2px solid var(--accent); outline-offset: -2px; }
