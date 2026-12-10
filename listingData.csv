@@ -1,9 +1,9 @@
 ﻿Field,ID,Type (Type),default,en-us,ko-kr,ja-jp,zh-cn,hi-in,es-es,fr-fr,ar-sa,pt-br,ru-ru,tr-tr,de-de,vi-vn
 Description,2,Text,,"yMux is a lightweight terminal multiplexer for Windows, inspired by tmux. It lets you split one window into as many terminals as you need, save those layouts, and come back to exactly where you left off.
 
-LAYOUTS THAT PERSIST Split any pane horizontally or vertically, as deep as you like. Every pane remembers its shell, working directory and an optional startup command, and every workspace keeps its own layout across restarts. Terminal scrollback is saved too, so your output is still there after you reopen the app.
+LAYOUTS THAT PERSIST Every workspace is a free canvas of panels. Each panel remembers its shell, working directory and an optional startup command, and every workspace keeps its layout across restarts. Terminal scrollback is saved too, so your output is still there after you reopen the app.
 
-ALL YOUR SHELLS yMux detects Command Prompt, Windows PowerShell, PowerShell 7, Git Bash and your WSL distributions automatically. When you split a pane, the new one opens in the directory your shell is in right now, not the one it started in.
+ALL YOUR SHELLS yMux detects Command Prompt, Windows PowerShell, PowerShell 7, Git Bash and your WSL distributions automatically. When you add a panel beside the focused one, the new one opens in the directory your shell is in right now, not the one it started in.
 
 NUMBERED WORKSPACES Switch workspaces with Ctrl+Alt+1 to 9 and add as many as you need. Panes keep running while you switch away, so REPLs, servers and log tails never die.
 
@@ -23,24 +23,24 @@ MORE THAN A TERMINAL
 Side panel with a file browser and AI usage view
 Built-in text editor and git log / branch / worktree view
 Browser panes next to your terminals
-Command palette (Ctrl+Shift+P), pane tabs, pane zoom and scrollback search
+Command palette (Ctrl+Shift+P), pane zoom and scrollback search
 Clickable links and file paths in terminal output
 Paste text and images straight into the terminal
-Per-workspace notes and a live CPU / RAM status bar
+Coloured memo panels (sticky notes) and a live CPU / RAM status bar
 Close to tray and keep everything running
 Customizable theme, syntax colors and keyboard shortcuts
 Available in 13 languages
 PRIVATE BY DESIGN yMux has no sign-up, no analytics and no telemetry. Your layouts, scrollback and settings stay on your PC. The optional activity log sends data only to the webhooks you add yourself.
 
-FREE CANVAS AND AGENT LINKS Every workspace is a free canvas: place panels anywhere, zoom and pan, snap panels to each other (hold Alt to place freely) and find your way with a minimap. Draw an arrow from one agent to another to let two agents hold a conversation: when the first ends a turn with a reply tag, its answer is delivered to the next, with a round limit, a note for each link, an exact turn end for Claude Code and Codex, and a conversation timeline. Start or stop a conversation from your phone.
+FREE CANVAS AND AGENT LINKS Every workspace is a free canvas: place panels anywhere, zoom and pan, snap panels to each other (hold Alt to place freely) and find your way with a minimap. Draw an arrow from one agent to another to let two agents hold a conversation: when the first ends a turn with a reply tag, its answer is delivered to the next, with a round limit, a note for each link, an exact turn end for Claude Code and Codex, and a conversation timeline. Start or stop a conversation from your phone. Select several panels to move them together, or to align, distribute and arrange them in a grid. Add coloured memo panels (sticky notes) and choose the canvas colours in Settings.
 
 REMOTE CONTROL Remote server (off by default): watch and steer your agents from your phone through a yMux-Server relay that you host yourself on your own HTTPS domain. From the phone's browser (it installs as a web app) you see every agent and its status, read an agent's screen, answer menus and permission questions, stop an agent and send prompts. For Claude Code and Codex, the phone shows the conversation as chat, with formatted tables and code blocks, and a switch brings back the plain screen view; it can be turned off in Settings. Pictures from the conversation can be shown on the phone too (off by default, switched on in Settings), and the phone lists panes grouped by workspace. Each phone gets one of three access levels: view only, view and answer, or view, answer and prompt. This computer alone authorises every command. Everything between phone and computer is end-to-end encrypted, so the relay cannot read it.
 
 yMux is free and open source: https://github.com/YoungMins/ymux","yMux는 tmux에서 영감을 받은 Windows용 경량 터미널 멀티플렉서입니다. 하나의 화면을 필요한 만큼 여러 터미널로 나누고, 그 레이아웃을 저장해 두었다가 중단했던 지점에서 그대로 다시 시작할 수 있습니다.
 
-유지되는 레이아웃 창을 가로 또는 세로로 원하는 만큼 깊게 나눌 수 있습니다. 모든 창은 셸, 작업 디렉터리, 선택적 시작 명령을 기억하며, 각 워크스페이스는 재시작 후에도 자신의 레이아웃을 유지합니다. 터미널 스크롤백도 함께 저장되므로 앱을 다시 열어도 출력 내용이 그대로 남아 있습니다.
+유지되는 레이아웃 모든 워크스페이스는 패널을 자유롭게 놓는 캔버스입니다. 각 패널은 셸, 작업 디렉터리, 선택적 시작 명령을 기억하며, 각 워크스페이스는 재시작 후에도 자신의 레이아웃을 유지합니다. 터미널 스크롤백도 함께 저장되므로 앱을 다시 열어도 출력 내용이 그대로 남아 있습니다.
 
-모든 셸 지원 yMux는 명령 프롬프트, Windows PowerShell, PowerShell 7, Git Bash, WSL 배포판을 자동으로 감지합니다. 창을 나누면 셸이 처음 시작된 위치가 아니라 지금 있는 디렉터리에서 새 창이 열립니다.
+모든 셸 지원 yMux는 명령 프롬프트, Windows PowerShell, PowerShell 7, Git Bash, WSL 배포판을 자동으로 감지합니다. 포커스된 패널 옆에 패널을 추가하면 셸이 처음 시작된 위치가 아니라 지금 있는 디렉터리에서 새 패널이 열립니다.
 
 번호별 워크스페이스 Ctrl+Alt+1부터 9까지로 워크스페이스를 전환하고, 필요한 만큼 추가할 수 있습니다. 다른 워크스페이스로 이동해도 창은 계속 실행되므로 REPL, 서버, 로그 모니터링이 중단되지 않습니다.
 
@@ -60,24 +60,24 @@ yMux를 다시 시작한 뒤에도 Claude Code와 Codex 세션을 이어서 진�
 파일 브라우저와 AI 사용량 보기를 갖춘 사이드 패널
 내장 텍스트 편집기와 git 로그 / 브랜치 / worktree 보기
 터미널 옆에 나란히 두는 브라우저 창
-명령 팔레트(Ctrl+Shift+P), 창 탭, 창 확대, 스크롤백 검색
+명령 팔레트(Ctrl+Shift+P), 창 확대, 스크롤백 검색
 터미널 출력의 링크와 파일 경로를 클릭해서 열기
 텍스트와 이미지를 터미널에 바로 붙여넣기
-워크스페이스별 메모와 실시간 CPU / RAM 상태 표시줄
+색상 메모 패널(스티커 메모)과 실시간 CPU / RAM 상태 표시줄
 트레이로 닫아 모든 작업을 계속 실행
 테마, 구문 색상, 키보드 단축키 사용자 지정
 13개 언어 지원
 설계부터 프라이버시를 우선합니다 yMux에는 가입, 분석, 원격 측정이 없습니다. 레이아웃, 스크롤백, 설정은 모두 내 PC에만 저장됩니다. 선택 사항인 작업 기록은 직접 추가한 웹훅으로만 데이터를 보냅니다.
 
-자유 캔버스와 에이전트 연결 모든 워크스페이스는 자유 캔버스입니다. 패널을 원하는 곳에 놓고, 확대하고 이동하고, 패널끼리 서로 맞붙이고(Alt를 누르고 있으면 자유롭게 배치), 미니맵으로 위치를 찾습니다. 한 에이전트에서 다른 에이전트로 화살표를 그리면 두 에이전트가 대화를 나눕니다. 첫 번째 에이전트가 답장 태그와 함께 턴을 마치면 그 답변이 다음 에이전트에게 전달되며, 라운드 제한, 연결마다 메모, Claude Code와 Codex의 정확한 턴 종료 감지, 대화 타임라인을 지원합니다. 휴대폰에서 대화를 시작하거나 중지할 수도 있습니다.
+자유 캔버스와 에이전트 연결 모든 워크스페이스는 자유 캔버스입니다. 패널을 원하는 곳에 놓고, 확대하고 이동하고, 패널끼리 서로 맞붙이고(Alt를 누르고 있으면 자유롭게 배치), 미니맵으로 위치를 찾습니다. 한 에이전트에서 다른 에이전트로 화살표를 그리면 두 에이전트가 대화를 나눕니다. 첫 번째 에이전트가 답장 태그와 함께 턴을 마치면 그 답변이 다음 에이전트에게 전달되며, 라운드 제한, 연결마다 메모, Claude Code와 Codex의 정확한 턴 종료 감지, 대화 타임라인을 지원합니다. 휴대폰에서 대화를 시작하거나 중지할 수도 있습니다. 여러 패널을 선택해 함께 옮기거나 정렬, 균등 배치, 격자 배치를 할 수 있습니다. 색상 메모 패널(스티커 메모)을 추가하고 설정에서 캔버스 색을 고를 수 있습니다.
 
 원격 제어 원격 서버(기본값은 꺼짐): 직접 운영하는 HTTPS 도메인의 yMux-Server 릴레이를 거쳐, 휴대폰에서 에이전트를 확인하고 조작할 수 있습니다. 휴대폰 브라우저(웹 앱으로 설치 가능)에서 모든 에이전트와 상태를 보고, 에이전트 화면을 읽고, 메뉴와 권한 질문에 답하고, 에이전트를 중지하고, 프롬프트를 보낼 수 있습니다. Claude Code와 Codex는 대화를 채팅 형태로 보여 주며 표와 코드 블록도 보기 좋게 표시되고, 스위치로 기존 화면 보기로 돌아갈 수 있습니다. 설정에서 끌 수도 있습니다. 대화 속 사진도 휴대폰에서 볼 수 있고(기본값은 꺼짐, 설정에서 켭니다), 휴대폰은 pane을 작업공간별로 묶어 보여 줍니다. 휴대폰마다 세 가지 접근 수준(보기만, 보기와 응답, 보기·응답·프롬프트 전송) 중 하나를 정합니다. 모든 명령은 이 컴퓨터만 승인합니다. 휴대폰과 컴퓨터 사이의 내용은 종단 간 암호화되어 릴레이도 읽을 수 없습니다.
 
 yMux는 무료 오픈 소스입니다: https://github.com/YoungMins/ymux","yMuxは、tmuxにインスパイアされた Windows 向けの軽量ターミナルマルチプレクサです。1つのウィンドウを必要なだけ複数のターミナルに分割し、そのレイアウトを保存して、中断したところからそのまま再開できます。
 
-保持されるレイアウト ペインは水平・垂直を問わず、好きなだけ深く分割できます。各ペインはシェル、作業ディレクトリ、任意のスタートアップ コマンドを記憶し、各ワークスペースは再起動後も独自のレイアウトを保ちます。ターミナルのスクロールバックも保存されるため、アプリを開き直しても出力がそのまま残ります。
+保持されるレイアウト すべてのワークスペースは、パネルを自由に置けるキャンバスです。各パネルはシェル、作業ディレクトリ、任意のスタートアップ コマンドを記憶し、各ワークスペースは再起動後も独自のレイアウトを保ちます。ターミナルのスクロールバックも保存されるため、アプリを開き直しても出力がそのまま残ります。
 
-あらゆるシェルに対応 yMuxは、コマンド プロンプト、Windows PowerShell、PowerShell 7、Git Bash、WSL ディストリビューションを自動で検出します。ペインを分割すると、シェルを起動した場所ではなく、現在シェルがいるディレクトリで新しいペインが開きます。
+あらゆるシェルに対応 yMuxは、コマンド プロンプト、Windows PowerShell、PowerShell 7、Git Bash、WSL ディストリビューションを自動で検出します。フォーカス中のパネルの隣にパネルを追加すると、シェルを起動した場所ではなく、現在シェルがいるディレクトリで新しいパネルが開きます。
 
 番号付きワークスペース Ctrl+Alt+1 から 9 でワークスペースを切り替え、必要なだけ追加できます。切り替えている間もペインは動き続けるので、REPL、サーバー、ログの監視が止まることはありません。
 
@@ -97,24 +97,24 @@ yMuxを再起動したあとも、Claude Code と Codex のセッションを再
 ファイル ブラウザーと AI 使用量ビューを備えたサイドパネル
 内蔵テキスト エディターと、git のログ / ブランチ / worktree ビュー
 ターミナルの隣に並べられるブラウザー ペイン
-コマンドパレット(Ctrl+Shift+P)、ペイン タブ、ペインのズーム、スクロールバック検索
+コマンドパレット(Ctrl+Shift+P)、ペインのズーム、スクロールバック検索
 ターミナル出力内のリンクやファイル パスをクリックして開く
 テキストや画像をターミナルに直接貼り付け
-ワークスペースごとのメモと、CPU / RAM をリアルタイム表示するステータス バー
+色付きのメモ パネル（付箋）と、CPU / RAM をリアルタイム表示するステータス バー
 トレイに格納して、すべてを実行したままにできる
 テーマ、シンタックス カラー、キーボード ショートカットをカスタマイズ可能
 13 言語に対応
 設計段階からプライバシーを重視 yMuxには、サインアップも、分析も、テレメトリもありません。レイアウト、スクロールバック、設定はすべてお使いの PC の中に保存されます。オプションのアクティビティ ログは、ご自身で追加した Webhook にのみデータを送信します。
 
-フリーキャンバスとエージェント連携 すべてのワークスペースはフリーキャンバスです。パネルを好きな場所に置き、ズームやパンができ、パネル同士を吸着させ（Alt を押している間は自由に配置）、ミニマップで位置を見失いません。あるエージェントから別のエージェントへ矢印を引くと、2 つのエージェントが会話できます。最初のエージェントが返信タグ付きでターンを終えると、その回答が次のエージェントに届けられます。ラウンド数の上限、リンクごとのメモ、Claude Code と Codex の正確なターン終了検出、会話のタイムラインも備えています。会話の開始と停止はスマートフォンからも行えます。
+フリーキャンバスとエージェント連携 すべてのワークスペースはフリーキャンバスです。パネルを好きな場所に置き、ズームやパンができ、パネル同士を吸着させ（Alt を押している間は自由に配置）、ミニマップで位置を見失いません。あるエージェントから別のエージェントへ矢印を引くと、2 つのエージェントが会話できます。最初のエージェントが返信タグ付きでターンを終えると、その回答が次のエージェントに届けられます。ラウンド数の上限、リンクごとのメモ、Claude Code と Codex の正確なターン終了検出、会話のタイムラインも備えています。会話の開始と停止はスマートフォンからも行えます。複数のパネルを選択して一緒に動かしたり、整列・等間隔配置・グリッド配置したりできます。色付きのメモ パネル（付箋）を追加でき、キャンバスの色は設定で選べます。
 
 リモート操作 リモートサーバー（初期設定はオフ）: ご自身の HTTPS ドメインで運用する yMux-Server のリレーを通じて、スマートフォンからエージェントを確認・操作できます。 スマートフォンのブラウザー（Web アプリとしてインストール可能）で、すべてのエージェントと状態の確認、エージェント画面の閲覧、メニューや権限の質問への応答、エージェントの停止、プロンプトの送信ができます。 Claude Code と Codex では、会話が表やコードブロックを整えたチャット形式で表示され、切り替えで従来の画面表示に戻せます。設定でオフにすることもできます。 会話の中の画像もスマートフォンで表示でき（初期設定はオフ、設定でオンにします）、スマートフォンではペインがワークスペースごとにまとまって並びます。 スマートフォンごとに 3 つのアクセスレベル（表示のみ、表示と応答、表示・応答・プロンプト送信）から選べます。すべてのコマンドは、このコンピューターだけが承認します。 スマートフォンとコンピューターの間の内容はエンドツーエンドで暗号化され、リレーは読み取れません。
 
 yMuxは無料のオープン ソースです: https://github.com/YoungMins/ymux","yMux 是一款受 tmux 启发、适用于 Windows 的轻量级终端复用器。你可以把一个窗口拆分成任意数量的终端，保存这些布局，下次打开时从上次离开的地方继续。
 
-布局持久保存 窗格可水平或垂直拆分，层数不限。每个窗格都会记住自己的 shell、工作目录和可选的启动命令，每个工作区在重启后也会保留各自的布局。终端滚动缓冲区同样会被保存，重新打开应用后，之前的输出依然都在。
+布局持久保存 每个工作区都是可自由摆放面板的画布。每个面板都会记住自己的 shell、工作目录和可选的启动命令，每个工作区在重启后也会保留各自的布局。终端滚动缓冲区同样会被保存，重新打开应用后，之前的输出依然都在。
 
-支持所有 Shell yMux 会自动检测命令提示符、Windows PowerShell、PowerShell 7、Git Bash 以及你的 WSL 发行版。拆分窗格时，新窗格会在 shell 当前所在的目录中打开，而不是它最初启动时的目录。
+支持所有 Shell yMux 会自动检测命令提示符、Windows PowerShell、PowerShell 7、Git Bash 以及你的 WSL 发行版。在当前面板旁添加面板时，新面板会在 shell 当前所在的目录中打开，而不是它最初启动时的目录。
 
 编号工作区 使用 Ctrl+Alt+1 到 9 切换工作区，可按需添加任意多个。切换离开后，窗格仍在继续运行，REPL、服务器和日志监控都不会中断。
 
@@ -134,24 +134,24 @@ yMuxは無料のオープン ソースです: https://github.com/YoungMins/ymux"
 侧边栏提供文件浏览器和 AI 用量视图
 内置文本编辑器，以及 git 日志 / 分支 / worktree 视图
 浏览器窗格可与终端并排使用
-命令面板(Ctrl+Shift+P)、窗格标签页、窗格缩放和滚动缓冲区搜索
+命令面板(Ctrl+Shift+P)、窗格缩放和滚动缓冲区搜索
 可点击终端输出中的链接和文件路径
 可将文本和图像直接粘贴到终端
-每个工作区独立的备忘笔记，以及实时显示 CPU / RAM 的状态栏
+彩色备忘面板（便签），以及实时显示 CPU / RAM 的状态栏
 关闭到托盘，所有任务继续运行
 可自定义主题、语法颜色和键盘快捷键
 支持 13 种语言
 隐私优先的设计 yMux 没有注册，没有数据分析，也没有遥测。你的布局、滚动缓冲区和设置都只保存在你自己的电脑上。可选的活动日志只会把数据发送到你自己添加的 webhook。
 
-自由画布与智能体连接 每个工作区都是一块自由画布：可将面板放在任意位置，缩放和平移，让面板彼此吸附（按住 Alt 可自由摆放），并用小地图辨认位置。从一个智能体向另一个智能体画一条箭头，就能让两个智能体展开对话：第一个智能体带着回复标签结束一轮后，它的回答会交给下一个智能体，并支持轮数上限、每条连接的备注、对 Claude Code 和 Codex 的精确回合结束检测，以及对话时间线。还可以在手机上开始或停止对话。
+自由画布与智能体连接 每个工作区都是一块自由画布：可将面板放在任意位置，缩放和平移，让面板彼此吸附（按住 Alt 可自由摆放），并用小地图辨认位置。从一个智能体向另一个智能体画一条箭头，就能让两个智能体展开对话：第一个智能体带着回复标签结束一轮后，它的回答会交给下一个智能体，并支持轮数上限、每条连接的备注、对 Claude Code 和 Codex 的精确回合结束检测，以及对话时间线。还可以在手机上开始或停止对话。可选中多个面板一起移动，或进行对齐、均匀分布和网格排列；还可添加彩色备忘面板（便签），并在设置中选择画布颜色。
 
 远程控制 远程服务器（默认关闭）：通过你自己在 HTTPS 域名上运行的 yMux-Server 中继，用手机查看并控制智能体。 在手机浏览器（可安装为网页应用）中，可以查看所有智能体及其状态、阅读智能体的屏幕、回答菜单和权限提问、停止智能体，以及发送提示。 对于 Claude Code 和 Codex，手机会以聊天形式显示对话，表格和代码块也有排版，还可切换回原来的屏幕视图；也可以在设置中关闭。 对话中的图片也可以在手机上显示（默认关闭，在设置中开启），手机还会按工作区分组列出窗格。 每部手机有三种访问级别：仅查看、查看并回应、查看回应并发送提示。所有命令都只由这台电脑批准。 手机与电脑之间的内容经过端到端加密，中继服务器无法读取。
 
 yMux 免费且开源：https://github.com/YoungMins/ymux","yMux, tmux से प्रेरित Windows के लिए एक हल्का टर्मिनल मल्टीप्लेक्सर है। इससे आप एक विंडो को जितने चाहें उतने टर्मिनलों में बाँट सकते हैं, उन लेआउट को सेव कर सकते हैं, और ठीक वहीं से दोबारा शुरू कर सकते हैं जहाँ आपने छोड़ा था।
 
-हमेशा बने रहने वाले लेआउट किसी भी पेन को क्षैतिज या ऊर्ध्वाधर रूप में जितनी गहराई तक चाहें बाँटें। हर पेन अपना शेल, वर्किंग डायरेक्टरी और वैकल्पिक स्टार्टअप कमांड याद रखता है, और हर वर्कस्पेस रीस्टार्ट के बाद भी अपना लेआउट बनाए रखता है। टर्मिनल स्क्रॉलबैक भी सेव होता है, इसलिए ऐप दोबारा खोलने पर आपका आउटपुट वैसा ही मिलता है।
+हमेशा बने रहने वाले लेआउट हर वर्कस्पेस एक फ़्री कैनवास है, जिस पर पैनल कहीं भी रखे जा सकते हैं। हर पैनल अपना शेल, वर्किंग डायरेक्टरी और वैकल्पिक स्टार्टअप कमांड याद रखता है, और हर वर्कस्पेस रीस्टार्ट के बाद भी अपना लेआउट बनाए रखता है। टर्मिनल स्क्रॉलबैक भी सेव होता है, इसलिए ऐप दोबारा खोलने पर आपका आउटपुट वैसा ही मिलता है।
 
-आपके सभी शेल yMux, कमांड प्रॉम्प्ट, Windows PowerShell, PowerShell 7, Git Bash और आपके WSL डिस्ट्रीब्यूशन को अपने आप पहचान लेता है। पेन बाँटने पर नया पेन उसी डायरेक्टरी में खुलता है जिसमें शेल अभी है, उसमें नहीं जहाँ से वह शुरू हुआ था।
+आपके सभी शेल yMux, कमांड प्रॉम्प्ट, Windows PowerShell, PowerShell 7, Git Bash और आपके WSL डिस्ट्रीब्यूशन को अपने आप पहचान लेता है। फ़ोकस वाले पैनल के बगल में नया पैनल जोड़ने पर वह उसी डायरेक्टरी में खुलता है जिसमें शेल अभी है, उसमें नहीं जहाँ से वह शुरू हुआ था।
 
 क्रमांकित वर्कस्पेस Ctrl+Alt+1 से 9 तक से वर्कस्पेस बदलें, और ज़रूरत के हिसाब से जितने चाहें जोड़ें। दूसरे वर्कस्पेस में जाने पर भी पेन चलते रहते हैं, इसलिए REPL, सर्वर और लॉग मॉनिटरिंग कभी बंद नहीं होते।
 
@@ -171,24 +171,24 @@ yMux रीस्टार्ट करने के बाद Claude Code औ�
 फ़ाइल ब्राउज़र और AI उपयोग व्यू वाला साइड पैनल
 बिल्ट-इन टेक्स्ट एडिटर और git लॉग / ब्रांच / worktree व्यू
 टर्मिनल के बगल में ब्राउज़र पेन
-कमांड पैलेट (Ctrl+Shift+P), पेन टैब, पेन ज़ूम और स्क्रॉलबैक सर्च
+कमांड पैलेट (Ctrl+Shift+P), पेन ज़ूम और स्क्रॉलबैक सर्च
 टर्मिनल आउटपुट में क्लिक करने योग्य लिंक और फ़ाइल पाथ
 टेक्स्ट और इमेज सीधे टर्मिनल में पेस्ट करें
-हर वर्कस्पेस के लिए अलग नोट्स और लाइव CPU / RAM स्टेटस बार
+रंगीन मेमो पैनल (स्टिकी नोट) और लाइव CPU / RAM स्टेटस बार
 ट्रे में बंद करें और सब कुछ चलता रहने दें
 थीम, सिंटैक्स रंग और कीबोर्ड शॉर्टकट अपने हिसाब से बदलें
 13 भाषाओं में उपलब्ध
 डिज़ाइन से ही निजी yMux में कोई साइन-अप, एनालिटिक्स या टेलीमेट्री नहीं है। आपके लेआउट, स्क्रॉलबैक और सेटिंग आपके PC पर ही रहती हैं। वैकल्पिक एक्टिविटी लॉग डेटा केवल उन वेबहुक पर भेजता है जिन्हें आप खुद जोड़ते हैं।
 
-फ़्री कैनवास और एजेंट लिंक हर वर्कस्पेस एक फ़्री कैनवास है: पैनलों को कहीं भी रखें, ज़ूम और पैन करें, पैनलों को एक-दूसरे से स्नैप करें (खुली जगह पर रखने के लिए Alt दबाए रखें) और मिनीमैप से अपनी जगह पहचानें। एक एजेंट से दूसरे एजेंट तक तीर खींचें, ताकि दो एजेंट आपस में बातचीत कर सकें: जब पहला एजेंट रिप्लाई टैग के साथ अपना टर्न पूरा करता है, तो उसका जवाब अगले एजेंट तक पहुँचा दिया जाता है। इसमें राउंड की सीमा, हर लिंक के लिए नोट, Claude Code और Codex के लिए सटीक टर्न-समाप्ति और बातचीत की टाइमलाइन भी है। बातचीत को अपने फ़ोन से शुरू या बंद करें।
+फ़्री कैनवास और एजेंट लिंक हर वर्कस्पेस एक फ़्री कैनवास है: पैनलों को कहीं भी रखें, ज़ूम और पैन करें, पैनलों को एक-दूसरे से स्नैप करें (खुली जगह पर रखने के लिए Alt दबाए रखें) और मिनीमैप से अपनी जगह पहचानें। एक एजेंट से दूसरे एजेंट तक तीर खींचें, ताकि दो एजेंट आपस में बातचीत कर सकें: जब पहला एजेंट रिप्लाई टैग के साथ अपना टर्न पूरा करता है, तो उसका जवाब अगले एजेंट तक पहुँचा दिया जाता है। इसमें राउंड की सीमा, हर लिंक के लिए नोट, Claude Code और Codex के लिए सटीक टर्न-समाप्ति और बातचीत की टाइमलाइन भी है। बातचीत को अपने फ़ोन से शुरू या बंद करें। कई पैनल चुनकर उन्हें साथ में खिसकाएँ, या संरेखित करें, बराबर दूरी पर रखें और ग्रिड में सजाएँ। रंगीन मेमो पैनल (स्टिकी नोट) जोड़ें और सेटिंग में कैनवास के रंग चुनें।
 
 रिमोट कंट्रोल रिमोट सर्वर (डिफ़ॉल्ट रूप से बंद): अपने HTTPS डोमेन पर चलाए गए yMux-Server रिले के ज़रिए अपने फ़ोन से एजेंट देखें और उन्हें नियंत्रित करें। फ़ोन के ब्राउज़र (वेब ऐप के रूप में इंस्टॉल हो सकता है) में सभी एजेंट और उनकी स्थिति देखें, किसी एजेंट की स्क्रीन पढ़ें, मेन्यू और अनुमति के सवालों के जवाब दें, एजेंट रोकें और प्रॉम्प्ट भेजें। Claude Code और Codex के लिए फ़ोन बातचीत को चैट के रूप में दिखाता है, जिसमें तालिकाएँ और कोड ब्लॉक ठीक से फ़ॉर्मैट होते हैं; एक स्विच से सादा स्क्रीन व्यू वापस आ जाता है, और इसे सेटिंग्स में बंद भी किया जा सकता है। बातचीत की तस्वीरें भी फ़ोन पर दिखाई जा सकती हैं (डिफ़ॉल्ट रूप से बंद, सेटिंग्स में चालू करें), और फ़ोन पेन को वर्कस्पेस के अनुसार समूहों में सूचीबद्ध करता है। हर फ़ोन को तीन पहुँच स्तरों में से एक मिलता है: केवल देखना, देखना और जवाब देना, या देखना, जवाब देना और प्रॉम्प्ट भेजना। हर कमांड को केवल यही कंप्यूटर मंज़ूर करता है। फ़ोन और कंप्यूटर के बीच की सामग्री एंड-टू-एंड एन्क्रिप्टेड है, इसलिए रिले उसे नहीं पढ़ सकता।
 
 yMux मुफ़्त और ओपन सोर्स है: https://github.com/YoungMins/ymux","yMux es un multiplexor de terminal ligero para Windows, inspirado en tmux. Te permite dividir una ventana en tantos terminales como necesites, guardar esas disposiciones y retomar el trabajo exactamente donde lo dejaste.
 
-DISPOSICIONES QUE PERSISTEN Divide cualquier panel en horizontal o en vertical, con tanta profundidad como quieras. Cada panel recuerda su shell, su directorio de trabajo y un comando de inicio opcional, y cada espacio de trabajo conserva su propia disposición entre reinicios. El historial de desplazamiento del terminal también se guarda, así que tu salida sigue ahí al volver a abrir la aplicación.
+DISPOSICIONES QUE PERSISTEN Cada espacio de trabajo es un lienzo libre de paneles. Cada panel recuerda su shell, su directorio de trabajo y un comando de inicio opcional, y cada espacio de trabajo conserva su propia disposición entre reinicios. El historial de desplazamiento del terminal también se guarda, así que tu salida sigue ahí al volver a abrir la aplicación.
 
-TODOS TUS SHELLS yMux detecta automáticamente Símbolo del sistema, Windows PowerShell, PowerShell 7, Git Bash y tus distribuciones de WSL. Al dividir un panel, el nuevo se abre en el directorio en el que está tu shell ahora mismo, no en el que empezó.
+TODOS TUS SHELLS yMux detecta automáticamente Símbolo del sistema, Windows PowerShell, PowerShell 7, Git Bash y tus distribuciones de WSL. Al añadir un panel junto al que tiene el foco, el nuevo se abre en el directorio en el que está tu shell ahora mismo, no en el que empezó.
 
 ESPACIOS DE TRABAJO NUMERADOS Cambia de espacio de trabajo con Ctrl+Alt+1 a 9 y añade todos los que necesites. Los paneles siguen ejecutándose mientras te vas a otro espacio, así que los REPL, los servidores y el seguimiento de registros nunca se detienen.
 
@@ -208,24 +208,24 @@ MÁS QUE UN TERMINAL
 Panel lateral con explorador de archivos y vista de uso de IA
 Editor de texto integrado y vista de git log / branch / worktree
 Paneles de navegador junto a tus terminales
-Paleta de comandos (Ctrl+Shift+P), pestañas de panel, zoom de panel y búsqueda en el historial de desplazamiento
+Paleta de comandos (Ctrl+Shift+P), zoom de panel y búsqueda en el historial de desplazamiento
 Enlaces y rutas de archivo en los que se puede hacer clic en la salida del terminal
 Pega texto e imágenes directamente en el terminal
-Notas por espacio de trabajo y barra de estado con CPU / RAM en tiempo real
+Paneles de memo (notas adhesivas de colores) y barra de estado con CPU / RAM en tiempo real
 Cierra a la bandeja y mantén todo en ejecución
 Tema, colores de sintaxis y atajos de teclado personalizables
 Disponible en 13 idiomas
 PRIVADO POR DISEÑO yMux no tiene registro, ni analíticas, ni telemetría. Tus disposiciones, historial de desplazamiento y ajustes se quedan en tu PC. El registro de actividad opcional solo envía datos a los webhooks que añadas tú mismo.
 
-LIENZO LIBRE Y ENLACES DE AGENTES Cada espacio de trabajo es un lienzo libre: coloca los paneles donde quieras, haz zoom y desplázate, ajusta unos paneles a otros (mantén Alt para colocarlos libremente) y oriéntate con un minimapa. Dibuja una flecha de un agente a otro para que ambos mantengan una conversación: cuando el primero termina un turno con una etiqueta de respuesta, su respuesta se entrega al siguiente, con un límite de rondas, una nota para cada enlace, un fin de turno exacto para Claude Code y Codex, y una línea de tiempo de la conversación. Inicia o detén una conversación desde tu teléfono.
+LIENZO LIBRE Y ENLACES DE AGENTES Cada espacio de trabajo es un lienzo libre: coloca los paneles donde quieras, haz zoom y desplázate, ajusta unos paneles a otros (mantén Alt para colocarlos libremente) y oriéntate con un minimapa. Dibuja una flecha de un agente a otro para que ambos mantengan una conversación: cuando el primero termina un turno con una etiqueta de respuesta, su respuesta se entrega al siguiente, con un límite de rondas, una nota para cada enlace, un fin de turno exacto para Claude Code y Codex, y una línea de tiempo de la conversación. Inicia o detén una conversación desde tu teléfono. Selecciona varios paneles para moverlos juntos, o para alinearlos, distribuirlos y ordenarlos en cuadrícula. Añade paneles de memo de colores (notas adhesivas) y elige los colores del lienzo en Ajustes.
 
 CONTROL REMOTO Servidor remoto (desactivado por defecto): mira y controla tus agentes desde el móvil a través de un relé yMux-Server que alojas tú mismo en tu propio dominio HTTPS. Desde el navegador del móvil (se puede instalar como aplicación web) ves todos los agentes y su estado, lees la pantalla de un agente, respondes a menús y preguntas de permisos, detienes un agente y envías prompts. Con Claude Code y Codex, el móvil muestra la conversación como un chat, con tablas y bloques de código con formato, y un interruptor recupera la vista de pantalla normal; se puede desactivar en Configuración. Las imágenes de la conversación también pueden mostrarse en el móvil (desactivado por defecto, se activa en Configuración), y el móvil lista los paneles agrupados por espacio de trabajo. Cada móvil tiene uno de tres niveles de acceso: solo ver, ver y responder, o ver, responder y enviar prompts. Solo este equipo autoriza cada comando. Todo lo que viaja entre el móvil y el equipo está cifrado de extremo a extremo, así que el relé no puede leerlo.
 
 yMux es gratuito y de código abierto: https://github.com/YoungMins/ymux","yMux est un multiplexeur de terminal léger pour Windows, inspiré de tmux. Il vous permet de diviser une fenêtre en autant de terminaux que nécessaire, d'enregistrer ces dispositions et de reprendre exactement là où vous vous étiez arrêté.
 
-DES DISPOSITIONS QUI PERSISTENT Divisez n'importe quel volet à l'horizontale ou à la verticale, aussi profondément que vous le souhaitez. Chaque volet mémorise son shell, son répertoire de travail et une commande de démarrage facultative, et chaque espace de travail conserve sa propre disposition d'un redémarrage à l'autre. L'historique de défilement du terminal est lui aussi enregistré : votre sortie est toujours là quand vous rouvrez l'application.
+DES DISPOSITIONS QUI PERSISTENT Chaque espace de travail est un canevas libre de volets. Chaque volet mémorise son shell, son répertoire de travail et une commande de démarrage facultative, et chaque espace de travail conserve sa propre disposition d'un redémarrage à l'autre. L'historique de défilement du terminal est lui aussi enregistré : votre sortie est toujours là quand vous rouvrez l'application.
 
-TOUS VOS SHELLS yMux détecte automatiquement Invite de commandes, Windows PowerShell, PowerShell 7, Git Bash et vos distributions WSL. Lorsque vous divisez un volet, le nouveau s'ouvre dans le répertoire où se trouve votre shell à cet instant, et non dans celui de son démarrage.
+TOUS VOS SHELLS yMux détecte automatiquement Invite de commandes, Windows PowerShell, PowerShell 7, Git Bash et vos distributions WSL. Lorsque vous ajoutez un volet à côté de celui qui a le focus, le nouveau s'ouvre dans le répertoire où se trouve votre shell à cet instant, et non dans celui de son démarrage.
 
 ESPACES DE TRAVAIL NUMÉROTÉS Passez d'un espace de travail à l'autre avec Ctrl+Alt+1 à 9 et ajoutez-en autant que nécessaire. Les volets continuent de s'exécuter pendant que vous travaillez ailleurs : vos REPL, serveurs et suivis de journaux ne s'arrêtent jamais.
 
@@ -245,24 +245,24 @@ PLUS QU'UN TERMINAL
 Panneau latéral avec explorateur de fichiers et vue de la consommation IA
 Éditeur de texte intégré et vue git log / branch / worktree
 Volets de navigateur à côté de vos terminaux
-Palette de commandes (Ctrl+Shift+P), onglets de volet, zoom de volet et recherche dans l'historique de défilement
+Palette de commandes (Ctrl+Shift+P), zoom de volet et recherche dans l'historique de défilement
 Liens et chemins de fichiers cliquables dans la sortie du terminal
 Collez du texte et des images directement dans le terminal
-Notes par espace de travail et barre d'état CPU / RAM en direct
+Volets mémo (notes adhésives colorées) et barre d'état CPU / RAM en direct
 Réduction dans la zone de notification pour tout garder en cours d'exécution
 Thème, couleurs de syntaxe et raccourcis clavier personnalisables
 Disponible en 13 langues
 CONFIDENTIEL PAR CONCEPTION yMux n'a ni inscription, ni outil d'analyse, ni télémétrie. Vos dispositions, votre historique de défilement et vos paramètres restent sur votre PC. Le journal d'activité facultatif n'envoie des données qu'aux webhooks que vous ajoutez vous-même.
 
-CANEVAS LIBRE ET LIENS ENTRE AGENTS Chaque espace de travail est un canevas libre : placez les volets où vous voulez, zoomez et déplacez la vue, aimantez les volets les uns aux autres (maintenez Alt pour les placer librement) et repérez-vous grâce à une minicarte. Tracez une flèche d'un agent à un autre pour qu'ils tiennent une conversation : quand le premier termine un tour avec une balise de réponse, sa réponse est transmise au suivant, avec une limite de tours, une note pour chaque lien, une fin de tour exacte pour Claude Code et Codex, et une chronologie de la conversation. Démarrez ou arrêtez une conversation depuis votre téléphone.
+CANEVAS LIBRE ET LIENS ENTRE AGENTS Chaque espace de travail est un canevas libre : placez les volets où vous voulez, zoomez et déplacez la vue, aimantez les volets les uns aux autres (maintenez Alt pour les placer librement) et repérez-vous grâce à une minicarte. Tracez une flèche d'un agent à un autre pour qu'ils tiennent une conversation : quand le premier termine un tour avec une balise de réponse, sa réponse est transmise au suivant, avec une limite de tours, une note pour chaque lien, une fin de tour exacte pour Claude Code et Codex, et une chronologie de la conversation. Démarrez ou arrêtez une conversation depuis votre téléphone. Sélectionnez plusieurs volets pour les déplacer ensemble, ou les aligner, les répartir et les ranger en grille. Ajoutez des volets mémo colorés (notes adhésives) et choisissez les couleurs du canevas dans les paramètres.
 
 COMMANDE À DISTANCE Serveur distant (désactivé par défaut) : consultez et pilotez vos agents depuis votre téléphone via un relais yMux-Server que vous hébergez vous-même sur votre propre domaine HTTPS. Depuis le navigateur du téléphone (installable comme application web), vous voyez tous les agents et leur état, lisez l’écran d’un agent, répondez aux menus et aux questions d’autorisation, arrêtez un agent et envoyez des prompts. Pour Claude Code et Codex, le téléphone affiche la conversation sous forme de chat, avec des tableaux et des blocs de code mis en forme ; un commutateur rétablit la vue de l’écran, et l’option se désactive dans les Paramètres. Les images de la conversation peuvent aussi s’afficher sur le téléphone (désactivé par défaut, à activer dans les Paramètres), et le téléphone regroupe les volets par espace de travail. Chaque téléphone reçoit l’un de trois niveaux d’accès : lecture seule, voir et répondre, ou voir, répondre et envoyer des prompts. Seul cet ordinateur autorise chaque commande. Tout ce qui circule entre le téléphone et l’ordinateur est chiffré de bout en bout : le relais ne peut pas le lire.
 
 yMux est gratuit et open source : https://github.com/YoungMins/ymux","yMux هو مُضاعِف طرفيات خفيف لنظام Windows، مستوحى من tmux. يتيح لك تقسيم نافذة واحدة إلى أي عدد تحتاجه من الطرفيات، وحفظ هذه التخطيطات، والعودة إلى حيث توقفت تمامًا.
 
-تخطيطات تبقى كما هي قسّم أي جزء أفقيًا أو رأسيًا، وبأي عمق تريده. يتذكر كل جزء الـ shell الخاص به ومجلد العمل وأمر بدء اختياريًا، ويحتفظ كل مساحة عمل بتخطيطها الخاص بعد إعادة التشغيل. كما يُحفظ سجل تمرير الطرفية، فيبقى ناتجك موجودًا عند إعادة فتح التطبيق.
+تخطيطات تبقى كما هي كل مساحة عمل هي لوحة حرة من الأجزاء. يتذكر كل جزء الـ shell الخاص به ومجلد العمل وأمر بدء اختياريًا، ويحتفظ كل مساحة عمل بتخطيطها الخاص بعد إعادة التشغيل. كما يُحفظ سجل تمرير الطرفية، فيبقى ناتجك موجودًا عند إعادة فتح التطبيق.
 
-كل واجهات الأوامر لديك يكتشف yMux تلقائيًا موجه الأوامر وWindows PowerShell وPowerShell 7 وGit Bash وتوزيعات WSL لديك. عند تقسيم جزء، يُفتح الجزء الجديد في المجلد الذي يوجد فيه الـ shell الآن، لا المجلد الذي بدأ منه.
+كل واجهات الأوامر لديك يكتشف yMux تلقائيًا موجه الأوامر وWindows PowerShell وPowerShell 7 وGit Bash وتوزيعات WSL لديك. عند إضافة جزء بجانب الجزء المحدد، يُفتح الجزء الجديد في المجلد الذي يوجد فيه الـ shell الآن، لا المجلد الذي بدأ منه.
 
 مساحات عمل مرقّمة بدّل بين مساحات العمل باستخدام Ctrl+Alt+1 إلى 9 وأضف منها ما تشاء. تستمر الأجزاء في العمل أثناء انتقالك إلى مساحة أخرى، فلا تتوقف REPL ولا الخوادم ولا متابعة السجلات أبدًا.
 
@@ -282,24 +282,24 @@ yMux est gratuit et open source : https://github.com/YoungMins/ymux","yMux هو 
 لوحة جانبية تضم مستعرض الملفات وعرض استهلاك الذكاء الاصطناعي
 محرر نصوص مدمج وعرض لـ git log / branch / worktree
 أجزاء متصفح بجانب طرفياتك
-لوحة الأوامر (Ctrl+Shift+P) وعلامات تبويب الأجزاء وتكبير الجزء والبحث في سجل التمرير
+لوحة الأوامر (Ctrl+Shift+P) وتكبير الجزء والبحث في سجل التمرير
 روابط ومسارات ملفات قابلة للنقر في ناتج الطرفية
 الصق النصوص والصور مباشرة في الطرفية
-ملاحظات لكل مساحة عمل وشريط حالة يعرض CPU / RAM مباشرة
+أجزاء مذكرات ملوّنة (ملاحظات لاصقة) وشريط حالة يعرض CPU / RAM مباشرة
 الإغلاق إلى علبة النظام مع إبقاء كل شيء قيد التشغيل
 سمة وألوان صياغة واختصارات لوحة مفاتيح قابلة للتخصيص
 متاح بـ 13 لغة
 خصوصية بالتصميم لا يتطلب yMux تسجيلًا ولا يجمع تحليلات ولا بيانات قياس عن بُعد. تبقى تخطيطاتك وسجل التمرير وإعداداتك على جهازك. لا يرسل سجل النشاط الاختياري البيانات إلا إلى webhooks التي تضيفها بنفسك.
 
-اللوحة الحرة وروابط الوكلاء كل مساحة عمل هي لوحة حرة: ضع الأجزاء في أي مكان، وكبّرها وحرّكها، والصق الأجزاء بعضها ببعض (اضغط مع الاستمرار على Alt للوضع الحر)، واهتدِ إلى موضعك بخريطة مصغرة. ارسم سهمًا من وكيل إلى آخر ليتحادث الوكيلان: عندما ينهي الأول دورًا بوسم رد، تُسلَّم إجابته إلى التالي، مع حد للجولات، وملاحظة لكل رابط، ونهاية دقيقة للدور في Claude Code وCodex، وجدول زمني للمحادثة. ابدأ محادثة أو أوقفها من هاتفك.
+اللوحة الحرة وروابط الوكلاء كل مساحة عمل هي لوحة حرة: ضع الأجزاء في أي مكان، وكبّرها وحرّكها، والصق الأجزاء بعضها ببعض (اضغط مع الاستمرار على Alt للوضع الحر)، واهتدِ إلى موضعك بخريطة مصغرة. ارسم سهمًا من وكيل إلى آخر ليتحادث الوكيلان: عندما ينهي الأول دورًا بوسم رد، تُسلَّم إجابته إلى التالي، مع حد للجولات، وملاحظة لكل رابط، ونهاية دقيقة للدور في Claude Code وCodex، وجدول زمني للمحادثة. ابدأ محادثة أو أوقفها من هاتفك. حدّد عدة أجزاء لتحريكها معًا، أو لمحاذاتها وتوزيعها وترتيبها في شبكة. أضف أجزاء مذكرات ملوّنة (ملاحظات لاصقة) واختر ألوان اللوحة من الإعدادات.
 
 التحكم عن بُعد الخادم البعيد (متوقف افتراضيًا): تابع وكلاءك وتحكّم بهم من هاتفك عبر مرحّل yMux-Server تستضيفه بنفسك على نطاق HTTPS خاص بك. من متصفح الهاتف (يمكن تثبيته كتطبيق ويب) يمكنك رؤية كل الوكلاء وحالتهم، وقراءة شاشة أي وكيل، والرد على القوائم وأسئلة الأذونات، وإيقاف وكيل، وإرسال موجّهات. مع Claude Code وCodex يعرض الهاتف المحادثة كدردشة مع جداول وكتل برمجية منسّقة، ويعيد مفتاح التبديل عرض الشاشة العادي، ويمكن إيقاف هذه الميزة من الإعدادات. ويمكن أيضًا عرض الصور الموجودة في المحادثة على الهاتف (متوقف افتراضيًا ويُفعَّل من الإعدادات)، كما يعرض الهاتف الأجزاء مجمّعة حسب مساحة العمل. لكل هاتف أحد ثلاثة مستويات وصول: عرض فقط، أو عرض ورد، أو عرض ورد وإرسال موجّهات. وهذا الكمبيوتر وحده هو الذي يسمح بكل أمر. كل ما يجري بين الهاتف والكمبيوتر مشفّر من طرف إلى طرف، فلا يستطيع المرحّل قراءته.
 
 yMux مجاني ومفتوح المصدر: https://github.com/YoungMins/ymux","O yMux é um multiplexador de terminal leve para Windows, inspirado no tmux. Com ele, você divide uma janela em quantos terminais precisar, salva esses layouts e retoma exatamente de onde parou.
 
-LAYOUTS QUE PERSISTEM Divida qualquer painel na horizontal ou na vertical, com a profundidade que quiser. Cada painel lembra o shell, o diretório de trabalho e um comando de inicialização opcional, e cada espaço de trabalho mantém o próprio layout entre reinicializações. O histórico de rolagem do terminal também é salvo, então sua saída continua lá quando você reabre o app.
+LAYOUTS QUE PERSISTEM Cada espaço de trabalho é uma tela livre de painéis. Cada painel lembra o shell, o diretório de trabalho e um comando de inicialização opcional, e cada espaço de trabalho mantém o próprio layout entre reinicializações. O histórico de rolagem do terminal também é salvo, então sua saída continua lá quando você reabre o app.
 
-TODOS OS SEUS SHELLS O yMux detecta automaticamente o Prompt de Comando, o Windows PowerShell, o PowerShell 7, o Git Bash e suas distribuições do WSL. Ao dividir um painel, o novo abre no diretório em que seu shell está agora, e não no que ele iniciou.
+TODOS OS SEUS SHELLS O yMux detecta automaticamente o Prompt de Comando, o Windows PowerShell, o PowerShell 7, o Git Bash e suas distribuições do WSL. Ao adicionar um painel ao lado do que está em foco, o novo abre no diretório em que seu shell está agora, e não no que ele iniciou.
 
 ESPAÇOS DE TRABALHO NUMERADOS Alterne entre espaços de trabalho com Ctrl+Alt+1 a 9 e adicione quantos precisar. Os painéis continuam em execução enquanto você está em outro espaço, então REPLs, servidores e acompanhamento de logs nunca são interrompidos.
 
@@ -319,24 +319,24 @@ MAIS QUE UM TERMINAL
 Painel lateral com navegador de arquivos e visão de uso de IA
 Editor de texto integrado e visão de git log / branch / worktree
 Painéis de navegador ao lado dos seus terminais
-Paleta de comandos (Ctrl+Shift+P), abas de painel, zoom de painel e busca no histórico de rolagem
+Paleta de comandos (Ctrl+Shift+P), zoom de painel e busca no histórico de rolagem
 Links e caminhos de arquivo clicáveis na saída do terminal
 Cole texto e imagens direto no terminal
-Notas por espaço de trabalho e barra de status com CPU / RAM em tempo real
+Painéis de memo (notas adesivas coloridas) e barra de status com CPU / RAM em tempo real
 Feche para a bandeja e mantenha tudo em execução
 Tema, cores de sintaxe e atalhos de teclado personalizáveis
 Disponível em 13 idiomas
 PRIVACIDADE POR PROJETO O yMux não exige cadastro, nem tem análises ou telemetria. Seus layouts, histórico de rolagem e configurações ficam no seu PC. O registro de atividade opcional só envia dados para os webhooks que você mesmo adicionar.
 
-TELA LIVRE E LINKS ENTRE AGENTES Cada espaço de trabalho é uma tela livre: coloque os painéis onde quiser, dê zoom e arraste, encaixe os painéis uns nos outros (segure Alt para posicioná-los livremente) e oriente-se com um minimapa. Desenhe uma seta de um agente para outro para que os dois conversem: quando o primeiro termina um turno com uma tag de resposta, a resposta é entregue ao seguinte, com limite de rodadas, uma nota para cada link, o fim exato do turno no Claude Code e no Codex e uma linha do tempo da conversa. Inicie ou interrompa uma conversa pelo celular.
+TELA LIVRE E LINKS ENTRE AGENTES Cada espaço de trabalho é uma tela livre: coloque os painéis onde quiser, dê zoom e arraste, encaixe os painéis uns nos outros (segure Alt para posicioná-los livremente) e oriente-se com um minimapa. Desenhe uma seta de um agente para outro para que os dois conversem: quando o primeiro termina um turno com uma tag de resposta, a resposta é entregue ao seguinte, com limite de rodadas, uma nota para cada link, o fim exato do turno no Claude Code e no Codex e uma linha do tempo da conversa. Inicie ou interrompa uma conversa pelo celular. Selecione vários painéis para movê-los juntos, ou para alinhá-los, distribuí-los e organizá-los em grade. Adicione painéis de memo coloridos (notas adesivas) e escolha as cores da tela nas configurações.
 
 CONTROLE REMOTO Servidor remoto (desativado por padrão): acompanhe e controle seus agentes pelo celular, através de um relay yMux-Server que você hospeda no seu próprio domínio HTTPS. No navegador do celular (instalável como aplicativo web), você vê todos os agentes e o status deles, lê a tela de um agente, responde a menus e perguntas de permissão, interrompe um agente e envia prompts. Com Claude Code e Codex, o celular mostra a conversa como chat, com tabelas e blocos de código formatados, e um botão traz de volta a visualização da tela; dá para desativar nas Configurações. As imagens da conversa também podem aparecer no celular (desativado por padrão, ativado nas Configurações), e o celular lista os painéis agrupados por espaço de trabalho. Cada celular tem um de três níveis de acesso: somente ver, ver e responder, ou ver, responder e enviar prompts. Só este computador autoriza cada comando. Tudo o que passa entre o celular e o computador é criptografado de ponta a ponta, então o relay não consegue ler.
 
 O yMux é gratuito e de código aberto: https://github.com/YoungMins/ymux","yMux — лёгкий терминальный мультиплексор для Windows, вдохновлённый tmux. Он позволяет разделить одно окно на нужное число терминалов, сохранить такие раскладки и вернуться ровно туда, где вы остановились.
 
-РАСКЛАДКИ, КОТОРЫЕ СОХРАНЯЮТСЯ Делите любую панель по горизонтали или вертикали на любую глубину. Каждая панель помнит свою оболочку, рабочую папку и необязательную команду запуска, а каждое рабочее пространство сохраняет свою раскладку между перезапусками. История прокрутки терминала тоже сохраняется, поэтому вывод остаётся на месте после повторного открытия приложения.
+РАСКЛАДКИ, КОТОРЫЕ СОХРАНЯЮТСЯ Каждое рабочее пространство — свободный холст из панелей. Каждая панель помнит свою оболочку, рабочую папку и необязательную команду запуска, а каждое рабочее пространство сохраняет свою раскладку между перезапусками. История прокрутки терминала тоже сохраняется, поэтому вывод остаётся на месте после повторного открытия приложения.
 
-ВСЕ ВАШИ ОБОЛОЧКИ yMux автоматически находит Командную строку, Windows PowerShell, PowerShell 7, Git Bash и ваши дистрибутивы WSL. При разделении панели новая открывается в той папке, где оболочка находится сейчас, а не где она была запущена.
+ВСЕ ВАШИ ОБОЛОЧКИ yMux автоматически находит Командную строку, Windows PowerShell, PowerShell 7, Git Bash и ваши дистрибутивы WSL. Когда вы добавляете панель рядом с активной, новая открывается в той папке, где оболочка находится сейчас, а не где она была запущена.
 
 ПРОНУМЕРОВАННЫЕ РАБОЧИЕ ПРОСТРАНСТВА Переключайтесь между рабочими пространствами с помощью Ctrl+Alt+1–9 и добавляйте сколько нужно. Панели продолжают работать, пока вы в другом пространстве, поэтому REPL, серверы и просмотр логов не прерываются.
 
@@ -356,24 +356,24 @@ O yMux é gratuito e de código aberto: https://github.com/YoungMins/ymux","yMux
 Боковая панель с файловым браузером и сводкой использования ИИ
 Встроенный текстовый редактор и просмотр журнала git, веток и worktree
 Панели браузера рядом с терминалами
-Палитра команд (Ctrl+Shift+P), вкладки панелей, масштабирование панели и поиск по истории прокрутки
+Палитра команд (Ctrl+Shift+P), масштабирование панели и поиск по истории прокрутки
 Кликабельные ссылки и пути к файлам в выводе терминала
 Вставка текста и изображений прямо в терминал
-Заметки для каждого рабочего пространства и строка состояния с загрузкой CPU / RAM
+Панели-заметки (цветные стикеры) и строка состояния с загрузкой CPU / RAM
 Сворачивание в трей — всё продолжает работать
 Настраиваемые тема, цвета синтаксиса и сочетания клавиш
 Доступно на 13 языках
 КОНФИДЕНЦИАЛЬНОСТЬ ПО УМОЛЧАНИЮ В yMux нет регистрации, аналитики и телеметрии. Ваши раскладки, история прокрутки и настройки остаются на вашем ПК. Необязательный журнал активности отправляет данные только на те webhook, которые вы добавите сами.
 
-СВОБОДНЫЙ ХОЛСТ И СВЯЗИ АГЕНТОВ Каждое рабочее пространство — свободный холст: размещайте панели где угодно, масштабируйте и перемещайте вид, примагничивайте панели друг к другу (удерживайте Alt, чтобы ставить свободно) и ориентируйтесь по миникарте. Проведите стрелку от одного агента к другому, чтобы они вели разговор: когда первый завершает ход с тегом ответа, его ответ передаётся следующему; есть лимит раундов, заметка для каждой связи, точное определение конца хода для Claude Code и Codex и временная шкала разговора. Запускайте и останавливайте разговор с телефона.
+СВОБОДНЫЙ ХОЛСТ И СВЯЗИ АГЕНТОВ Каждое рабочее пространство — свободный холст: размещайте панели где угодно, масштабируйте и перемещайте вид, примагничивайте панели друг к другу (удерживайте Alt, чтобы ставить свободно) и ориентируйтесь по миникарте. Проведите стрелку от одного агента к другому, чтобы они вели разговор: когда первый завершает ход с тегом ответа, его ответ передаётся следующему; есть лимит раундов, заметка для каждой связи, точное определение конца хода для Claude Code и Codex и временная шкала разговора. Запускайте и останавливайте разговор с телефона. Выделяйте несколько панелей, чтобы двигать их вместе, выравнивать, распределять и раскладывать по сетке. Добавляйте цветные панели-заметки (стикеры) и выбирайте цвета холста в настройках.
 
 УДАЛЁННОЕ УПРАВЛЕНИЕ Удалённый сервер (по умолчанию выключен): следите за агентами и управляйте ими с телефона через ретранслятор yMux-Server, который вы сами размещаете на своём HTTPS-домене. В браузере телефона (его можно установить как веб-приложение) видны все агенты и их статус, можно читать экран агента, отвечать на меню и вопросы о разрешениях, останавливать агента и отправлять промпты. Для Claude Code и Codex телефон показывает диалог как чат с оформленными таблицами и блоками кода; переключатель возвращает обычный вид экрана, а в настройках эту функцию можно выключить. Изображения из диалога тоже можно показывать на телефоне (по умолчанию выключено, включается в настройках), а панели на телефоне сгруппированы по рабочим пространствам. Каждому телефону даётся один из трёх уровней доступа: только просмотр; просмотр и ответы; просмотр, ответы и промпты. Каждую команду разрешает только этот компьютер. Всё, что передаётся между телефоном и компьютером, сквозно зашифровано, поэтому ретранслятор прочитать это не может.
 
 yMux бесплатен и имеет открытый исходный код: https://github.com/YoungMins/ymux","yMux, tmux'tan esinlenen, Windows için hafif bir terminal çoklayıcısıdır. Tek bir pencereyi istediğiniz sayıda terminale bölmenizi, bu düzenleri kaydetmenizi ve kaldığınız yerden aynen devam etmenizi sağlar.
 
-KALICI DÜZENLER Herhangi bir bölmeyi yatay veya dikey olarak istediğiniz kadar derine bölün. Her bölme kendi kabuğunu, çalışma dizinini ve isteğe bağlı başlangıç komutunu hatırlar; her çalışma alanı da düzenini yeniden başlatmalar boyunca korur. Terminal geçmişi de kaydedilir, böylece uygulamayı yeniden açtığınızda çıktılarınız yerinde durur.
+KALICI DÜZENLER Her çalışma alanı, panellerin serbestçe yerleştirildiği bir tuvaldir. Her panel kendi kabuğunu, çalışma dizinini ve isteğe bağlı başlangıç komutunu hatırlar; her çalışma alanı da düzenini yeniden başlatmalar boyunca korur. Terminal geçmişi de kaydedilir, böylece uygulamayı yeniden açtığınızda çıktılarınız yerinde durur.
 
-TÜM KABUKLARINIZ yMux; Komut İstemi, Windows PowerShell, PowerShell 7, Git Bash ve WSL dağıtımlarınızı otomatik olarak algılar. Bir bölmeyi böldüğünüzde yeni bölme, kabuğun başladığı dizinde değil, şu an bulunduğu dizinde açılır.
+TÜM KABUKLARINIZ yMux; Komut İstemi, Windows PowerShell, PowerShell 7, Git Bash ve WSL dağıtımlarınızı otomatik olarak algılar. Odaktaki panelin yanına yeni bir panel eklediğinizde, o panel kabuğun başladığı dizinde değil, şu an bulunduğu dizinde açılır.
 
 NUMARALI ÇALIŞMA ALANLARI Çalışma alanları arasında Ctrl+Alt+1–9 ile geçiş yapın ve istediğiniz kadar yenisini ekleyin. Başka bir çalışma alanına geçtiğinizde bölmeler çalışmaya devam eder; REPL'ler, sunucular ve günlük takipleri asla kapanmaz.
 
@@ -393,24 +393,24 @@ BİR TERMİNALDEN FAZLASI
 Dosya tarayıcısı ve yapay zekâ kullanım görünümü içeren yan panel
 Yerleşik metin düzenleyici ile git günlüğü / dal / worktree görünümü
 Terminallerinizin yanında tarayıcı bölmeleri
-Komut paleti (Ctrl+Shift+P), bölme sekmeleri, bölme yakınlaştırma ve geçmiş içinde arama
+Komut paleti (Ctrl+Shift+P), bölme yakınlaştırma ve geçmiş içinde arama
 Terminal çıktısında tıklanabilir bağlantılar ve dosya yolları
 Metin ve görselleri doğrudan terminale yapıştırın
-Çalışma alanı başına notlar ve canlı CPU / RAM durum çubuğu
+Renkli not panelleri (yapışkan notlar) ve canlı CPU / RAM durum çubuğu
 Tepsiye küçültüp her şeyi çalışır durumda tutun
 Özelleştirilebilir tema, sözdizimi renkleri ve klavye kısayolları
 13 dilde kullanılabilir
 TASARIMI GEREĞİ GİZLİ yMux'ta kayıt, analiz ve telemetri yoktur. Düzenleriniz, terminal geçmişiniz ve ayarlarınız bilgisayarınızda kalır. İsteğe bağlı etkinlik günlüğü verileri yalnızca sizin eklediğiniz webhook'lara gönderir.
 
-SERBEST TUVAL VE AJAN BAĞLANTILARI Her çalışma alanı serbest bir tuvaldir: panelleri istediğiniz yere yerleştirin, yakınlaştırıp kaydırın, panelleri birbirine yapıştırın (serbestçe yerleştirmek için Alt tuşunu basılı tutun) ve mini haritayla yolunuzu bulun. İki ajanın konuşabilmesi için bir ajandan diğerine ok çizin: ilki bir turu yanıt etiketiyle bitirdiğinde yanıtı bir sonrakine iletilir; tur sınırı, her bağlantı için not, Claude Code ve Codex için kesin tur sonu ve konuşma zaman çizelgesi de vardır. Bir konuşmayı telefonunuzdan başlatın veya durdurun.
+SERBEST TUVAL VE AJAN BAĞLANTILARI Her çalışma alanı serbest bir tuvaldir: panelleri istediğiniz yere yerleştirin, yakınlaştırıp kaydırın, panelleri birbirine yapıştırın (serbestçe yerleştirmek için Alt tuşunu basılı tutun) ve mini haritayla yolunuzu bulun. İki ajanın konuşabilmesi için bir ajandan diğerine ok çizin: ilki bir turu yanıt etiketiyle bitirdiğinde yanıtı bir sonrakine iletilir; tur sınırı, her bağlantı için not, Claude Code ve Codex için kesin tur sonu ve konuşma zaman çizelgesi de vardır. Bir konuşmayı telefonunuzdan başlatın veya durdurun. Birden çok paneli seçip birlikte taşıyabilir, hizalayabilir, eşit aralıkla dağıtabilir veya ızgaraya dizebilirsiniz. Renkli not panelleri (yapışkan notlar) ekleyin ve tuval renklerini ayarlardan seçin.
 
 UZAKTAN KONTROL Uzak sunucu (varsayılan olarak kapalı): Kendi HTTPS alan adınızda barındırdığınız bir yMux-Server aktarıcısı üzerinden ajanlarınızı telefonunuzdan izleyin ve yönetin. Telefonun tarayıcısından (web uygulaması olarak yüklenebilir) tüm ajanları ve durumlarını görebilir, bir ajanın ekranını okuyabilir, menülere ve izin sorularına yanıt verebilir, bir ajanı durdurabilir ve istem gönderebilirsiniz. Claude Code ve Codex için telefon konuşmayı, biçimlendirilmiş tablolar ve kod blokları içeren bir sohbet olarak gösterir; bir anahtar düz ekran görünümünü geri getirir ve özellik Ayarlar’dan kapatılabilir. Konuşmadaki resimler de telefonda gösterilebilir (varsayılan olarak kapalı, Ayarlar’dan açılır) ve telefon bölmeleri çalışma alanına göre gruplayarak listeler. Her telefona üç erişim düzeyinden biri verilir: yalnızca görüntüleme, görüntüleme ve yanıt ya da görüntüleme, yanıt ve istem gönderme. Her komutu yalnızca bu bilgisayar onaylar. Telefon ile bilgisayar arasındaki içerik uçtan uca şifrelidir; aktarıcı onu okuyamaz.
 
 yMux ücretsiz ve açık kaynaklıdır: https://github.com/YoungMins/ymux","yMux ist ein schlanker Terminal-Multiplexer für Windows, inspiriert von tmux. Sie teilen ein Fenster in beliebig viele Terminals, speichern diese Layouts und machen genau dort weiter, wo Sie aufgehört haben.
 
-LAYOUTS, DIE BLEIBEN Teilen Sie jeden Bereich horizontal oder vertikal, so tief Sie möchten. Jeder Bereich merkt sich seine Shell, sein Arbeitsverzeichnis und optional einen Startbefehl, und jeder Arbeitsbereich behält sein Layout über Neustarts hinweg. Auch der Terminalverlauf wird gespeichert, sodass Ihre Ausgaben nach dem erneuten Öffnen der App noch da sind.
+LAYOUTS, DIE BLEIBEN Jeder Arbeitsbereich ist eine freie Arbeitsfläche für Bereiche. Jeder Bereich merkt sich seine Shell, sein Arbeitsverzeichnis und optional einen Startbefehl, und jeder Arbeitsbereich behält sein Layout über Neustarts hinweg. Auch der Terminalverlauf wird gespeichert, sodass Ihre Ausgaben nach dem erneuten Öffnen der App noch da sind.
 
-ALLE IHRE SHELLS yMux erkennt Eingabeaufforderung, Windows PowerShell, PowerShell 7, Git Bash und Ihre WSL-Distributionen automatisch. Wenn Sie einen Bereich teilen, öffnet sich der neue in dem Verzeichnis, in dem sich Ihre Shell gerade befindet, nicht in dem, in dem sie gestartet wurde.
+ALLE IHRE SHELLS yMux erkennt Eingabeaufforderung, Windows PowerShell, PowerShell 7, Git Bash und Ihre WSL-Distributionen automatisch. Wenn Sie neben dem aktiven Bereich einen neuen hinzufügen, öffnet sich dieser in dem Verzeichnis, in dem sich Ihre Shell gerade befindet, nicht in dem, in dem sie gestartet wurde.
 
 NUMMERIERTE ARBEITSBEREICHE Wechseln Sie mit Ctrl+Alt+1–9 zwischen Arbeitsbereichen und legen Sie beliebig viele an. Bereiche laufen weiter, während Sie woanders arbeiten, sodass REPLs, Server und Log-Tails nie beendet werden.
 
@@ -430,24 +430,24 @@ MEHR ALS EIN TERMINAL
 Seitenleiste mit Dateibrowser und KI-Nutzungsansicht
 Integrierter Texteditor sowie git-Log-, Branch- und worktree-Ansicht
 Browser-Bereiche neben Ihren Terminals
-Befehlspalette (Ctrl+Shift+P), Bereichs-Tabs, Bereichs-Zoom und Suche im Verlauf
+Befehlspalette (Ctrl+Shift+P), Bereichs-Zoom und Suche im Verlauf
 Anklickbare Links und Dateipfade in der Terminalausgabe
 Text und Bilder direkt ins Terminal einfügen
-Notizen pro Arbeitsbereich und eine Live-Statusleiste für CPU / RAM
+Memo-Bereiche (farbige Haftnotizen) und eine Live-Statusleiste für CPU / RAM
 In den Infobereich minimieren, alles läuft weiter
 Anpassbares Design, Syntaxfarben und Tastenkombinationen
 In 13 Sprachen verfügbar
 PRIVATSPHÄRE AB WERK yMux hat keine Anmeldung, keine Analysen und keine Telemetrie. Ihre Layouts, Ihr Verlauf und Ihre Einstellungen bleiben auf Ihrem PC. Das optionale Aktivitätsprotokoll sendet Daten nur an die Webhooks, die Sie selbst hinzufügen.
 
-FREIE ARBEITSFLÄCHE UND AGENTEN-VERKNÜPFUNGEN Jeder Arbeitsbereich ist eine freie Arbeitsfläche: Platzieren Sie Bereiche beliebig, zoomen und verschieben Sie die Ansicht, lassen Sie Bereiche aneinander einrasten (mit gedrückter Alt-Taste platzieren Sie frei) und behalten Sie mit einer Minikarte den Überblick. Ziehen Sie einen Pfeil von einem Agenten zu einem anderen, damit beide ein Gespräch führen: Beendet der erste einen Zug mit einem Antwort-Tag, wird seine Antwort an den nächsten übergeben, mit Rundenlimit, einer Notiz pro Verknüpfung, exaktem Zugende für Claude Code und Codex und einer Gesprächszeitleiste. Starten oder stoppen Sie ein Gespräch von Ihrem Smartphone aus.
+FREIE ARBEITSFLÄCHE UND AGENTEN-VERKNÜPFUNGEN Jeder Arbeitsbereich ist eine freie Arbeitsfläche: Platzieren Sie Bereiche beliebig, zoomen und verschieben Sie die Ansicht, lassen Sie Bereiche aneinander einrasten (mit gedrückter Alt-Taste platzieren Sie frei) und behalten Sie mit einer Minikarte den Überblick. Ziehen Sie einen Pfeil von einem Agenten zu einem anderen, damit beide ein Gespräch führen: Beendet der erste einen Zug mit einem Antwort-Tag, wird seine Antwort an den nächsten übergeben, mit Rundenlimit, einer Notiz pro Verknüpfung, exaktem Zugende für Claude Code und Codex und einer Gesprächszeitleiste. Starten oder stoppen Sie ein Gespräch von Ihrem Smartphone aus. Wählen Sie mehrere Bereiche aus, um sie gemeinsam zu verschieben oder auszurichten, zu verteilen und in einem Raster anzuordnen. Fügen Sie farbige Memo-Bereiche (Haftnotizen) hinzu und wählen Sie die Farben der Arbeitsfläche in den Einstellungen.
 
 FERNSTEUERUNG Remote-Server (standardmäßig aus): Behalten Sie Ihre Agenten per Smartphone im Blick und steuern Sie sie über ein yMux-Server-Relay, das Sie selbst auf Ihrer eigenen HTTPS-Domain betreiben. Im Browser des Smartphones (als Web-App installierbar) sehen Sie alle Agenten samt Status, lesen den Bildschirm eines Agenten, beantworten Menüs und Berechtigungsfragen, stoppen einen Agenten und senden Prompts. Bei Claude Code und Codex zeigt das Smartphone die Unterhaltung als Chat mit formatierten Tabellen und Codeblöcken; ein Schalter bringt die reine Bildschirmansicht zurück, und in den Einstellungen lässt sich die Funktion ausschalten. Bilder aus der Unterhaltung lassen sich ebenfalls auf dem Smartphone anzeigen (standardmäßig aus, in den Einstellungen einzuschalten), und das Smartphone listet die Bereiche nach Arbeitsbereich gruppiert. Jedes Smartphone erhält eine von drei Zugriffsstufen: nur ansehen, ansehen und antworten oder ansehen, antworten und Prompts senden. Jeden Befehl genehmigt allein dieser Computer. Alles zwischen Smartphone und Computer ist Ende-zu-Ende-verschlüsselt, das Relay kann es nicht lesen.
 
 yMux ist kostenlos und Open Source: https://github.com/YoungMins/ymux","yMux là trình ghép kênh terminal nhẹ dành cho Windows, lấy cảm hứng từ tmux. Bạn có thể chia một cửa sổ thành bao nhiêu terminal tùy ý, lưu các bố cục đó và quay lại đúng chỗ đã dừng.
 
-BỐ CỤC ĐƯỢC LƯU LẠI Chia bất kỳ ngăn nào theo chiều ngang hoặc dọc, sâu bao nhiêu tùy thích. Mỗi ngăn nhớ shell, thư mục làm việc và lệnh khởi động tùy chọn của nó, còn mỗi không gian làm việc giữ nguyên bố cục qua các lần khởi động lại. Nội dung cuộn của terminal cũng được lưu, nên kết quả vẫn còn đó khi bạn mở lại ứng dụng.
+BỐ CỤC ĐƯỢC LƯU LẠI Mỗi không gian làm việc là một canvas tự do chứa các ngăn. Mỗi ngăn nhớ shell, thư mục làm việc và lệnh khởi động tùy chọn của nó, còn mỗi không gian làm việc giữ nguyên bố cục qua các lần khởi động lại. Nội dung cuộn của terminal cũng được lưu, nên kết quả vẫn còn đó khi bạn mở lại ứng dụng.
 
-MỌI SHELL CỦA BẠN yMux tự động phát hiện Dấu nhắc Lệnh, Windows PowerShell, PowerShell 7, Git Bash và các bản phân phối WSL của bạn. Khi bạn chia một ngăn, ngăn mới mở trong thư mục mà shell đang ở hiện tại, chứ không phải thư mục nó khởi động.
+MỌI SHELL CỦA BẠN yMux tự động phát hiện Dấu nhắc Lệnh, Windows PowerShell, PowerShell 7, Git Bash và các bản phân phối WSL của bạn. Khi bạn thêm một ngăn bên cạnh ngăn đang chọn, ngăn mới mở trong thư mục mà shell đang ở hiện tại, chứ không phải thư mục nó khởi động.
 
 KHÔNG GIAN LÀM VIỆC ĐÁNH SỐ Chuyển đổi giữa các không gian làm việc bằng Ctrl+Alt+1–9 và thêm bao nhiêu tùy ý. Các ngăn vẫn tiếp tục chạy khi bạn chuyển đi, nên REPL, máy chủ và theo dõi log không bao giờ bị tắt.
 
@@ -467,99 +467,151 @@ HƠN CẢ MỘT TERMINAL
 Bảng bên có trình duyệt tệp và chế độ xem mức dùng AI
 Trình soạn thảo văn bản tích hợp và chế độ xem git log / nhánh / worktree
 Các ngăn trình duyệt cạnh terminal của bạn
-Bảng lệnh (Ctrl+Shift+P), thẻ ngăn, phóng to ngăn và tìm kiếm trong nội dung cuộn
+Bảng lệnh (Ctrl+Shift+P), phóng to ngăn và tìm kiếm trong nội dung cuộn
 Liên kết và đường dẫn tệp nhấp được trong đầu ra terminal
 Dán văn bản và hình ảnh thẳng vào terminal
-Ghi chú theo từng không gian làm việc và thanh trạng thái CPU / RAM trực tiếp
+Ngăn ghi nhớ (ghi chú dán nhiều màu) và thanh trạng thái CPU / RAM trực tiếp
 Thu nhỏ xuống khay hệ thống và giữ mọi thứ tiếp tục chạy
 Tùy chỉnh giao diện, màu cú pháp và phím tắt
 Có sẵn bằng 13 ngôn ngữ
 RIÊNG TƯ TỪ THIẾT KẾ yMux không cần đăng ký, không phân tích và không thu thập dữ liệu từ xa. Bố cục, nội dung cuộn và cài đặt của bạn luôn nằm trên máy tính của bạn. Nhật ký hoạt động tùy chọn chỉ gửi dữ liệu tới các webhook do chính bạn thêm.
 
-CANVAS TỰ DO VÀ LIÊN KẾT AGENT Mỗi không gian làm việc là một canvas tự do: đặt ngăn ở bất cứ đâu, thu phóng và kéo, cho các ngăn bám vào nhau (giữ Alt để đặt tự do) và định hướng bằng bản đồ thu nhỏ. Vẽ một mũi tên từ agent này sang agent khác để hai agent trò chuyện với nhau: khi agent đầu kết thúc một lượt bằng thẻ trả lời, câu trả lời của nó được chuyển cho agent kế tiếp, kèm giới hạn số vòng, ghi chú cho từng liên kết, điểm kết thúc lượt chính xác cho Claude Code và Codex, và dòng thời gian của cuộc trò chuyện. Bắt đầu hoặc dừng một cuộc trò chuyện từ điện thoại của bạn.
+CANVAS TỰ DO VÀ LIÊN KẾT AGENT Mỗi không gian làm việc là một canvas tự do: đặt ngăn ở bất cứ đâu, thu phóng và kéo, cho các ngăn bám vào nhau (giữ Alt để đặt tự do) và định hướng bằng bản đồ thu nhỏ. Vẽ một mũi tên từ agent này sang agent khác để hai agent trò chuyện với nhau: khi agent đầu kết thúc một lượt bằng thẻ trả lời, câu trả lời của nó được chuyển cho agent kế tiếp, kèm giới hạn số vòng, ghi chú cho từng liên kết, điểm kết thúc lượt chính xác cho Claude Code và Codex, và dòng thời gian của cuộc trò chuyện. Bắt đầu hoặc dừng một cuộc trò chuyện từ điện thoại của bạn. Chọn nhiều ngăn để di chuyển cùng nhau, hoặc căn chỉnh, phân bố đều và sắp xếp thành lưới. Thêm các ngăn ghi nhớ nhiều màu (ghi chú dán) và chọn màu canvas trong Cài đặt.
 
 ĐIỀU KHIỂN TỪ XA Máy chủ từ xa (mặc định tắt): xem và điều khiển các agent từ điện thoại qua relay yMux-Server do chính bạn đặt trên tên miền HTTPS của mình. Từ trình duyệt trên điện thoại (có thể cài như ứng dụng web), bạn xem được mọi agent và trạng thái của chúng, đọc màn hình của một agent, trả lời menu và câu hỏi cấp quyền, dừng agent và gửi prompt. Với Claude Code và Codex, điện thoại hiển thị cuộc trò chuyện dạng chat, có bảng và khối mã được định dạng; một công tắc đưa về chế độ xem màn hình cũ, và có thể tắt trong Cài đặt. Hình ảnh trong cuộc trò chuyện cũng có thể hiện trên điện thoại (mặc định tắt, bật trong Cài đặt), và điện thoại liệt kê các ngăn theo nhóm không gian làm việc. Mỗi điện thoại có một trong ba mức truy cập: chỉ xem, xem và trả lời, hoặc xem, trả lời và gửi prompt. Chỉ máy tính này mới cho phép từng lệnh. Nội dung giữa điện thoại và máy tính được mã hóa đầu cuối, nên relay không đọc được.
 
 yMux miễn phí và mã nguồn mở: https://github.com/YoungMins/ymux"
-ReleaseNotes,3,Text,,"Workspaces can now be sorted: star a workspace to keep it at the top, put workspaces into categories (right-click, or drag a row onto a category; categories can be renamed, reordered and collapsed), and archive the ones you are not using. An archived workspace moves to “Archive” at the bottom of the panel; its panes and agents keep running and still alert you, and one click brings it back.
+ReleaseNotes,3,Text,,"Every workspace is now a free canvas: place and resize panels anywhere, zoom and pan, snap panels to each other (hold Alt to place freely), and use the minimap and fullscreen. Your old split layouts and pane tabs are converted once, automatically; there is no switch back. The Office view is gone.
 
-Changing a terminal's account now offers “Restart now”: the terminal starts again in the same place and folder under the new account, so you no longer have to close it or restart yMux. What ran in it is closed, and an agent starts as a new conversation. “Restart terminal” is also in the terminal's right-click menu and the command palette.
+Agent links: draw an arrow from one agent panel to another and the first agent's answer is sent to the second when its turn ends, with a round limit, a note for each link and a conversation timeline. Codex turn ends are now read exactly from Codex's own log. Start or stop a conversation from your phone (needs the yMux-Server 0.21.0 web app).
 
-Faster with many panes: busy panes no longer save their whole scrollback every 30 seconds, which could briefly freeze the window. A plain terminal now restores at most about 2,000 lines of earlier output.
+Antigravity CLI (agy) is supported: launcher entry, agent tree, links, and resume after a restart. After using agy panels, do not go back to 0.22.1 or earlier.
 
-Fixed: Enter now confirms text-entry dialogs such as renaming. No yMux-Server update is needed.","이제 워크스페이스를 정리할 수 있습니다. 별표를 눌러 즐겨찾기로 맨 위에 두고, 우클릭하거나 카테고리로 끌어다 놓아 카테고리로 묶고(카테고리는 이름 변경, 순서 변경, 접기가 됩니다), 쓰지 않는 것은 보관할 수 있습니다. 보관한 워크스페이스는 패널 맨 아래 “보관함”으로 옮겨지며, 안의 pane과 에이전트는 계속 실행되고 알림도 그대로 옵니다. 클릭 한 번으로 되돌릴 수 있습니다.
+Select several panels (Ctrl or Shift + click a title bar, or Shift + drag on empty canvas), move them together, and align, distribute, make them the same size or arrange them in a grid.
 
-터미널의 계정을 바꾸면 “지금 다시 시작”을 고를 수 있습니다. 같은 자리, 같은 폴더에서 새 계정으로 터미널이 다시 시작되므로 더 이상 터미널을 닫거나 yMux를 다시 켤 필요가 없습니다. 실행 중이던 것은 종료되고, 에이전트는 새 대화로 시작됩니다. 터미널 우클릭 메뉴와 명령 팔레트에도 “터미널 다시 시작”이 있습니다.
+Memos: add any number of coloured sticky-note panels with Ctrl+Alt+N or + Memo; they are saved with the workspace. Your old workspace notes move into memos automatically, once.
 
-pane이 많을 때 더 빨라졌습니다. 바쁜 pane이 30초마다 스크롤백 전체를 저장하면서 창이 잠깐 멈추던 문제를 줄였습니다. 대신 일반 터미널은 이전 출력을 최대 약 2,000줄까지 복원합니다.
+Canvas colours: the canvas now stands apart from the panels. Choose its colour, the dot grid and the panel shadow in Settings > Canvas.","이제 모든 워크스페이스가 자유 캔버스입니다. 패널을 원하는 곳에 놓고 크기를 바꾸고, 확대하고 이동하고, 패널끼리 서로 맞붙일 수 있으며(Alt를 누르면 자유 배치), 미니맵과 전체 화면도 쓸 수 있습니다. 기존의 분할 레이아웃과 창 탭은 처음 한 번 자동으로 변환되며 되돌리는 스위치는 없습니다. 오피스 보기는 사라졌습니다.
 
-수정: 이름 바꾸기 같은 입력 대화상자에서 Enter로 확인됩니다. yMux-Server는 업데이트하지 않아도 됩니다.","ワークスペースを整理できるようになりました。ワークスペースにスターを付けて一番上に固定し、右クリックまたは行をカテゴリへドラッグしてカテゴリに分け（カテゴリは名前の変更、並べ替え、折りたたみができます）、使っていないものはアーカイブできます。アーカイブしたワークスペースはパネル下部の「アーカイブ」に移動します。中のペインとエージェントは動き続け、通知も従来どおり届き、クリック 1 回で元に戻せます。
+에이전트 연결: 한 에이전트 패널에서 다른 패널로 화살표를 그리면, 첫 번째 에이전트가 턴을 마칠 때 그 답변이 두 번째에게 전달됩니다. 라운드 제한, 연결마다 메모, 대화 타임라인이 있습니다. Codex의 턴 종료는 이제 Codex 자체 로그에서 정확히 읽습니다. 휴대폰에서 대화를 시작하거나 멈출 수 있습니다(yMux-Server 0.21.0 웹 앱 필요).
 
-ターミナルのアカウントを変更すると「今すぐ再起動」を選べます。同じ場所・同じフォルダーで新しいアカウントとしてターミナルが再起動するので、ターミナルを閉じたり yMux を再起動したりする必要はありません。実行中だったものは終了し、エージェントは新しい会話として始まります。「ターミナルを再起動」はターミナルの右クリックメニューとコマンド パレットにもあります。
+Antigravity CLI(agy)를 지원합니다. 실행기 항목, 에이전트 트리, 연결, 재시작 후 이어하기를 쓸 수 있습니다. agy 패널을 사용한 뒤에는 0.22.1 이하 버전으로 돌아가지 마세요.
 
-多数のペインでも速くなりました。忙しいペインが 30 秒ごとにスクロールバック全体を保存し、ウィンドウが一瞬固まることがあった問題を解消しました。通常のターミナルは、以前の出力を最大約 2,000 行まで復元します。
+여러 패널을 선택해(제목 표시줄을 Ctrl 또는 Shift + 클릭, 또는 빈 캔버스에서 Shift + 드래그) 함께 옮기고, 정렬, 균등 배치, 같은 크기 맞추기, 격자 배치를 할 수 있습니다.
 
-修正: 名前の変更などの入力ダイアログで Enter キーで確定できるようになりました。yMux-Server の更新は不要です。","现在可以整理工作区了：为工作区加星标即可固定在顶部；可将工作区放入分类（右键，或把某一行拖到分类上；分类可重命名、调整顺序和折叠）；不用的工作区可以归档。归档的工作区会移到面板底部的“归档”；其中的窗格和智能体会继续运行并照常提醒你，点一下即可恢复。
+메모: Ctrl+Alt+N 또는 + Memo로 색상 스티커 메모 패널을 원하는 만큼 추가하세요. 워크스페이스와 함께 저장됩니다. 기존 워크스페이스 메모는 처음 한 번 자동으로 메모 패널로 옮겨집니다.
 
-更改终端的账户后，现在会提供“立即重启”：终端会在同一位置、同一文件夹中以新账户重新启动，因此无需再关闭终端或重启 yMux。其中运行的内容会被关闭，智能体将作为新对话启动。“重启终端”也在终端的右键菜单和命令面板中。
+캔버스 색: 이제 캔버스가 패널과 구분됩니다. 설정 > 캔버스에서 배경색, 점 격자, 패널 그림자를 고를 수 있습니다.","すべてのワークスペースが自由なキャンバスになりました。パネルを好きな場所に置いてサイズを変え、ズームやパンができ、パネル同士を吸着させ（Alt で自由配置）、ミニマップや全画面も使えます。以前の分割レイアウトとペイン タブは最初の 1 回だけ自動で変換され、元に戻す切り替えはありません。オフィス ビューはなくなりました。
 
-窗格较多时更快：繁忙的窗格不再每 30 秒保存全部回滚内容，这曾可能让窗口短暂卡住。普通终端现在最多恢复约 2,000 行之前的输出。
+エージェント連携: あるエージェントのパネルから別のパネルへ矢印を引くと、最初のエージェントがターンを終えたときに回答が 2 番目に届きます。ラウンド数の上限、連携ごとのメモ、会話のタイムラインがあります。Codex のターン終了は Codex 自身のログから正確に読み取ります。スマートフォンから会話を開始・停止できます（yMux-Server 0.21.0 の Web アプリが必要）。
 
-修复：在重命名等文本输入对话框中，按 Enter 现在可以确认。无需更新 yMux-Server。","अब वर्कस्पेस को व्यवस्थित किया जा सकता है: किसी वर्कस्पेस पर तारा लगाकर उसे सबसे ऊपर रखें, वर्कस्पेस को श्रेणियों में रखें (राइट-क्लिक करें, या किसी पंक्ति को श्रेणी पर खींचें; श्रेणियों का नाम बदला जा सकता है, क्रम बदला जा सकता है और उन्हें समेटा जा सकता है), और जो उपयोग में नहीं हैं उन्हें संग्रहित करें। संग्रहित वर्कस्पेस पैनल के नीचे “संग्रह” में चला जाता है; उसके पेन और एजेंट चलते रहते हैं और आपको अलर्ट भी करते हैं, और एक क्लिक से वह वापस आ जाता है।
+Antigravity CLI（agy）に対応しました。ランチャー、エージェント ツリー、連携、再起動後の再開が使えます。agy パネルを使った後は 0.22.1 以前に戻さないでください。
 
-टर्मिनल का खाता बदलने पर अब “अभी पुनः आरंभ करें” का विकल्प मिलता है: टर्मिनल उसी जगह और उसी फ़ोल्डर में नए खाते से फिर शुरू होता है, इसलिए अब उसे बंद करने या yMux को दोबारा चालू करने की ज़रूरत नहीं। उसमें जो चल रहा था वह बंद हो जाता है, और एजेंट नई बातचीत के रूप में शुरू होता है। “टर्मिनल पुनः आरंभ करें” टर्मिनल के राइट-क्लिक मेनू और कमांड पैलेट में भी है।
+複数のパネルを選択（タイトル バーを Ctrl または Shift + クリック、または空のキャンバスで Shift + ドラッグ）して一緒に動かし、整列、等間隔配置、同じサイズにする、グリッド配置ができます。
 
-कई पेन होने पर अब तेज़: व्यस्त पेन अब हर 30 सेकंड में अपना पूरा स्क्रॉलबैक नहीं सहेजते, जिससे विंडो कुछ पल के लिए अटक सकती थी। साधारण टर्मिनल अब पिछले आउटपुट की अधिकतम लगभग 2,000 पंक्तियाँ बहाल करता है।
+メモ: Ctrl+Alt+N または + Memo で、色付きの付箋パネルを好きなだけ追加できます。ワークスペースと一緒に保存されます。以前のワークスペースのメモは最初の 1 回だけ自動でメモ パネルに移ります。
 
-सुधार: नाम बदलने जैसे टेक्स्ट दर्ज करने वाले संवादों में अब Enter से पुष्टि हो जाती है। yMux-Server को अपडेट करने की ज़रूरत नहीं है।","Ahora se pueden ordenar los espacios de trabajo: marca uno con una estrella para mantenerlo arriba, agrúpalos en categorías (clic derecho, o arrastra una fila a una categoría; las categorías se pueden renombrar, reordenar y contraer) y archiva los que no uses. Un espacio de trabajo archivado pasa a «Archivo», al final del panel lateral; sus paneles y agentes siguen en marcha y te siguen avisando, y un clic lo devuelve.
+キャンバスの色: キャンバスがパネルと区別できるようになりました。設定 > キャンバスで背景色、ドット グリッド、パネルの影を選べます。","现在每个工作区都是自由画布：可将面板放在任意位置并调整大小，缩放和平移，让面板彼此吸附（按住 Alt 可自由摆放），还可使用小地图和全屏。原有的拆分布局和窗格标签页会在首次启动时自动转换一次，无法切换回去。办公室视图已移除。
 
-Al cambiar la cuenta de un terminal, ahora se ofrece «Reiniciar ahora»: el terminal vuelve a arrancar en el mismo sitio y la misma carpeta con la nueva cuenta, así que ya no tienes que cerrarlo ni reiniciar yMux. Lo que se ejecutaba en él se cierra, y un agente empieza como una conversación nueva. «Reiniciar terminal» también está en el menú contextual del terminal y en la paleta de comandos.
+智能体连接：从一个智能体面板向另一个面板画箭头，第一个智能体结束一轮时，它的回答会交给第二个。支持轮数上限、每条连接的备注和对话时间线。Codex 的回合结束现在直接从 Codex 自己的日志精确读取。可在手机上开始或停止对话（需要 yMux-Server 0.21.0 网页应用）。
 
-Más rápido con muchos paneles: los paneles ocupados ya no guardan todo su historial de desplazamiento cada 30 segundos, algo que podía congelar la ventana un instante. Un terminal normal ahora restaura como máximo unas 2000 líneas de salida anterior.
+支持 Antigravity CLI（agy）：启动器入口、智能体树、连接，以及重启后恢复。使用过 agy 面板后，请不要回退到 0.22.1 或更早版本。
 
-Corregido: Intro ahora confirma los cuadros de diálogo de entrada de texto, como el de renombrar. No hace falta actualizar yMux-Server.","Les espaces de travail peuvent maintenant être triés : mettez un espace de travail en favori avec l’étoile pour le garder en haut, rangez-les dans des catégories (clic droit, ou faites glisser une ligne sur une catégorie ; les catégories peuvent être renommées, réordonnées et repliées) et archivez ceux que vous n’utilisez pas. Un espace de travail archivé passe dans « Archives », en bas du panneau ; ses volets et ses agents continuent de tourner et vous alertent toujours, et un clic le ramène.
+可选中多个面板（Ctrl 或 Shift + 点击标题栏，或在空白画布上按住 Shift 拖动），一起移动，并进行对齐、均匀分布、统一大小或网格排列。
 
-Quand on change le compte d’un terminal, « Redémarrer maintenant » est maintenant proposé : le terminal redémarre au même endroit et dans le même dossier avec le nouveau compte, et vous n’avez plus à le fermer ni à redémarrer yMux. Ce qui y tournait est fermé, et un agent repart dans une nouvelle conversation. « Redémarrer le terminal » se trouve aussi dans le menu contextuel du terminal et dans la palette de commandes.
+备忘：用 Ctrl+Alt+N 或 + Memo 添加任意数量的彩色便签面板，它们会随工作区一起保存。原有的工作区笔记会自动转为备忘面板，仅转换一次。
 
-Plus rapide avec beaucoup de volets : les volets occupés n’enregistrent plus tout leur historique de défilement toutes les 30 secondes, ce qui pouvait figer brièvement la fenêtre. Un terminal simple restaure désormais au plus environ 2 000 lignes de sortie antérieure.
+画布颜色：画布现在与面板区分开来。可在“设置 > 画布”中选择背景色、点阵网格和面板阴影。","अब हर वर्कस्पेस एक फ़्री कैनवास है: पैनलों को कहीं भी रखें और उनका आकार बदलें, ज़ूम और पैन करें, पैनलों को एक-दूसरे से स्नैप करें (खुली जगह पर रखने के लिए Alt दबाए रखें), और मिनीमैप व फ़ुलस्क्रीन का उपयोग करें। आपके पुराने स्प्लिट लेआउट और पेन टैब एक बार अपने आप बदल दिए जाते हैं; वापस जाने का विकल्प नहीं है। ऑफ़िस व्यू हट गया है।
 
-Corrigé : Entrée valide maintenant les boîtes de dialogue de saisie de texte, comme le renommage. Aucune mise à jour de yMux-Server n’est nécessaire.","يمكن الآن ترتيب مساحات العمل: ضع نجمة على مساحة عمل لتبقى في الأعلى، وضع مساحات العمل في تصنيفات (بالنقر بزر الماوس الأيمن، أو بسحب صف إلى تصنيف؛ ويمكن إعادة تسمية التصنيفات وإعادة ترتيبها وطيّها)، وأرشِف المساحات التي لا تستخدمها. تنتقل مساحة العمل المؤرشفة إلى «الأرشيف» أسفل اللوحة؛ وتواصل أجزاؤها ووكلاؤها العمل وتنبّهك كالمعتاد، وبنقرة واحدة تعود.
+एजेंट लिंक: एक एजेंट पैनल से दूसरे तक तीर खींचें, और पहले एजेंट का टर्न पूरा होने पर उसका जवाब दूसरे को भेज दिया जाता है। राउंड की सीमा, हर लिंक के लिए नोट और बातचीत की टाइमलाइन भी है। Codex का टर्न-अंत अब Codex के अपने लॉग से सटीक पढ़ा जाता है। फ़ोन से बातचीत शुरू या बंद करें (yMux-Server 0.21.0 वेब ऐप चाहिए)।
 
-عند تغيير حساب الطرفية يُعرض الآن خيار «إعادة التشغيل الآن»: تبدأ الطرفية من جديد في المكان نفسه والمجلد نفسه بالحساب الجديد، فلم تعد بحاجة إلى إغلاقها أو إعادة تشغيل yMux. يُغلق ما كان يعمل فيها، ويبدأ الوكيل محادثة جديدة. وتوجد «إعادة تشغيل الطرفية» أيضًا في قائمة النقر بزر الماوس الأيمن للطرفية وفي لوحة الأوامر.
+Antigravity CLI (agy) समर्थित है: लॉन्चर में एंट्री, एजेंट ट्री, लिंक, और रीस्टार्ट के बाद फिर शुरू करना। agy पैनल इस्तेमाल करने के बाद 0.22.1 या उससे पुराने संस्करण पर वापस न जाएँ।
 
-أسرع مع كثرة الأجزاء: لم تعد الأجزاء المشغولة تحفظ كامل سجل التمرير كل 30 ثانية، وهو ما كان يجمّد النافذة لحظات. وتستعيد الطرفية العادية الآن نحو 2000 سطر كحد أقصى من المخرجات السابقة.
+कई पैनल चुनें (टाइटल बार पर Ctrl या Shift + क्लिक, या खाली कैनवास पर Shift + ड्रैग), उन्हें साथ में खिसकाएँ, और संरेखित करें, बराबर दूरी पर रखें, एक ही आकार दें या ग्रिड में सजाएँ।
 
-تم الإصلاح: يؤكد Enter الآن مربعات الحوار التي يُدخل فيها نص، مثل إعادة التسمية. لا حاجة إلى تحديث yMux-Server.","Agora é possível organizar os espaços de trabalho: marque um com estrela para mantê-lo no topo, coloque-os em categorias (clique com o botão direito ou arraste uma linha para uma categoria; as categorias podem ser renomeadas, reordenadas e recolhidas) e arquive os que você não está usando. Um espaço de trabalho arquivado vai para “Arquivo”, no fim do painel lateral; seus painéis e agentes continuam rodando e ainda avisam você, e um clique o traz de volta.
+मेमो: Ctrl+Alt+N या + Memo से जितने चाहें रंगीन स्टिकी-नोट पैनल जोड़ें; वे वर्कस्पेस के साथ सेव होते हैं। आपके पुराने वर्कस्पेस नोट्स एक बार अपने आप मेमो में बदल जाते हैं।
 
-Ao mudar a conta de um terminal, agora aparece “Reiniciar agora”: o terminal começa de novo no mesmo lugar e na mesma pasta, com a nova conta, então você não precisa mais fechá-lo nem reiniciar o yMux. O que rodava nele é encerrado, e um agente começa como uma nova conversa. “Reiniciar terminal” também está no menu de clique direito do terminal e na paleta de comandos.
+कैनवास के रंग: कैनवास अब पैनलों से अलग दिखता है। सेटिंग > कैनवास में उसका रंग, डॉट ग्रिड और पैनल की छाया चुनें।","Ahora cada espacio de trabajo es un lienzo libre: coloca y cambia el tamaño de los paneles donde quieras, haz zoom y desplázate, y usa el minimapa. Tus disposiciones divididas y pestañas de panel antiguas se convierten una sola vez, automáticamente. La vista Oficina ya no existe.
 
-Mais rápido com muitos painéis: painéis ocupados não salvam mais todo o scrollback a cada 30 segundos, o que podia travar a janela por um instante. Um terminal simples agora restaura no máximo cerca de 2.000 linhas de saída anterior.
+Enlaces de agentes: dibuja una flecha de un panel de agente a otro y la respuesta del primero pasa al segundo al terminar su turno, con límite de rondas, nota por enlace y cronología. El fin de turno de Codex se lee ahora con exactitud de su propio registro. Inicia o detén una conversación desde el teléfono (requiere la aplicación web de yMux-Server 0.21.0).
 
-Corrigido: Enter agora confirma caixas de diálogo de entrada de texto, como a de renomear. Não é preciso atualizar o yMux-Server.","Рабочие пространства теперь можно упорядочивать: отметьте пространство звёздочкой, чтобы оно оставалось вверху, раскладывайте их по категориям (правый клик или перетащите строку на категорию; категории можно переименовывать, переставлять и сворачивать) и архивируйте те, которыми не пользуетесь. Архивное рабочее пространство переходит в «Архив» внизу боковой панели; его панели и агенты продолжают работать и по-прежнему оповещают вас, а один клик возвращает его.
+Se admite Antigravity CLI (agy): entrada en el lanzador, árbol de agentes, enlaces y reanudación tras reiniciar. Tras usar paneles de agy, no vuelvas a 0.22.1 ni a versiones anteriores.
 
-При смене учётной записи терминала теперь предлагается «Перезапустить сейчас»: терминал запускается заново на том же месте и в той же папке под новой учётной записью, так что закрывать его или перезапускать yMux больше не нужно. Всё, что в нём работало, закрывается, а агент начинает новый диалог. «Перезапустить терминал» есть также в контекстном меню терминала и в палитре команд.
+Selecciona varios paneles (Ctrl o Mayús + clic en una barra de título, o Mayús + arrastrar en el lienzo vacío), muévelos juntos, y alinéalos, distribúyelos, iguala su tamaño u ordénalos en cuadrícula.
 
-Быстрее при множестве панелей: занятые панели больше не сохраняют всю историю прокрутки каждые 30 секунд, из-за чего окно могло ненадолго зависать. Обычный терминал теперь восстанавливает не более примерно 2000 строк прежнего вывода.
+Memos: añade tantos paneles de notas adhesivas de colores como quieras con Ctrl+Alt+N o + Memo; se guardan con el espacio de trabajo. Tus antiguas notas del espacio de trabajo pasan a memos automáticamente, una sola vez.
 
-Исправлено: Enter теперь подтверждает диалоги ввода текста, например переименование. Обновлять yMux-Server не нужно.","Çalışma alanları artık sıralanabiliyor: bir çalışma alanını yıldızlayarak en üstte tutun, çalışma alanlarını kategorilere koyun (sağ tıklayın ya da bir satırı kategorinin üzerine sürükleyin; kategoriler yeniden adlandırılabilir, yeniden sıralanabilir ve daraltılabilir) ve kullanmadıklarınızı arşivleyin. Arşivlenen çalışma alanı panelin altındaki “Arşiv” bölümüne taşınır; içindeki bölmeler ve ajanlar çalışmaya devam eder, yine sizi uyarır ve tek tıkla geri gelir.
+Colores del lienzo: ahora el lienzo se distingue de los paneles. Elige su color, la cuadrícula de puntos y la sombra de los paneles en Ajustes > Lienzo.","Chaque espace de travail est désormais un canevas libre : placez et redimensionnez les volets où vous voulez, zoomez, déplacez la vue et utilisez la minicarte. Vos anciennes dispositions divisées et onglets de volet sont convertis une seule fois, automatiquement. La vue Bureau a disparu.
 
-Bir terminalin hesabını değiştirdiğinizde artık “Şimdi yeniden başlat” seçeneği sunulur: terminal aynı yerde ve aynı klasörde yeni hesapla yeniden başlar, böylece terminali kapatmanız ya da yMux’u yeniden başlatmanız gerekmez. İçinde çalışan her şey kapatılır, ajan yeni bir konuşma olarak başlar. “Terminali yeniden başlat” terminalin sağ tık menüsünde ve komut paletinde de var.
+Liens entre agents : tracez une flèche d'un volet d'agent à un autre et la réponse du premier est transmise au second à la fin de son tour, avec limite de tours, note par lien et chronologie. La fin de tour de Codex est lue avec exactitude dans son propre journal. Démarrez ou arrêtez une conversation depuis votre téléphone (application web yMux-Server 0.21.0 requise).
 
-Çok bölmeyle daha hızlı: meşgul bölmeler artık tüm kaydırma geçmişini her 30 saniyede bir kaydetmiyor; bu, pencereyi kısa süreliğine dondurabiliyordu. Düz bir terminal artık önceki çıktının en fazla yaklaşık 2.000 satırını geri yükler.
+Antigravity CLI (agy) est pris en charge : entrée dans le lanceur, arbre des agents, liens et reprise après un redémarrage. Après avoir utilisé des volets agy, ne revenez pas à la version 0.22.1 ou antérieure.
 
-Düzeltildi: Enter artık yeniden adlandırma gibi metin girişi iletişim kutularını onaylıyor. yMux-Server’ı güncellemeniz gerekmez.","Arbeitsbereiche lassen sich jetzt ordnen: Markieren Sie einen Arbeitsbereich mit einem Stern, damit er oben bleibt, legen Sie Arbeitsbereiche in Kategorien ab (Rechtsklick oder eine Zeile auf eine Kategorie ziehen; Kategorien lassen sich umbenennen, umsortieren und einklappen) und archivieren Sie die, die Sie nicht nutzen. Ein archivierter Arbeitsbereich wandert in „Archiv“ am Ende der Leiste; seine Bereiche und Agenten laufen weiter und melden sich weiterhin, und ein Klick holt ihn zurück.
+Sélectionnez plusieurs volets (Ctrl ou Maj + clic sur une barre de titre, ou Maj + glisser sur le canevas vide), déplacez-les ensemble, alignez-les, répartissez-les, donnez-leur la même taille ou rangez-les en grille.
 
-Wenn Sie das Konto eines Terminals ändern, wird jetzt „Jetzt neu starten“ angeboten: Das Terminal startet am selben Ort und im selben Ordner mit dem neuen Konto neu, sodass Sie es nicht mehr schließen oder yMux neu starten müssen. Was darin lief, wird beendet, und ein Agent startet als neue Unterhaltung. „Terminal neu starten“ gibt es auch im Rechtsklickmenü des Terminals und in der Befehlspalette.
+Mémos : ajoutez autant de volets de notes adhésives colorées que vous voulez (Ctrl+Alt+N ou + Memo). Vos anciennes notes d'espace de travail deviennent des mémos, une seule fois.
 
-Schneller mit vielen Bereichen: Ausgelastete Bereiche speichern nicht mehr alle 30 Sekunden ihren gesamten Scrollback, was das Fenster kurz einfrieren konnte. Ein einfaches Terminal stellt jetzt höchstens etwa 2.000 Zeilen früherer Ausgabe wieder her.
+Couleurs du canevas : le canevas se distingue désormais des volets. Choisissez sa couleur, la grille de points et l'ombre des volets dans Paramètres > Canevas.","أصبحت كل مساحة عمل الآن لوحة حرة: ضع الأجزاء في أي مكان وغيّر حجمها، وكبّر وحرّك العرض، والصق الأجزاء بعضها ببعض (اضغط مع الاستمرار على Alt للوضع الحر)، واستخدم الخريطة المصغرة وملء الشاشة. تُحوَّل تخطيطاتك المقسّمة القديمة وعلامات تبويب الأجزاء مرة واحدة تلقائيًا، ولا يوجد رجوع. وقد أُزيل عرض المكتب.
 
-Behoben: Enter bestätigt jetzt Dialoge zur Texteingabe, etwa beim Umbenennen. Ein Update von yMux-Server ist nicht nötig.","Giờ có thể sắp xếp không gian làm việc: gắn sao để giữ một không gian làm việc ở trên cùng, xếp các không gian làm việc vào danh mục (nhấp chuột phải, hoặc kéo một hàng vào danh mục; danh mục có thể đổi tên, đổi thứ tự và thu gọn), và lưu trữ những cái bạn không dùng. Không gian làm việc đã lưu trữ chuyển xuống “Lưu trữ” ở cuối bảng; các ngăn và tác tử bên trong vẫn chạy và vẫn cảnh báo bạn, và một cú nhấp sẽ đưa nó trở lại.
+روابط الوكلاء: ارسم سهمًا من جزء وكيل إلى آخر فتُرسَل إجابة الأول إلى الثاني عند انتهاء دوره، مع حد للجولات وملاحظة لكل رابط وجدول زمني للمحادثة. صار انتهاء دور Codex يُقرأ بدقة من سجل Codex نفسه. ابدأ محادثة أو أوقفها من هاتفك (يتطلب تطبيق الويب yMux-Server 0.21.0).
 
-Khi đổi tài khoản của một terminal, giờ có tùy chọn “Khởi động lại ngay”: terminal khởi động lại ở đúng vị trí và thư mục cũ với tài khoản mới, nên bạn không cần đóng nó hay khởi động lại yMux nữa. Những gì chạy trong đó sẽ bị đóng, và tác tử bắt đầu một cuộc trò chuyện mới. “Khởi động lại terminal” cũng có trong menu chuột phải của terminal và bảng lệnh.
+يُدعم Antigravity CLI (agy): إدخال في المشغّل، وشجرة الوكلاء، والروابط، والاستئناف بعد إعادة التشغيل. بعد استخدام أجزاء agy لا تعد إلى الإصدار 0.22.1 أو أقدم.
 
-Nhanh hơn khi có nhiều ngăn: các ngăn đang bận không còn lưu toàn bộ lịch sử cuộn mỗi 30 giây, điều từng có thể làm cửa sổ đứng hình trong chốc lát. Terminal thường giờ khôi phục tối đa khoảng 2.000 dòng đầu ra trước đó.
+حدّد عدة أجزاء (Ctrl أو Shift مع النقر على شريط العنوان، أو Shift مع السحب على اللوحة الفارغة)، وحرّكها معًا، وحاذِها ووزّعها ووحّد حجمها أو رتّبها في شبكة.
 
-Đã sửa: phím Enter giờ xác nhận các hộp thoại nhập văn bản như đổi tên. Không cần cập nhật yMux-Server."
+المذكرات: أضف ما تشاء من أجزاء الملاحظات اللاصقة الملوّنة بـ Ctrl+Alt+N أو + Memo، وتُحفظ مع مساحة العمل. تتحول ملاحظات مساحة العمل القديمة إلى مذكرات تلقائيًا، مرة واحدة.
+
+ألوان اللوحة: صارت اللوحة الآن متميزة عن الأجزاء. اختر لونها وشبكة النقاط وظل الأجزاء من الإعدادات > اللوحة.","Agora cada espaço de trabalho é uma tela livre: posicione e redimensione painéis onde quiser, aplique zoom, mova a visão e use o minimapa. Seus antigos layouts divididos e abas de painel são convertidos uma única vez, automaticamente. A visão Escritório foi removida.
+
+Links entre agentes: desenhe uma seta de um painel de agente para outro e a resposta do primeiro é enviada ao segundo quando ele termina o turno, com limite de rodadas, uma nota por link e uma linha do tempo da conversa. O fim de turno do Codex agora é lido com exatidão do próprio registro do Codex. Inicie ou pare uma conversa pelo celular (requer o app web do yMux-Server 0.21.0).
+
+O Antigravity CLI (agy) é compatível: entrada no iniciador, árvore de agentes, links e retomada após reiniciar. Depois de usar painéis agy, não volte para a 0.22.1 ou anterior.
+
+Selecione vários painéis (Ctrl ou Shift + clique na barra de título, ou Shift + arrastar na tela vazia), mova-os juntos e alinhe, distribua, iguale o tamanho ou organize em grade.
+
+Memos: adicione quantos painéis de notas adesivas coloridas quiser com Ctrl+Alt+N ou + Memo; eles são salvos com o espaço de trabalho. Suas antigas notas do espaço de trabalho viram memos automaticamente, uma única vez.
+
+Cores da tela: agora a tela se distingue dos painéis. Escolha a cor, a grade de pontos e a sombra dos painéis em Configurações > Tela.","Теперь каждое рабочее пространство — свободный холст: размещайте панели где угодно и меняйте их размер, масштабируйте и перемещайте вид, пользуйтесь миникартой. Прежние раскладки с разделением и вкладки панелей один раз автоматически преобразуются. Вид «Офис» удалён.
+
+Связи агентов: проведите стрелку от панели одного агента к панели другого, и ответ первого будет передан второму, когда он закончит ход; есть лимит раундов, заметка для каждой связи и временная шкала разговора. Конец хода Codex теперь точно читается из собственного журнала Codex. Запускайте и останавливайте разговор с телефона (нужно веб-приложение yMux-Server 0.21.0).
+
+Поддерживается Antigravity CLI (agy): пункт в лаунчере, дерево агентов, связи и возобновление после перезапуска. После работы с панелями agy не возвращайтесь на версию 0.22.1 и старше.
+
+Выделяйте несколько панелей (Ctrl или Shift + клик по заголовку либо Shift + перетаскивание по пустому холсту), двигайте их вместе, выравнивайте, распределяйте, делайте одного размера или раскладывайте по сетке.
+
+Заметки: добавляйте сколько угодно цветных панелей-стикеров через Ctrl+Alt+N или + Memo; они сохраняются вместе с рабочим пространством. Прежние заметки рабочего пространства автоматически становятся такими панелями, один раз.
+
+Цвета холста: теперь холст отличается от панелей. Выберите его цвет, сетку из точек и тень панелей в Настройки > Холст.","Artık her çalışma alanı serbest bir tuval: panelleri istediğiniz yere yerleştirip boyutlandırın, yakınlaştırıp kaydırın, mini haritayı kullanın. Eski bölünmüş düzenleriniz ve bölme sekmeleriniz bir kez, otomatik olarak dönüştürülür. Ofis görünümü kaldırıldı.
+
+Ajan bağlantıları: bir ajan panelinden diğerine ok çizin; birinci ajanın yanıtı turu bittiğinde ikinciye gönderilir. Tur sınırı, her bağlantı için not ve sohbet zaman çizelgesi vardır. Codex'in tur sonu artık Codex'in kendi günlüğünden tam olarak okunur. Sohbeti telefonunuzdan başlatın veya durdurun (yMux-Server 0.21.0 web uygulaması gerekir).
+
+Antigravity CLI (agy) desteklenir: başlatıcı girişi, ajan ağacı, bağlantılar ve yeniden başlatma sonrası devam. agy panellerini kullandıktan sonra 0.22.1 veya daha eski sürüme dönmeyin.
+
+Birden çok paneli seçin (başlık çubuğuna Ctrl veya Shift + tıklayın ya da boş tuvalde Shift + sürükleyin), birlikte taşıyın; hizalayın, eşit aralıkla dağıtın, aynı boyuta getirin veya ızgaraya dizin.
+
+Notlar: Ctrl+Alt+N veya + Memo ile istediğiniz kadar renkli yapışkan not paneli ekleyin; çalışma alanıyla birlikte kaydedilirler. Eski çalışma alanı notlarınız bir kez, otomatik olarak not paneline dönüşür.
+
+Tuval renkleri: tuval artık panellerden ayrışıyor. Rengini, nokta ızgarasını ve panel gölgesini Ayarlar > Tuval bölümünden seçin.","Jeder Arbeitsbereich ist jetzt eine freie Arbeitsfläche: Platzieren und skalieren Sie Bereiche beliebig, zoomen und verschieben Sie die Ansicht und nutzen Sie die Minikarte. Alte geteilte Layouts und Bereichs-Tabs werden einmalig automatisch umgewandelt. Die Büro-Ansicht entfällt.
+
+Agenten-Verknüpfungen: Ziehen Sie einen Pfeil von einem Agenten-Bereich zum anderen, und die Antwort des ersten wird am Zugende an den zweiten übergeben, mit Rundenlimit, Notiz pro Verknüpfung und Gesprächszeitleiste. Das Zugende von Codex wird exakt aus dessen eigenem Protokoll gelesen. Starten oder stoppen Sie ein Gespräch vom Smartphone (yMux-Server-0.21.0-Web-App nötig).
+
+Antigravity CLI (agy) wird unterstützt: Eintrag im Launcher, Agentenbaum, Verknüpfungen und Fortsetzen nach einem Neustart. Wechseln Sie nach der Nutzung von agy-Bereichen nicht zu 0.22.1 oder früher zurück.
+
+Mehrere Bereiche auswählen (Strg oder Umschalt + Klick auf die Titelleiste, oder Umschalt + Ziehen auf der leeren Fläche), gemeinsam verschieben, ausrichten, verteilen, in der Größe angleichen oder im Raster anordnen.
+
+Memos: Fügen Sie beliebig viele farbige Haftnotiz-Bereiche hinzu (Strg+Alt+N oder + Memo). Alte Arbeitsbereichs-Notizen werden einmalig zu Memos.
+
+Farben der Arbeitsfläche: Die Fläche hebt sich jetzt von den Bereichen ab. Wählen Sie Farbe, Punktraster und Schatten der Bereiche unter Einstellungen > Arbeitsfläche.","Giờ đây mỗi không gian làm việc là một canvas tự do: đặt và đổi kích thước các ngăn ở bất cứ đâu, thu phóng, kéo và dùng bản đồ thu nhỏ. Các bố cục chia và thẻ ngăn cũ được chuyển đổi một lần, tự động. Chế độ xem Văn phòng đã bị gỡ bỏ.
+
+Liên kết agent: vẽ mũi tên từ ngăn agent này sang ngăn agent khác, câu trả lời của agent đầu sẽ được chuyển cho agent sau khi lượt của nó kết thúc, kèm giới hạn số vòng, ghi chú cho từng liên kết và dòng thời gian cuộc trò chuyện. Điểm kết thúc lượt của Codex nay được đọc chính xác từ nhật ký của chính Codex. Bắt đầu hoặc dừng cuộc trò chuyện từ điện thoại (cần ứng dụng web yMux-Server 0.21.0).
+
+Hỗ trợ Antigravity CLI (agy): mục trong trình khởi chạy, cây agent, liên kết và tiếp tục sau khi khởi động lại. Sau khi dùng ngăn agy, đừng quay lại phiên bản 0.22.1 trở về trước.
+
+Chọn nhiều ngăn (Ctrl hoặc Shift + nhấp thanh tiêu đề, hoặc Shift + kéo trên canvas trống), di chuyển cùng nhau, rồi căn chỉnh, phân bố đều, làm cùng kích thước hoặc sắp xếp thành lưới.
+
+Ghi nhớ: thêm bao nhiêu ngăn ghi chú dán nhiều màu tùy thích bằng Ctrl+Alt+N hoặc + Memo; chúng được lưu cùng không gian làm việc. Ghi chú không gian làm việc cũ tự động chuyển thành ngăn ghi nhớ, chỉ một lần.
+
+Màu canvas: canvas giờ tách biệt với các ngăn. Chọn màu, lưới chấm và bóng của ngăn trong Cài đặt > Canvas."
 Title,4,Text,,yMux,yMux,yMux,yMux,yMux,yMux,yMux,yMux,yMux,yMux,yMux,yMux,yMux
 ShortTitle,5,Text,,,,,,,,,,,,,,
 SortTitle,6,Text,,,,,,,,,,,,,,
@@ -862,7 +914,7 @@ XboxFeaturedPromo1080x1080,610,Relative path (or URL to file in Partner Center),
 OptionalPromo358x358,611,Relative path (or URL to file in Partner Center),,,,,,,,,,,,,,
 OptionalPromo1000x800,612,Relative path (or URL to file in Partner Center),,,,,,,,,,,,,,
 OptionalPromo414x180,613,Relative path (or URL to file in Partner Center),,,,,,,,,,,,,,
-Feature1,700,Text,,Split terminals horizontally and vertically into layouts that are saved automatically,터미널을 가로·세로로 나누고 레이아웃을 자동 저장,ターミナルを水平・垂直に分割し、レイアウトを自動保存,水平、垂直拆分终端，布局自动保存,टर्मिनल को क्षैतिज और ऊर्ध्वाधर बाँटें; लेआउट अपने आप सेव होते हैं,Divide terminales en horizontal y en vertical en disposiciones que se guardan automáticamente,Divisez les terminaux à l'horizontale et à la verticale en dispositions enregistrées automatiquement,قسّم الطرفيات أفقيًا ورأسيًا ضمن تخطيطات تُحفظ تلقائيًا,Divida terminais na horizontal e na vertical em layouts salvos automaticamente,Делите терминалы по горизонтали и вертикали — раскладки сохраняются автоматически,Terminalleri yatay ve dikey bölün; düzenler otomatik olarak kaydedilir,Terminals horizontal und vertikal teilen; Layouts werden automatisch gespeichert,Chia terminal theo chiều ngang và dọc thành các bố cục được lưu tự động
+Feature1,700,Text,,Place terminal panels freely on a canvas; layouts are saved automatically,터미널 패널을 캔버스 위에 자유롭게 배치하고 레이아웃을 자동 저장,ターミナルのパネルをキャンバス上に自由に配置し、レイアウトを自動保存,在画布上自由摆放终端面板，布局自动保存,टर्मिनल पैनलों को कैनवास पर कहीं भी रखें; लेआउट अपने आप सेव होते हैं,Coloca paneles de terminal libremente en un lienzo; la disposición se guarda automáticamente,Placez librement des volets de terminal sur un canevas ; la disposition est enregistrée automatiquement,ضع أجزاء الطرفية بحرية على لوحة؛ تُحفظ التخطيطات تلقائيًا,Posicione painéis de terminal livremente em uma tela; os layouts são salvos automaticamente,Свободно размещайте панели терминалов на холсте — раскладки сохраняются автоматически,Terminal panellerini tuvalde serbestçe yerleştirin; düzenler otomatik olarak kaydedilir,Terminals frei auf einer Arbeitsfläche platzieren; Layouts werden automatisch gespeichert,Đặt các ngăn terminal tự do trên canvas; bố cục được lưu tự động
 Feature2,701,Text,,Numbered workspaces (Ctrl+Alt+1–9) keep their panes running in the background; terminal scrollback is restored after a restart,"번호별 워크스페이스(Ctrl+Alt+1–9)는 백그라운드에서도 창이 계속 실행되고, 재시작 후 터미널 스크롤백 복원",番号付きワークスペース(Ctrl+Alt+1–9)はバックグラウンドでもペインを実行し続け、再起動後はスクロールバックも復元,编号工作区(Ctrl+Alt+1–9)让窗格在后台持续运行，重启后恢复终端滚动缓冲区,"क्रमांकित वर्कस्पेस (Ctrl+Alt+1–9) के पेन बैकग्राउंड में चलते रहते हैं, और रीस्टार्ट के बाद टर्मिनल स्क्रॉलबैक वापस मिलता है",Espacios de trabajo numerados (Ctrl+Alt+1–9) que mantienen sus paneles en ejecución en segundo plano; el historial del terminal se restaura al reiniciar,Espaces de travail numérotés (Ctrl+Alt+1–9) dont les volets restent actifs en arrière-plan ; l'historique du terminal est restauré après un redémarrage,مساحات عمل مرقّمة (Ctrl+Alt+1–9) تُبقي أجزاءها قيد التشغيل في الخلفية، ويُستعاد سجل تمرير الطرفية بعد إعادة التشغيل,Espaços de trabalho numerados (Ctrl+Alt+1–9) que mantêm os painéis em execução em segundo plano; o histórico do terminal é restaurado após reiniciar,"Пронумерованные рабочие пространства (Ctrl+Alt+1–9): их панели работают в фоне, а история прокрутки терминала восстанавливается после перезапуска",Numaralı çalışma alanları (Ctrl+Alt+1–9) bölmeleri arka planda çalışır tutar; terminal geçmişi yeniden başlatmadan sonra geri yüklenir,"Nummerierte Arbeitsbereiche (Ctrl+Alt+1–9), deren Bereiche im Hintergrund weiterlaufen; der Terminalverlauf wird nach dem Neustart wiederhergestellt","Không gian làm việc đánh số (Ctrl+Alt+1–9) giữ các ngăn chạy nền, nội dung cuộn của terminal được khôi phục sau khi khởi động lại"
 Feature3,702,Text,,"Auto-detects Command Prompt, PowerShell, PowerShell 7, Git Bash and WSL; new panes open in the directory of the shell you split","명령 프롬프트, PowerShell, PowerShell 7, Git Bash, WSL 자동 감지, 새 창은 나눈 셸의 디렉터리에서 열림",コマンド プロンプト、PowerShell、PowerShell 7、Git Bash、WSL を自動検出。新しいペインは分割したシェルのディレクトリで開きます,自动检测命令提示符、PowerShell、PowerShell 7、Git Bash 和 WSL；新窗格在被拆分 shell 的目录中打开,"कमांड प्रॉम्प्ट, PowerShell, PowerShell 7, Git Bash और WSL अपने आप पहचाने जाते हैं; नए पेन उस शेल की डायरेक्टरी में खुलते हैं जिसे आपने बाँटा","Detecta automáticamente Símbolo del sistema, PowerShell, PowerShell 7, Git Bash y WSL; los paneles nuevos se abren en el directorio del shell que divides","Détecte automatiquement Invite de commandes, PowerShell, PowerShell 7, Git Bash et WSL ; les nouveaux volets s'ouvrent dans le répertoire du shell que vous divisez",يكتشف تلقائيًا موجه الأوامر وPowerShell وPowerShell 7 وGit Bash وWSL، وتُفتح الأجزاء الجديدة في مجلد الـ shell الذي قسّمته,"Detecta automaticamente Prompt de Comando, PowerShell, PowerShell 7, Git Bash e WSL; novos painéis abrem no diretório do shell que você dividiu","Автоматически находит Командную строку, PowerShell, PowerShell 7, Git Bash и WSL; новые панели открываются в папке разделяемой оболочки","Komut İstemi, PowerShell, PowerShell 7, Git Bash ve WSL'yi otomatik algılar; yeni bölmeler böldüğünüz kabuğun dizininde açılır","Erkennt Eingabeaufforderung, PowerShell, PowerShell 7, Git Bash und WSL automatisch; neue Bereiche öffnen sich im Verzeichnis der geteilten Shell","Tự động phát hiện Dấu nhắc Lệnh, PowerShell, PowerShell 7, Git Bash và WSL; ngăn mới mở trong thư mục làm việc của shell bạn vừa chia"
 Feature4,703,Text,,Broadcast input (Ctrl+Shift+B): type into every visible terminal of the workspace at once,입력 브로드캐스트(Ctrl+Shift+B): 워크스페이스에 보이는 모든 터미널에 한꺼번에 입력,入力のブロードキャスト(Ctrl+Shift+B): ワークスペース内の表示中のすべてのターミナルへ同時に入力,输入广播(Ctrl+Shift+B)：同时向工作区中所有可见的终端输入,इनपुट ब्रॉडकास्ट (Ctrl+Shift+B): वर्कस्पेस के सभी दिखते टर्मिनल में एक साथ टाइप करें,Entrada simultánea (Ctrl+Shift+B): escribe a la vez en todos los terminales visibles del espacio de trabajo,Saisie diffusée (Ctrl+Shift+B) : écrivez en même temps dans tous les terminaux visibles de l'espace de travail,بثّ الإدخال (Ctrl+Shift+B): اكتب في كل الطرفيات المعروضة في مساحة العمل دفعة واحدة,Entrada simultânea (Ctrl+Shift+B): digite ao mesmo tempo em todos os terminais visíveis do espaço de trabalho,Рассылка ввода (Ctrl+Shift+B): печатайте сразу во всех видимых терминалах рабочего пространства,Girdi yayını (Ctrl+Shift+B): çalışma alanında görünen tüm terminallere aynı anda yazın,Eingabe-Übertragung (Ctrl+Shift+B): gleichzeitig in alle sichtbaren Terminals des Arbeitsbereichs schreiben,Phát đầu vào (Ctrl+Shift+B): gõ cùng lúc vào mọi terminal đang hiển thị trong không gian làm việc
@@ -874,13 +926,13 @@ Feature9,708,Text,,"AI token usage across your full history (kept even after log
 Feature10,709,Text,,File browser side panel that follows your terminal's directory,터미널의 디렉터리를 따라가는 파일 브라우저 사이드 패널,ターミナルのディレクトリに追従するファイル ブラウザーのサイドパネル,文件浏览器侧边栏，跟随终端所在目录,फ़ाइल ब्राउज़र साइड पैनल जो आपके टर्मिनल की डायरेक्टरी का अनुसरण करता है,Panel lateral con explorador de archivos que sigue el directorio de tu terminal,Panneau latéral d'explorateur de fichiers qui suit le répertoire de votre terminal,لوحة جانبية لمستعرض الملفات تتبع مجلد طرفيتك,Painel lateral com navegador de arquivos que acompanha o diretório do seu terminal,"Боковая панель с файловым браузером, следующим за папкой терминала",Terminalinizin dizinini takip eden dosya tarayıcısı yan paneli,"Dateibrowser-Seitenleiste, die dem Verzeichnis Ihres Terminals folgt",Bảng bên trình duyệt tệp theo dõi thư mục của terminal
 Feature11,710,Text,,"Built-in text editor, git view and browser panes alongside your terminals","내장 텍스트 편집기, git 보기, 터미널 옆에 두는 브라우저 창",内蔵テキスト エディター、git ビュー、ターミナルと並べて使えるブラウザー ペイン,内置文本编辑器、git 视图，以及与终端并排的浏览器窗格,"बिल्ट-इन टेक्स्ट एडिटर, git व्यू और टर्मिनल के साथ ब्राउज़र पेन","Editor de texto y vista de git integrados, y paneles de navegador junto a tus terminales","Éditeur de texte et vue git intégrés, et volets de navigateur à côté de vos terminaux",محرر نصوص وعرض git مدمجان وأجزاء متصفح بجانب طرفياتك,"Editor de texto e visão de git integrados, e painéis de navegador ao lado dos seus terminais","Встроенный текстовый редактор, просмотр git и панели браузера рядом с терминалами","Yerleşik metin düzenleyici, git görünümü ve terminallerinizin yanında tarayıcı bölmeleri","Integrierter Texteditor, git-Ansicht und Browser-Bereiche neben Ihren Terminals","Trình soạn thảo văn bản, chế độ xem git và ngăn trình duyệt tích hợp cạnh terminal"
 Feature12,711,Text,,"Free canvas with snapping and minimap; link agents with arrows so they work as a team, follow the conversation, and start or stop it from your phone.","맞붙이기와 미니맵을 갖춘 자유 캔버스. 화살표로 에이전트를 연결해 팀처럼 일하게 하고, 대화를 따라가고, 휴대폰에서 시작하거나 중지하세요.",吸着とミニマップを備えたフリーキャンバス。矢印でエージェントをつなげてチームのように働かせ、会話を追い、スマートフォンから開始・停止できます。,支持吸附和小地图的自由画布；用箭头连接智能体，让它们像团队一样协作，跟踪对话，并可在手机上开始或停止。,"स्नैपिंग और मिनीमैप वाला फ़्री कैनवास; तीरों से एजेंटों को जोड़ें ताकि वे टीम की तरह काम करें, बातचीत देखें, और उसे फ़ोन से शुरू या बंद करें।","Lienzo libre con ajuste y minimapa; enlaza agentes con flechas para que trabajen en equipo, sigue la conversación e inicia o detenla desde tu teléfono.","Canevas libre avec aimantation et minicarte ; reliez les agents par des flèches pour qu'ils travaillent en équipe, suivez la conversation et démarrez-la ou arrêtez-la depuis votre téléphone.",لوحة حرة مع الالتصاق وخريطة مصغرة؛ اربط الوكلاء بأسهم ليعملوا كفريق، وتابع المحادثة، وابدأها أو أوقفها من هاتفك.,"Tela livre com encaixe e minimapa; ligue agentes com setas para trabalharem em equipe, acompanhe a conversa e inicie ou interrompa pelo celular.","Свободный холст с примагничиванием и миникартой; связывайте агентов стрелками, чтобы они работали как команда, следите за разговором и запускайте или останавливайте его с телефона.","Yapışma ve mini haritalı serbest tuval; ajanları oklarla bağlayıp ekip gibi çalıştırın, konuşmayı izleyin ve telefonunuzdan başlatın veya durdurun.","Freie Arbeitsfläche mit Einrasten und Minikarte; verknüpfen Sie Agenten per Pfeil, damit sie als Team arbeiten, verfolgen Sie das Gespräch und starten oder stoppen Sie es per Smartphone.","Canvas tự do có bám dính và bản đồ thu nhỏ; nối các agent bằng mũi tên để làm việc như một nhóm, theo dõi cuộc trò chuyện, và bắt đầu hoặc dừng từ điện thoại."
-Feature13,712,Text,,"Command palette, pane tabs, pane zoom, scrollback search, clickable paths and image paste","명령 팔레트, 창 탭, 창 확대, 스크롤백 검색, 경로 클릭, 이미지 붙여넣기",コマンドパレット、ペイン タブ、ペインのズーム、スクロールバック検索、クリックできるパス、画像の貼り付け,命令面板、窗格标签页、窗格缩放、滚动缓冲区搜索、可点击路径和图像粘贴,"कमांड पैलेट, पेन टैब, पेन ज़ूम, स्क्रॉलबैक सर्च, क्लिक करने योग्य पाथ और इमेज पेस्ट","Paleta de comandos, pestañas de panel, zoom de panel, búsqueda en el historial de desplazamiento, rutas en las que hacer clic y pegado de imágenes","Palette de commandes, onglets de volet, zoom de volet, recherche dans l'historique, chemins cliquables et collage d'images",لوحة الأوامر وعلامات تبويب الأجزاء وتكبير الجزء والبحث في سجل التمرير والمسارات القابلة للنقر ولصق الصور,"Paleta de comandos, abas de painel, zoom de painel, busca no histórico de rolagem, caminhos clicáveis e colagem de imagens","Палитра команд, вкладки панелей, масштабирование панели, поиск по прокрутке, кликабельные пути и вставка изображений","Komut paleti, bölme sekmeleri, bölme yakınlaştırma, geçmişte arama, tıklanabilir yollar ve görsel yapıştırma","Befehlspalette, Bereichs-Tabs, Bereichs-Zoom, Suche im Verlauf, anklickbare Pfade und Bilder einfügen","Bảng lệnh, thẻ ngăn, phóng to ngăn, tìm kiếm trong nội dung cuộn, đường dẫn nhấp được và dán hình ảnh"
+Feature13,712,Text,,"Command palette, pane zoom, scrollback search, clickable paths and image paste","명령 팔레트, 창 확대, 스크롤백 검색, 경로 클릭, 이미지 붙여넣기",コマンドパレット、ペインのズーム、スクロールバック検索、クリックできるパス、画像の貼り付け,命令面板、窗格缩放、滚动缓冲区搜索、可点击路径和图像粘贴,"कमांड पैलेट, पेन ज़ूम, स्क्रॉलबैक सर्च, क्लिक करने योग्य पाथ और इमेज पेस्ट","Paleta de comandos, zoom de panel, búsqueda en el historial de desplazamiento, rutas en las que hacer clic y pegado de imágenes","Palette de commandes, zoom de volet, recherche dans l'historique, chemins cliquables et collage d'images",لوحة الأوامر وتكبير الجزء والبحث في سجل التمرير والمسارات القابلة للنقر ولصق الصور,"Paleta de comandos, zoom de painel, busca no histórico de rolagem, caminhos clicáveis e colagem de imagens","Палитра команд, масштабирование панели, поиск по прокрутке, кликабельные пути и вставка изображений","Komut paleti, bölme yakınlaştırma, geçmişte arama, tıklanabilir yollar ve görsel yapıştırma","Befehlspalette, Bereichs-Zoom, Suche im Verlauf, anklickbare Pfade und Bilder einfügen","Bảng lệnh, phóng to ngăn, tìm kiếm trong nội dung cuộn, đường dẫn nhấp được và dán hình ảnh"
 Feature14,713,Text,,Review an agent's changes line by line and send comments back to it,에이전트의 변경 내용을 줄 단위로 검토하고 코멘트를 다시 전달,エージェントの変更を行単位でレビューし、コメントをエージェントに送り返せる,逐行审阅智能体的更改，并把评论发回给它,एजेंट के बदलावों की पंक्ति-दर-पंक्ति समीक्षा करें और टिप्पणियाँ उसे वापस भेजें,Revisa los cambios de un agente línea a línea y devuélvele tus comentarios,Examinez les modifications d'un agent ligne par ligne et renvoyez-lui vos commentaires,راجع تغييرات الوكيل سطرًا بسطر وأعد تعليقاتك إليه,Revise as alterações de um agente linha por linha e envie comentários de volta a ele,Проверяйте изменения агента построчно и отправляйте ему комментарии,Bir ajanın değişikliklerini satır satır inceleyin ve yorumları ona geri gönderin,Änderungen eines Agenten zeilenweise prüfen und Kommentare an ihn zurücksenden,Xem lại thay đổi của agent theo từng dòng và gửi nhận xét lại cho nó
 Feature15,714,Text,,"Send one prompt to several agents in separate git worktrees, compare the results, then keep the winner: merge it and clean up the rest","프롬프트 하나를 여러 에이전트에게 보내 각자의 git worktree에서 실행하고 결과를 비교한 뒤, 이긴 쪽을 병합하고 나머지는 정리",1つのプロンプトを複数のエージェントに送り、別々の git worktree で実行して結果を比較。採用したものをマージし、残りは片付け,把一条提示发给多个智能体，各自在独立的 git worktree 中运行并比较结果，再保留最佳方案：合并它并清理其余,"एक प्रॉम्प्ट कई एजेंट को भेजें, हर एक अलग git worktree में चले, नतीजों की तुलना करें, फिर विजेता रखें: उसे मर्ज करें और बाकी साफ़ करें","Envía un prompt a varios agentes, cada uno en su propio git worktree, compara los resultados y quédate con el mejor: fusiónalo y limpia el resto","Envoyez un prompt à plusieurs agents, chacun dans son propre git worktree, comparez les résultats, puis gardez le meilleur : fusionnez-le et nettoyez le reste",أرسل موجّهًا واحدًا إلى عدة وكلاء، كلٌّ في git worktree منفصل، وقارن النتائج، ثم أبقِ الأفضل: ادمجه ونظّف الباقي,"Envie um prompt para vários agentes, cada um em seu próprio git worktree, compare os resultados e fique com o melhor: mescle-o e limpe o resto","Отправьте один промпт нескольким агентам, каждому в своём git worktree, сравните результаты и оставьте лучший: влейте его и уберите остальное","Tek bir istemi birkaç ajana ayrı git worktree'lerde gönderin, sonuçları karşılaştırın, sonra kazananı tutun: birleştirin ve gerisini temizleyin","Einen Prompt an mehrere Agenten senden, jeder in einem eigenen git worktree, Ergebnisse vergleichen und den Sieger behalten: zusammenführen und den Rest aufräumen","Gửi một prompt tới nhiều agent, mỗi agent chạy trong git worktree riêng, so sánh kết quả rồi giữ bản tốt nhất: gộp nó và dọn phần còn lại"
 Feature16,715,Text,,"Use a different Claude Code or Codex account in each pane, and switch to another account when one nears its usage limit","창마다 다른 Claude Code·Codex 계정을 쓰고, 사용량 한도에 가까워지면 다른 계정으로 전환",ペインごとに別の Claude Code / Codex アカウントを使用し、上限が近づいたら別のアカウントへ切り替え,每个窗格可使用不同的 Claude Code 或 Codex 账户，接近用量上限时切换到另一个账户,"हर पेन में अलग Claude Code या Codex अकाउंट इस्तेमाल करें, और सीमा के पास पहुँचने पर दूसरे अकाउंट पर जाएँ",Usa una cuenta distinta de Claude Code o Codex en cada panel y cambia a otra cuenta cuando una se acerque a su límite de uso,Utilisez un compte Claude Code ou Codex différent dans chaque volet et passez à un autre compte quand l'un approche de sa limite,استخدم حساب Claude Code أو Codex مختلفًا في كل جزء، وانتقل إلى حساب آخر عندما يقترب أحدها من حد الاستخدام,Use uma conta diferente do Claude Code ou do Codex em cada painel e troque de conta quando uma se aproximar do limite de uso,"Своя учётная запись Claude Code или Codex в каждой панели и переключение на другую, когда лимит близок",Her bölmede farklı bir Claude Code veya Codex hesabı kullanın; biri kullanım sınırına yaklaşınca başka bir hesaba geçin,"In jedem Bereich ein anderes Claude Code- oder Codex-Konto verwenden und zu einem anderen Konto wechseln, wenn eines sich seinem Nutzungslimit nähert","Dùng tài khoản Claude Code hoặc Codex khác nhau ở từng ngăn, và chuyển sang tài khoản khác khi một tài khoản gần chạm hạn mức sử dụng"
 Feature17,716,Text,,Attention inbox: jump to the next agent waiting for you (Ctrl+Shift+U),알림함: 응답을 기다리는 다음 에이전트로 바로 이동(Ctrl+Shift+U),通知受信トレイ: 応答待ちの次のエージェントにジャンプ(Ctrl+Shift+U),提醒收件箱：一键跳转到下一个等待你的智能体（Ctrl+Shift+U）,अटेंशन इनबॉक्स: आपका इंतज़ार कर रहे अगले एजेंट पर जाएँ (Ctrl+Shift+U),Bandeja de atención: salta al siguiente agente que te espera (Ctrl+Shift+U),Boîte d'attention : passez à l'agent suivant qui vous attend (Ctrl+Shift+U),صندوق التنبيهات: انتقل إلى الوكيل التالي الذي ينتظرك (Ctrl+Shift+U),Caixa de atenção: pule para o próximo agente que espera por você (Ctrl+Shift+U),"Центр внимания: переход к следующему агенту, который ждёт вас (Ctrl+Shift+U)",Dikkat gelen kutusu: sizi bekleyen sonraki ajana atlayın (Ctrl+Shift+U),"Aufmerksamkeits-Posteingang: zum nächsten Agenten springen, der auf Sie wartet (Ctrl+Shift+U)",Hộp thư chú ý: nhảy tới agent tiếp theo đang chờ bạn (Ctrl+Shift+U)
 Feature18,717,Text,,"Optional activity log with turn summaries sent to Slack, Discord, Teams or a webhook","턴 요약을 Slack, Discord, Teams나 웹훅으로 보내는 작업 기록(선택)",ターンの要約を Slack、Discord、Teams、Webhook に送信できるアクティビティ ログ(オプション),可选的活动日志，将每轮摘要发送到 Slack、Discord、Teams 或 webhook,"वैकल्पिक एक्टिविटी लॉग, टर्न सारांश Slack, Discord, Teams या वेबहुक पर भेजें","Registro de actividad opcional con resúmenes de turno enviados a Slack, Discord, Teams o un webhook","Journal d'activité facultatif avec résumés de tour envoyés à Slack, Discord, Teams ou un webhook",سجل نشاط اختياري مع ملخصات الدورات المرسلة إلى Slack أو Discord أو Teams أو webhook,"Registro de atividade opcional com resumos de turno enviados ao Slack, Discord, Teams ou a um webhook","Необязательный журнал активности: сводки ходов уходят в Slack, Discord, Teams или webhook","Tur özetlerini Slack, Discord, Teams veya webhook'a gönderen isteğe bağlı etkinlik günlüğü","Optionales Aktivitätsprotokoll mit Rundenzusammenfassungen an Slack, Discord, Teams oder einen Webhook","Nhật ký hoạt động tùy chọn, gửi bản tóm tắt từng lượt tới Slack, Discord, Teams hoặc webhook"
-Feature19,718,Text,,"Per-workspace notes, status bar, custom themes and shortcuts. No sign-up or telemetry, 13 languages","워크스페이스별 메모, 상태 표시줄, 테마·단축키 사용자 지정. 가입·원격 측정 없음, 13개 언어",ワークスペースごとのメモ、ステータス バー、テーマとショートカットのカスタマイズ。登録・テレメトリなし、13 言語,每个工作区的备忘笔记、状态栏、自定义主题和快捷键。无需注册，无遥测，支持 13 种语言,"हर वर्कस्पेस के नोट्स, स्टेटस बार, कस्टम थीम और शॉर्टकट। कोई साइन-अप या टेलीमेट्री नहीं, 13 भाषाएँ","Notas por espacio de trabajo, barra de estado, temas y atajos personalizables. Sin registro ni telemetría, 13 idiomas","Notes par espace de travail, barre d'état, thèmes et raccourcis personnalisés. Sans inscription ni télémétrie, 13 langues",ملاحظات لكل مساحة عمل وشريط حالة وسمات واختصارات مخصصة. بلا تسجيل ولا قياس عن بُعد، 13 لغة,"Notas por espaço de trabalho, barra de status, temas e atalhos personalizáveis. Sem cadastro ou telemetria, 13 idiomas","Заметки для рабочих пространств, строка состояния, свои темы и сочетания клавиш. Без регистрации и телеметрии, 13 языков","Çalışma alanı notları, durum çubuğu, özel temalar ve kısayollar. Kayıt ve telemetri yok, 13 dil","Notizen pro Arbeitsbereich, Statusleiste, eigene Designs und Tastenkombinationen. Ohne Anmeldung oder Telemetrie, 13 Sprachen","Ghi chú theo không gian làm việc, thanh trạng thái, giao diện và phím tắt tùy chỉnh. Không đăng ký, không thu thập dữ liệu, 13 ngôn ngữ"
+Feature19,718,Text,,"Coloured memo panels, status bar, custom themes and shortcuts. No sign-up or telemetry, 13 languages","색상 메모 패널, 상태 표시줄, 테마·단축키 사용자 지정. 가입·원격 측정 없음, 13개 언어",色付きのメモ パネル、ステータス バー、テーマとショートカットのカスタマイズ。登録・テレメトリなし、13 言語,彩色备忘面板、状态栏、自定义主题和快捷键。无需注册，无遥测，支持 13 种语言,"रंगीन मेमो पैनल, स्टेटस बार, कस्टम थीम और शॉर्टकट। कोई साइन-अप या टेलीमेट्री नहीं, 13 भाषाएँ","Paneles de memo de colores, barra de estado, temas y atajos personalizables. Sin registro ni telemetría, 13 idiomas","Volets mémo colorés, barre d'état, thèmes et raccourcis personnalisés. Sans inscription ni télémétrie, 13 langues",أجزاء مذكرات ملوّنة وشريط حالة وسمات واختصارات مخصصة. بلا تسجيل ولا قياس عن بُعد، 13 لغة,"Painéis de memo coloridos, barra de status, temas e atalhos personalizáveis. Sem cadastro ou telemetria, 13 idiomas","Цветные панели-заметки, строка состояния, свои темы и сочетания клавиш. Без регистрации и телеметрии, 13 языков","Renkli not panelleri, durum çubuğu, özel temalar ve kısayollar. Kayıt ve telemetri yok, 13 dil","Farbige Memo-Bereiche, Statusleiste, eigene Designs und Tastenkombinationen. Ohne Anmeldung oder Telemetrie, 13 Sprachen","Ngăn ghi nhớ nhiều màu, thanh trạng thái, giao diện và phím tắt tùy chỉnh. Không đăng ký, không thu thập dữ liệu, 13 ngôn ngữ"
 Feature20,719,Text,,"Remote server: read agents' conversations as chat on your phone, answer menus and permission questions, stop agents and send prompts through your own relay; end-to-end encrypted, off by default","원격 서버: 휴대폰에서 에이전트 대화를 채팅으로 읽고, 메뉴와 권한 질문에 답하고, 중지하거나 프롬프트를 보냅니다. 직접 운영하는 릴레이 사용, 종단 간 암호화, 기본값은 꺼짐",リモートサーバー: スマートフォンでエージェントの会話をチャット表示で読み、メニューや権限の質問に応答、停止やプロンプト送信も。自分で運用するリレー、エンドツーエンド暗号化、初期設定はオフ,远程服务器：用手机以聊天形式阅读智能体对话、回答菜单和权限提问、停止智能体或发送提示；使用自己运行的中继，端到端加密，默认关闭,"रिमोट सर्वर: फ़ोन पर एजेंट की बातचीत चैट की तरह पढ़ें, मेन्यू और अनुमति के सवालों के जवाब दें, रोकें या प्रॉम्प्ट भेजें; अपना रिले, एंड-टू-एंड एन्क्रिप्टेड, डिफ़ॉल्ट रूप से बंद","Servidor remoto: lee las conversaciones de tus agentes como chat en el móvil, responde a menús, detenlos o envía prompts con un relé propio; cifrado de extremo a extremo, desactivado por defecto","Serveur distant : lisez les conversations des agents en chat sur mobile, répondez aux menus, arrêtez-les ou envoyez des prompts via votre relais ; chiffré de bout en bout, désactivé par défaut",الخادم البعيد: اقرأ محادثات الوكلاء كدردشة على هاتفك، وردّ على القوائم وأسئلة الأذونات، وأوقف الوكلاء أو أرسل موجّهات عبر مرحّل خاص بك؛ تشفير من طرف إلى طرف ومتوقف افتراضيًا,"Servidor remoto: leia as conversas dos agentes como chat no celular, responda a menus e permissões, interrompa-os ou envie prompts pelo seu relay; criptografia de ponta a ponta, desativado por padrão","Удалённый сервер: читайте диалоги агентов как чат на телефоне, отвечайте на меню, останавливайте агентов и отправляйте промпты через свой ретранслятор; сквозное шифрование, по умолчанию выключено","Uzak sunucu: Ajan konuşmalarını telefonda sohbet olarak okuyun, menülere yanıt verin, ajanı durdurun ya da istem gönderin; kendi aktarıcınız, uçtan uca şifreli, varsayılan olarak kapalı","Remote-Server: Agenten-Unterhaltungen am Smartphone als Chat lesen, Menüs beantworten, Agenten stoppen oder Prompts senden, über ein eigenes Relay; Ende-zu-Ende-verschlüsselt, standardmäßig aus","Máy chủ từ xa: đọc cuộc trò chuyện của agent như chat trên điện thoại, trả lời menu và câu hỏi cấp quyền, dừng agent hoặc gửi prompt qua relay của bạn; mã hóa đầu cuối, mặc định tắt"
 MinimumHardwareReq1,800,Text,,,,,,,,,,,,,,
 MinimumHardwareReq2,801,Text,,,,,,,,,,,,,,
