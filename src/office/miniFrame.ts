@@ -5,7 +5,7 @@
 
 import { t } from "../i18n/i18n";
 import { clampMini, loadMini, movedMini, resizedMini, saveMini, type MiniPlace } from "./miniPlace";
-import { followPointer, swallowNextClick } from "./pointerDrag";
+import { followPointer, swallowNextClick } from "../ui/pointerDrag";
 
 type Step = (start: MiniPlace, dx: number, dy: number, w: number, h: number) => MiniPlace;
 

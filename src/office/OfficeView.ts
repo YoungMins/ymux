@@ -74,7 +74,7 @@ import { askChoice, askConfirm, askText } from "../ui/Dialog";
 import { chime, type Chime } from "./chiptune";
 import { FloorEffects } from "./floorEffects";
 import { MiniFrame } from "./miniFrame";
-import { followPointer, swallowNextClick } from "./pointerDrag";
+import { followPointer, swallowNextClick } from "../ui/pointerDrag";
 import {
   approveOption,
   errandIcon,

@@ -1,6 +1,6 @@
 // Pointer drags that follow the pointer over the whole window (a drag can
-// leave the element it started on), shared by the office's drags: board
-// notes, furniture, and the mini office.
+// leave the element it started on): a shared UI primitive for any drag that
+// must survive the pointer leaving its element.
 
 /// Follow the pointer until it is released. `end` gets the release, or null
 /// when the drag was cut short (pointercancel, the window losing focus, or
