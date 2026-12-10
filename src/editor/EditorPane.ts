@@ -472,7 +472,7 @@ export class EditorPane implements Pane {
 
   /// Canvas zoom: editor font = base * zoom. The canvas sizes the panel as
   /// world * zoom, so no box is returned.
-  setCanvasZoom(zoom: number): { width: number; height: number } | null {
+  setCanvasZoom(zoom: number): null {
     this.canvasZoom = zoom;
     this.handle?.setFontSize(this.fontSize * zoom);
     return null;

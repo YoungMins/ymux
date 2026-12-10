@@ -1456,13 +1456,18 @@ export class TerminalPane implements Pane {
   }
 
   /// Canvas zoom: scale the font, never refit, so cols/rows (and the PTY)
-  /// stay put. Returns the pane box that shows the current grid, or null when
-  /// the cell metrics are not measurable yet.
-  setCanvasZoom(zoom: number): { width: number; height: number } | null {
+  /// stay put. Returns the pane box that shows the current grid, or
+  /// "unmeasured" when the cell metrics are not available yet; in that case
+  /// the font and zoom are left untouched so nothing can drift.
+  setCanvasZoom(zoom: number): { width: number; height: number } | "unmeasured" {
+    if (!this.readCellMetrics()) return "unmeasured";
     this.canvasZoom = zoom;
     this.term.options.fontSize = this.baseFontSize * zoom;
+    // xterm re-measures synchronously on a fontSize change (CharSizeService
+    // listens to the option and fires onCharSizeChange, which updates the
+    // render dimensions), so the metrics read here are for the new font.
     const m = this.readCellMetrics();
-    if (!m) return null;
+    if (!m) return "unmeasured";
     const host = pinnedHostSize(this.term.cols, this.term.rows, m);
     const el = this.element.getBoundingClientRect();
     const th = this.termHost.getBoundingClientRect();
@@ -1470,6 +1475,16 @@ export class TerminalPane implements Pane {
       width: host.w + (el.width - th.width),
       height: host.h + (el.height - th.height),
     };
+  }
+
+  private scrollbarWidth(core: any): number {
+    if (this.term.options.scrollback === 0) return 0;
+    const w = core.viewport?.scrollBarWidth;
+    if (typeof w !== "number") {
+      console.warn("TerminalPane: xterm viewport.scrollBarWidth missing; assuming 0");
+      return 0;
+    }
+    return w;
   }
 
   /// The same private fields FitAddon reads.
@@ -1485,8 +1500,7 @@ export class TerminalPane implements Pane {
       cellH: cell.height,
       padH: px("padding-left") + px("padding-right"),
       padV: px("padding-top") + px("padding-bottom"),
-      scrollbar:
-        this.term.options.scrollback === 0 ? 0 : core.viewport?.scrollBarWidth ?? 0,
+      scrollbar: this.scrollbarWidth(core),
     };
   }
 

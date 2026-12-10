@@ -28,10 +28,14 @@ export interface Pane {
   /// Every caller that disposes a pane for good MUST await it first —
   /// `dispose()` itself cannot say no.
   canClose?(): Promise<boolean>;
-  /// Canvas zoom. Terminal: font = base * zoom with no refit; returns the pane
-  /// element's box (CSS px) that shows the current cols/rows. Editor: font =
-  /// base * zoom, returns null (the canvas uses world * zoom).
-  setCanvasZoom?(zoom: number): { width: number; height: number } | null;
+  /// Canvas zoom. Result: `{width,height}` = the pane element's box (CSS px)
+  /// to use; `null` = applied, size the panel as world * zoom (editor);
+  /// `"unmeasured"` = NOTHING was applied (terminal cell metrics not
+  /// measurable yet), keep the previous size and retry after layout.
+  /// Terminal: font = base * zoom with no refit, so cols/rows never change;
+  /// the font change re-measures synchronously (xterm CharSizeService), so
+  /// the returned box already matches the new font.
+  setCanvasZoom?(zoom: number): { width: number; height: number } | null | "unmeasured";
   /// Native / embedded browser: false hides the OS child window, true shows it
   /// and forces one bounds sync.
   setCanvasLive?(live: boolean): void;

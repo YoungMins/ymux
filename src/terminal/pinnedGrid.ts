@@ -26,15 +26,19 @@ export function proposeGrid(
 }
 
 /// Smallest integer host size whose `proposeGrid` is exactly `{cols, rows}`.
-/// The 1e-9 slack absorbs float noise in `cols * cellW` so an exact integer is not
-/// rounded one up past the smallest size.
+/// Starts from the ceil estimate and corrects against `proposeGrid` itself
+/// (up while short, then down while still exact), so float noise in the
+/// division cannot leave the result one cell off and no epsilon is needed.
 export function pinnedHostSize(
   cols: number,
   rows: number,
   m: CellMetrics,
 ): { w: number; h: number } {
-  return {
-    w: Math.ceil(cols * m.cellW - 1e-9) + m.padH + m.scrollbar,
-    h: Math.ceil(rows * m.cellH - 1e-9) + m.padV,
-  };
+  let w = Math.ceil(cols * m.cellW) + m.padH + m.scrollbar;
+  let h = Math.ceil(rows * m.cellH) + m.padV;
+  while (proposeGrid(w, h, m).cols < cols) w++;
+  while (proposeGrid(w, h, m).rows < rows) h++;
+  while (w > 1 && proposeGrid(w - 1, h, m).cols >= cols) w--;
+  while (h > 1 && proposeGrid(w, h - 1, m).rows >= rows) h--;
+  return { w, h };
 }
