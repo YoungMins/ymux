@@ -183,6 +183,17 @@ pub fn is_session_file(agent: AgentKind, path: &Path, session_id: &str) -> bool 
     }
 }
 
+/// An agy transcript is `<root>/<id>/.system_generated/logs/<file>`: the id
+/// directory's parent must be the brain root itself, no deeper and no shallower
+/// (`is_session_file` sees only the tail). Other agents pass.
+fn agy_directly_under(agent: AgentKind, root: &str, file: &str) -> bool {
+    agent != AgentKind::Agy
+        || Path::new(file)
+            .ancestors()
+            .nth(4)
+            .is_some_and(|brain| ypath::same_path(&brain.to_string_lossy(), root))
+}
+
 /// Canonicalise `candidate` (every time: a link retargeted since it was found
 /// is noticed), check it, open it once without following a link at the leaf and
 /// check the handle: a regular file with one hard link whose real path, read
@@ -200,7 +211,11 @@ pub fn open(
     };
     let root = root.canonicalize().map_err(io)?;
     let path = candidate.canonicalize().map_err(io)?;
-    if !path.starts_with(&root) || !is_session_file(b.agent, &path, b.session_id) {
+    let root_plain = plain_path(&root.to_string_lossy());
+    if !path.starts_with(&root)
+        || !is_session_file(b.agent, &path, b.session_id)
+        || !agy_directly_under(b.agent, &root_plain, &plain_path(&path.to_string_lossy()))
+    {
         return Err(OpenErr::Refused);
     }
     let Some(mut file) = open_plain_leaf(&path).map_err(io)? else {
@@ -209,9 +224,9 @@ pub fn open(
     // Where the handle really is, which a swap after `canonicalize` cannot
     // change: inside the root, and still this session's file.
     let real = real_path_of(&file).map_err(|_| OpenErr::Io)?;
-    let root_plain = plain_path(&root.to_string_lossy());
     if !crate::fsx::is_within(&root_plain, &real)
         || !is_session_file(b.agent, Path::new(&real), b.session_id)
+        || !agy_directly_under(b.agent, &root_plain, &real)
     {
         return Err(OpenErr::Refused);
     }

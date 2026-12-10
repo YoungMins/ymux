@@ -1941,3 +1941,16 @@ mod real {
         assert!(st.failures.is_empty(), "{} failures", st.failures.len());
     }
 }
+
+#[test]
+fn agy_transcript_must_sit_directly_under_the_brain_root() {
+    let d = TempDir::new().unwrap();
+    let root = d.path().join("brain");
+    let deep = root.join("nested");
+    let p = crate::agent_scan_disk::agy_transcript_path(&deep, SID);
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(&p, "{}\n").unwrap();
+    let b = bind(AgentKind::Agy, "/w", IdSource::Hook);
+    assert!(matches!(open(&b, &root, &p, "/w"), Err(OpenErr::Refused)));
+    assert!(open(&b, &deep, &p, "/w").is_ok());
+}

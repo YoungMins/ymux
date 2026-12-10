@@ -255,3 +255,223 @@ fn debug_never_shows_the_text() {
     let s = format!("{a:?}");
     assert!(!s.contains("secret") && s.contains("text_len"));
 }
+
+const A_USER: &str = "2026-12-09T10:00:00Z";
+const A_MID: &str = "2026-12-09T10:00:05Z";
+const A_LAST: &str = "2026-12-09T10:00:10Z";
+
+fn agy_line(step: u64, source: &str, ty: &str, ts: &str, extra: Value) -> String {
+    let mut v = json!({"step_index":step,"source":source,"type":ty,
+                       "status":"DONE","created_at":ts});
+    if let (Some(m), Some(e)) = (v.as_object_mut(), extra.as_object()) {
+        for (k, x) in e {
+            m.insert(k.clone(), x.clone());
+        }
+    }
+    v.to_string()
+}
+
+fn agy_user(text: &str, ts: &str) -> String {
+    let content = format!(
+        "<USER_REQUEST>\n{text}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: 2026-12-09T19:00:00+09:00\n</ADDITIONAL_METADATA>"
+    );
+    agy_line(
+        0,
+        "USER_EXPLICIT",
+        "USER_INPUT",
+        ts,
+        json!({"content":content}),
+    )
+}
+
+fn agy_tool_calls() -> Value {
+    json!([{"name":"view_file","args":{"Path":"/w/a.rs"}}])
+}
+
+fn agy_tools(ts: &str) -> String {
+    agy_line(
+        1,
+        "MODEL",
+        "PLANNER_RESPONSE",
+        ts,
+        json!({"model":"m","input_tokens":1,"cache_read_tokens":0,"output_tokens":1,
+               "tool_calls":agy_tool_calls()}),
+    )
+}
+
+fn agy_generic(ts: &str) -> String {
+    agy_line(2, "MODEL", "GENERIC", ts, json!({"content":"ok"}))
+}
+
+fn agy_answer(text: &str, ts: &str) -> String {
+    agy_line(
+        3,
+        "MODEL",
+        "PLANNER_RESPONSE",
+        ts,
+        json!({"content":text,"thinking":"…"}),
+    )
+}
+
+fn agy_system(ts: &str) -> String {
+    agy_line(
+        4,
+        "SYSTEM",
+        "SYSTEM_MESSAGE",
+        ts,
+        json!({"content":"<SYSTEM_MESSAGE>x</SYSTEM_MESSAGE>"}),
+    )
+}
+
+fn agy_root(full: &[String], truncated: Option<&[String]>) -> (TempDir, u64) {
+    let d = TempDir::new().unwrap();
+    let p = crate::agent_scan_disk::agy_transcript_path(d.path(), SID);
+    let dir = p.parent().unwrap();
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(&p, format!("{}\n", full.join("\n"))).unwrap();
+    if let Some(t) = truncated {
+        std::fs::write(dir.join("transcript.jsonl"), format!("{}\n", t.join("\n"))).unwrap();
+    }
+    let off: usize = full[..full.len() - 1].iter().map(|l| l.len() + 1).sum();
+    (d, off as u64)
+}
+
+fn agy_session() -> Vec<String> {
+    vec![
+        agy_user("do it", A_USER),
+        agy_tools(A_MID),
+        agy_generic(A_MID),
+        agy_answer("Done\n[ymux-reply: yes]", A_LAST),
+    ]
+}
+
+#[test]
+fn agy_last_answer_is_the_final_planner_response() {
+    let (d, off) = agy_root(&agy_session(), None);
+    assert_eq!(
+        run(&d, AgentKind::Agy, 0),
+        LastAnswer::Answer {
+            text: "Done\n[ymux-reply: yes]".into(),
+            at_ms: ms(A_LAST),
+            id: format!("{off}.0"),
+            truncated: false,
+        }
+    );
+}
+
+#[test]
+fn agy_long_answer_keeps_its_tag_from_the_full_transcript() {
+    let long = format!("{}\n[ymux-reply: yes]", "x".repeat(5000));
+    let cut: String = long.chars().take(2600).collect();
+    let full = vec![agy_user("go", A_USER), agy_answer(&long, A_LAST)];
+    let trunc = vec![agy_user("go", A_USER), agy_answer(&cut, A_LAST)];
+    let (d, _) = agy_root(&full, Some(&trunc));
+    match run(&d, AgentKind::Agy, 0) {
+        LastAnswer::Answer { text, .. } => {
+            assert!(text.ends_with("[ymux-reply: yes]"));
+            assert_eq!(text.chars().count(), 5018);
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn agy_narration_with_tool_calls_and_tool_output_are_not_the_answer() {
+    let narr = agy_line(
+        1,
+        "MODEL",
+        "PLANNER_RESPONSE",
+        A_MID,
+        json!({"content":"Let me check","tool_calls":agy_tool_calls()}),
+    );
+    let (d, _) = agy_root(
+        &[agy_user("go", A_USER), narr.clone(), agy_generic(A_LAST)],
+        None,
+    );
+    assert_eq!(run(&d, AgentKind::Agy, 0), LastAnswer::Stale);
+    let (d, _) = agy_root(&[agy_user("go", A_USER), narr], None);
+    assert_eq!(run(&d, AgentKind::Agy, 0), LastAnswer::Stale);
+}
+
+#[test]
+fn agy_system_message_ends_the_run_and_thinking_steps_are_skipped() {
+    let thinking = agy_line(
+        3,
+        "MODEL",
+        "PLANNER_RESPONSE",
+        A_MID,
+        json!({"thinking":"hmm"}),
+    );
+    let l = vec![
+        agy_user("go", A_USER),
+        agy_answer("Old", A_MID),
+        agy_system(A_MID),
+        thinking,
+        agy_answer("New", A_LAST),
+    ];
+    let (d, _) = agy_root(&l, None);
+    match run(&d, AgentKind::Agy, 0) {
+        LastAnswer::Answer { text, .. } => assert_eq!(text, "New"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn agy_unfinished_step_is_stale() {
+    let half = agy_line(
+        3,
+        "MODEL",
+        "PLANNER_RESPONSE",
+        A_LAST,
+        json!({"content":"half","status":"RUNNING"}),
+    );
+    let (d, _) = agy_root(&[agy_user("go", A_USER), half], None);
+    assert_eq!(run(&d, AgentKind::Agy, 0), LastAnswer::Stale);
+}
+
+#[test]
+fn agy_whole_second_timestamps_against_since() {
+    let (d, _) = agy_root(&agy_session(), None);
+    assert!(matches!(
+        run(&d, AgentKind::Agy, ms(A_LAST)),
+        LastAnswer::Answer { .. }
+    ));
+    assert_eq!(run(&d, AgentKind::Agy, ms(A_LAST) + 1), LastAnswer::Stale);
+    let (d, _) = agy_root(
+        &[
+            agy_user("one", A_USER),
+            agy_answer("Old", A_MID),
+            agy_user("two", A_LAST),
+        ],
+        None,
+    );
+    assert_eq!(run(&d, AgentKind::Agy, ms(A_USER)), LastAnswer::Stale);
+}
+
+#[test]
+fn agy_disk_binding_reads_without_a_recorded_cwd() {
+    let (d, _) = agy_root(&agy_session(), None);
+    let got = last_answer(
+        &bind(AgentKind::Agy, IdSource::Disk),
+        d.path(),
+        "/w",
+        0,
+        &mut None,
+    );
+    assert!(matches!(got, LastAnswer::Answer { .. }), "{got:?}");
+}
+
+#[test]
+fn agy_garbage_lines_never_panic() {
+    let l = vec![
+        agy_user("go", A_USER),
+        "[1,2".to_string(),
+        r#"{"type":5,"status":[],"content":{},"tool_calls":"x"}"#.to_string(),
+        agy_answer("Fine", A_LAST),
+    ];
+    let (d, _) = agy_root(&l, None);
+    match run(&d, AgentKind::Agy, 0) {
+        LastAnswer::Answer { text, .. } => assert_eq!(text, "Fine"),
+        other => panic!("{other:?}"),
+    }
+}

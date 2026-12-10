@@ -97,16 +97,20 @@ fn line_items(agent: AgentKind, line: &[u8]) -> Option<(u64, Vec<(&'static str, 
         .map_or(0, |i| i + 1);
     let line = line.get(..end).filter(|l| !l.is_empty())?;
     let v = json::parse_with(line, json::NODE_MAX)?;
+    let ts_key = if agent == AgentKind::Agy {
+        "created_at"
+    } else {
+        "timestamp"
+    };
     let ts = v
-        .get("timestamp")
+        .get(ts_key)
         .and_then(J::as_str)
         .and_then(rfc3339_ms)
         .unwrap_or(0);
     let raw = match agent {
         AgentKind::Claude => claude_raw(&v, false),
         AgentKind::Codex => codex_raw(&v, false),
-        // Interim: Task 4 reads agy's transcript here.
-        AgentKind::Agy => Vec::new(),
+        AgentKind::Agy => return Some((ts, agy_items(&v))),
     };
     let items = raw
         .into_iter()
@@ -119,6 +123,32 @@ fn line_items(agent: AgentKind, line: &[u8]) -> Option<(u64, Vec<(&'static str, 
         })
         .collect();
     Some((ts, items))
+}
+
+/// Items of one `transcript_full.jsonl` line of agy. Tolerant: unknown fields,
+/// types and shapes only make a boundary. `thinking` is never read.
+fn agy_items(v: &J<'_>) -> Vec<(&'static str, String)> {
+    let boundary = || vec![("tool", String::new())];
+    if v.get("type").and_then(J::as_str) != Some("PLANNER_RESPONSE") {
+        return boundary();
+    }
+    if v.get("status").is_some_and(|s| s.as_str() != Some("DONE")) {
+        return boundary();
+    }
+    let mut items = Vec::new();
+    if let Some(text) = v.get("content").and_then(J::as_str) {
+        let text = clean_chat(text);
+        if !text.trim().is_empty() {
+            items.push(("assistant", text));
+        }
+    }
+    if v.get("tool_calls")
+        .and_then(J::as_array)
+        .is_some_and(|c| !c.is_empty())
+    {
+        items.push(("tool", String::new()));
+    }
+    items
 }
 
 /// The trailing run of assistant text of the newest turn, if it is newer than

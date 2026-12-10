@@ -723,7 +723,8 @@ pub fn load_from(path: &Path) -> AgentSessionStore {
     else {
         return AgentSessionStore::default();
     };
-    let sessions = raw
+    let total = raw.len();
+    let sessions: BTreeMap<Uuid, AgentSession> = raw
         .into_iter()
         .filter_map(|(pane, v)| {
             let pane = pane.parse::<Uuid>().ok()?;
@@ -731,6 +732,13 @@ pub fn load_from(path: &Path) -> AgentSessionStore {
             Some((pane, session))
         })
         .collect();
+    if sessions.len() < total {
+        // A count only: a record holds paths and ids.
+        eprintln!(
+            "ymux: skipped {} unreadable agent session record(s)",
+            total - sessions.len()
+        );
+    }
     AgentSessionStore { sessions }
 }
 
