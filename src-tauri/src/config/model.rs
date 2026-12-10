@@ -2923,8 +2923,10 @@ shell = "cmd"
 
     #[test]
     fn canvas_fields_toml_roundtrip() {
-        let mut cfg = Config::default();
-        cfg.workspaces = vec![canvas_ws()];
+        let cfg = Config {
+            workspaces: vec![canvas_ws()],
+            ..Default::default()
+        };
         let s = toml::to_string_pretty(&cfg).unwrap();
         let back: Config = toml::from_str(&s).unwrap();
         let w = &back.workspaces[0];
@@ -3001,9 +3003,11 @@ shell = "cmd"
 
     #[test]
     fn patch_cwds_and_pin_shells_touch_panels_not_root() {
-        let mut cfg = Config::default();
-        cfg.shells = vec![shell_named("sh")];
-        cfg.default_shell = "sh".into();
+        let mut cfg = Config {
+            shells: vec![shell_named("sh")],
+            default_shell: "sh".into(),
+            ..Default::default()
+        };
         let mut ws = Workspace::empty(1, "w");
         let root_id = match &ws.root {
             LayoutNode::Pane(p) => p.id,
@@ -3041,8 +3045,10 @@ shell = "cmd"
     #[test]
     fn merge_layouts_carries_canvas_fields() {
         let mut cfg = Config::default();
-        let mut incoming = Config::default();
-        incoming.workspaces = vec![canvas_ws()];
+        let incoming = Config {
+            workspaces: vec![canvas_ws()],
+            ..Default::default()
+        };
         let want = incoming.workspaces[0].clone();
         cfg.merge_layouts_from(incoming);
         let got = &cfg.workspaces[0];
