@@ -227,7 +227,7 @@ export class TerminalPane implements Pane {
   private pendingResizeRaf = 0;
   /// xterm's scrollable viewport `<div>`, resolved lazily after `term.open()`
   /// created it. Cached because `resyncViewportScroll` runs per animation
-  /// frame while a gutter is being dragged.
+  /// frame while a panel is being resized.
   private viewportEl: HTMLElement | null = null;
   /// xterm's `.xterm-screen`, the element the bottom anchor translates.
   /// Resolved once after `term.open()`. It holds the canvases, the helper

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentLink, CanvasPanel, LayoutNode, PaneSpec, Workspace } from "../types";
 import {
   addPanel, findPanel, findPanelSpec, mutatePanelSpec, panelList, panelSpecs, raisePanel,
-  readingOrder, removePanel, removePanelKeepingOne, sanitizePanels, setPanelRect, swapPanelRects, worktreePathsOf,
+  readingOrder, fullscreenAfterInsert, removePanel, removePanelKeepingOne, sanitizePanels, setPanelRect, swapPanelRects, worktreePathsOf,
 } from "./panels";
 
 const spec = (id: string, extra: Partial<PaneSpec> = {}): PaneSpec => ({ id, shell: "pwsh", env: [], ...extra });
@@ -109,5 +109,12 @@ describe("panels", () => {
       view: { pan_x: 3, pan_y: 4, zoom: 0.5 },
     });
     expect(JSON.parse(JSON.stringify(w))).toEqual(w);
+  });
+});
+
+describe("fullscreenAfterInsert", () => {
+  it("hands fullscreen to the new panel, and leaves none alone", () => {
+    expect(fullscreenAfterInsert("a", "new")).toBe("new");
+    expect(fullscreenAfterInsert(null, "new")).toBeNull();
   });
 });

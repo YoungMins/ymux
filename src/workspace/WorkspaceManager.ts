@@ -50,6 +50,7 @@ import {
   panelSpecs,
   raisePanel,
   readingOrder,
+  fullscreenAfterInsert,
   removePanelKeepingOne,
   sanitizePanels,
   swapPanelRects,
@@ -1434,7 +1435,8 @@ export class WorkspaceManager {
     this.renderWorkspace(ws);
     // A fullscreen panel would hide the new one while focus moves to it:
     // hand fullscreen over so what has focus is what is shown.
-    if (canvas.fullscreenId() !== null) canvas.setFullscreen(spec.id);
+    const fs = fullscreenAfterInsert(canvas.fullscreenId(), spec.id);
+    if (fs !== null) canvas.setFullscreen(fs);
     canvas.ensureVisible(spec.id);
     try {
       await pane.spawn();

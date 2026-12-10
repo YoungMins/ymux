@@ -130,3 +130,12 @@ export function sanitizePanels(ws: Workspace): boolean {
   });
   return changed;
 }
+
+/**
+ * The fullscreen id after inserting panel `newId`: a panel added while another
+ * is fullscreen would sit hidden behind it while focus moves to it, so
+ * fullscreen is handed over. null (no fullscreen) stays null.
+ */
+export function fullscreenAfterInsert(current: Uuid | null, newId: Uuid): Uuid | null {
+  return current === null ? null : newId;
+}

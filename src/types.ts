@@ -80,8 +80,8 @@ export type LayoutNode =
   | ({ kind: "pane" } & PaneSpec)
   | { kind: "split"; direction: SplitDir; ratio: number; a: LayoutNode; b: LayoutNode }
   /// `id` mirrors `LayoutNode::Tabs.id` in src-tauri/src/config/model.rs: the
-  /// stable handle the file dock
-  /// registers its viewer tab against.
+  /// stable handle of a tab group; since the canvas it is only read when old
+  /// layouts are migrated.
   | { kind: "tabs"; id: Uuid; active: number; children: LayoutNode[] };
 
 /// A pane floating on the workspace canvas. World px at zoom 1. Mirrors
