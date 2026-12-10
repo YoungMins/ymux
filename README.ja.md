@@ -67,8 +67,9 @@ xattr -dr com.apple.quarantine /Applications/ymux.app
 - **永続化されるレイアウト**: 再帰的な水平 / 垂直分割。各ペインは自分のシェル、
   `cwd`、任意の起動コマンドを記憶します。境界をドラッグすると隣の境界線に
   吸着し、一直線につながった境界はその後一緒に動きます（`Alt`+ドラッグで1本だけ移動）。
-- **ペインタブ**: `Ctrl+Shift+T` でフォーカス中のペインにタブを追加します。
-  非表示のタブも動き続けます。
+- **キャンバスのパネル**: ワークスペースごとにパネルを自由に並べるキャンバスがあります。
+  `Ctrl+Shift+T` で表示の中央にパネルを追加し、`Ctrl` + ホイールでズーム、
+  `Space` + ドラッグまたはマウス中ボタンで移動します。
 - **カレントディレクトリの継承**: ペインを分割すると、新しいペインは起動時の
   ディレクトリではなく、親シェルが現在いるディレクトリで開きます (OSC 7 追跡)。
 - **シェル自動検出**: Windows では `cmd.exe`、Windows PowerShell、
@@ -516,17 +517,16 @@ macOS では以下の `Ctrl` はすべて `Cmd` になります。そうする�
 
 | ショートカット (Windows)    | macOS              | 動作                                 |
 |-----------------------------|--------------------|--------------------------------------|
-| `Ctrl+Shift+H`              | `Cmd+Shift+H`      | ペインを水平分割                     |
-| `Ctrl+Shift+V`              | `Cmd+Shift+V`      | ペインを垂直分割                     |
+| `Ctrl+Shift+H`              | `Cmd+Shift+H`      | 右に新しいパネル |
+| `Ctrl+Shift+V`              | `Cmd+Shift+V`      | 下に新しいパネル |
 | `Ctrl+Shift+W`              | `Cmd+Shift+W`      | フォーカス中のペインを閉じる         |
-| `Ctrl+Shift+T`              | `Cmd+Shift+T`      | フォーカス中のペインに新しいタブ     |
+| `Ctrl+Shift+T`              | `Cmd+Shift+T`      | 表示の中央に新しいパネル |
 | `Ctrl+Shift+Y`              | `Cmd+Shift+Y`      | 最後に閉じたペインを再度開く         |
-| `Ctrl+Shift+[` / `]`        | `Cmd+Shift+[` / `]` | ペイン内で前 / 次のタブ             |
-| `Ctrl+Shift+Z`              | `Cmd+Shift+Z`      | フォーカス中のペインをズーム / 解除  |
+| `Ctrl+Shift+Z`              | `Cmd+Shift+Z`      | パネルを全画面 / 戻す |
 | `Ctrl+Shift+U`              | `Cmd+Shift+U`      | 対応が必要な次のペインへ移動         |
 | `Ctrl+Shift+K`              | `Cmd+Shift+K`      | フォーカス中のペインのエージェントにプロンプトをキュー (ターン終了時に送信) |
 | `Ctrl+Shift+B`              | `Cmd+Shift+B`      | このワークスペースの表示中ターミナルへの入力ブロードキャスト切替 |
-| `Ctrl+Shift+←/→`            | `Cmd+Shift+←/→`    | 前 / 次のペインと入れ替え            |
+| `Ctrl+Shift+←/→`            | `Cmd+Shift+←/→`    | 前 / 次のパネルと位置を入れ替え |
 | `Ctrl+Shift+R`              | `Cmd+Shift+R`      | フォーカス中のペインの名前を変更     |
 | `Ctrl+Shift+P`              | `Cmd+Shift+P`      | コマンドパレットを開く               |
 | `Ctrl+Alt+N`                | `Cmd+Opt+N`        | アクティブなワークスペースのノートを切替 |
@@ -536,7 +536,9 @@ macOS では以下の `Ctrl` はすべて `Cmd` になります。そうする�
 | `Ctrl+S`                    | `Cmd+S`            | ファイルを保存 (エディターペイン)    |
 | `Ctrl+G`                    | `Cmd+G`            | 行へ移動 (エディターペイン)          |
 | `Ctrl++` / `Ctrl+-`         | `Cmd++` / `Cmd+-`  | ターミナルの文字サイズを拡大 / 縮小  |
-| `Ctrl+0`                    | `Cmd+0`            | ターミナルの文字サイズをリセット     |
+| `Ctrl+0`                    | `Cmd+0`            | キャンバスのズームをリセット (すでに100%なら文字サイズ) |
+| `Ctrl` + mouse wheel        | `Cmd` + mouse wheel | キャンバスをズーム |
+| `Space` + drag / middle-drag | `Space` + drag / middle-drag | キャンバスを移動 |
 | `Ctrl+Tab`                  | `Ctrl+Tab`         | 次のペインにフォーカス               |
 | `Ctrl+Shift+Tab`            | `Ctrl+Shift+Tab`   | 前のペインにフォーカス               |
 | `Ctrl+Alt+1` .. `Ctrl+Alt+9` | `Cmd+1` .. `Cmd+9` | ワークスペース切り替え              |

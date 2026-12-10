@@ -68,8 +68,9 @@ xattr -dr com.apple.quarantine /Applications/ymux.app
   remembers its shell, `cwd`, and an optional startup command. A dragged
   divider snaps onto a neighbouring divider's line, and dividers lined up
   end to end then move together (`Alt`+drag moves one alone).
-- **Pane tabs**: `Ctrl+Shift+T` adds a tab to the focused pane; hidden tabs keep
-  running.
+- **Canvas panels**: each workspace is a free canvas of panels. `Ctrl+Shift+T`
+  adds a panel at the centre of the view; zoom with `Ctrl` + wheel, pan with
+  `Space` + drag or the middle button.
 - **Live cwd inheritance**: splitting a pane opens the new pane in the directory
   the parent shell is in now, not its startup directory (OSC 7 tracking).
 - **Shell auto-detection**: on Windows, `cmd.exe`, Windows PowerShell,
@@ -531,17 +532,16 @@ the application switcher, and workspace switching drops the `Alt`.
 
 | Shortcut (Windows)          | macOS              | Action                               |
 |-----------------------------|--------------------|--------------------------------------|
-| `Ctrl+Shift+H`              | `Cmd+Shift+H`      | Split pane horizontally              |
-| `Ctrl+Shift+V`              | `Cmd+Shift+V`      | Split pane vertically                |
+| `Ctrl+Shift+H`              | `Cmd+Shift+H`      | New panel to the right of the focused one |
+| `Ctrl+Shift+V`              | `Cmd+Shift+V`      | New panel below the focused one |
 | `Ctrl+Shift+W`              | `Cmd+Shift+W`      | Close focused pane                   |
-| `Ctrl+Shift+T`              | `Cmd+Shift+T`      | New tab in focused pane              |
+| `Ctrl+Shift+T`              | `Cmd+Shift+T`      | New panel at the centre of the view |
 | `Ctrl+Shift+Y`              | `Cmd+Shift+Y`      | Reopen the last closed pane          |
-| `Ctrl+Shift+[` / `]`        | `Cmd+Shift+[` / `]` | Previous / next tab in pane         |
-| `Ctrl+Shift+Z`              | `Cmd+Shift+Z`      | Zoom / unzoom focused pane           |
+| `Ctrl+Shift+Z`              | `Cmd+Shift+Z`      | Fullscreen panel / back |
 | `Ctrl+Shift+U`              | `Cmd+Shift+U`      | Jump to next pane needing attention  |
 | `Ctrl+Shift+K`              | `Cmd+Shift+K`      | Queue a prompt for the focused pane's agent (sent when its turn ends) |
 | `Ctrl+Shift+B`              | `Cmd+Shift+B`      | Toggle broadcast input to this workspace's shown terminals |
-| `Ctrl+Shift+←/→`            | `Cmd+Shift+←/→`    | Swap pane with previous / next       |
+| `Ctrl+Shift+←/→`            | `Cmd+Shift+←/→`    | Swap panel position with previous / next |
 | `Ctrl+Shift+R`              | `Cmd+Shift+R`      | Rename focused pane                  |
 | `Ctrl+Shift+P`              | `Cmd+Shift+P`      | Open command palette                 |
 | `Ctrl+Alt+N`                | `Cmd+Opt+N`        | Toggle notes for active workspace    |
@@ -551,7 +551,9 @@ the application switcher, and workspace switching drops the `Alt`.
 | `Ctrl+S`                    | `Cmd+S`            | Save the file (editor pane)          |
 | `Ctrl+G`                    | `Cmd+G`            | Go to line (editor pane)             |
 | `Ctrl++` / `Ctrl+-`         | `Cmd++` / `Cmd+-`  | Increase / decrease terminal font size |
-| `Ctrl+0`                    | `Cmd+0`            | Reset terminal font size             |
+| `Ctrl+0`                    | `Cmd+0`            | Reset canvas zoom (terminal font size when already at 100%) |
+| `Ctrl` + mouse wheel        | `Cmd` + mouse wheel | Zoom the canvas |
+| `Space` + drag / middle-drag | `Space` + drag / middle-drag | Pan the canvas |
 | `Ctrl+Tab`                  | `Ctrl+Tab`         | Focus next pane                      |
 | `Ctrl+Shift+Tab`            | `Ctrl+Shift+Tab`   | Focus previous pane                  |
 | `Ctrl+Alt+1` .. `Ctrl+Alt+9` | `Cmd+1` .. `Cmd+9` | Switch workspace                    |

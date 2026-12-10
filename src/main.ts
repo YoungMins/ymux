@@ -292,7 +292,7 @@ async function main(): Promise<void> {
       }
       if (!ev.shiftKey && (ev.code === "Digit0" || ev.code === "Numpad0")) {
         ev.preventDefault();
-        manager.resetFontSize();
+        manager.resetZoomOrFont();
         return;
       }
     }

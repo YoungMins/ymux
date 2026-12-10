@@ -3743,6 +3743,13 @@ export class WorkspaceManager {
     this.setFontSize(this.fontSize + delta);
   }
 
+  /// Ctrl+0: reset the active canvas zoom when it is not 100%, else the font.
+  resetZoomOrFont(): void {
+    const canvas = this.canvases.get(this.activeId);
+    if (canvas && canvas.view().zoom !== 1) canvas.resetZoom();
+    else this.resetFontSize();
+  }
+
   resetFontSize(): void {
     this.setFontSize(DEFAULT_FONT_SIZE);
   }

@@ -147,7 +147,12 @@ export function builtinCommands(manager: WorkspaceManager): CommandDef[] {
       id: "font.reset",
       label: () => t("shortcut.fontReset"),
       keybinding: "Ctrl+0",
-      action: () => manager.resetFontSize(),
+      action: () => manager.resetZoomOrFont(),
+    },
+    {
+      id: "canvas.zoomReset",
+      label: () => t("canvas.zoomReset"),
+      action: () => manager.resetZoomOrFont(),
     },
     {
       id: "pane.search",

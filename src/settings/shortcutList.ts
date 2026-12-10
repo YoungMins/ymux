@@ -36,6 +36,9 @@ export const SHORTCUTS: ShortcutEntry[] = [
   { keys: "Ctrl++", tKey: "shortcut.fontIncrease" },
   { keys: "Ctrl+-", tKey: "shortcut.fontDecrease" },
   { keys: "Ctrl+0", tKey: "shortcut.fontReset" },
+  // Mouse gestures: no key/code literal in main.ts, so the test ignores them.
+  { keys: "Ctrl+Wheel", tKey: "shortcut.canvasZoom" },
+  { keys: "Space+Drag / Middle-drag", tKey: "shortcut.canvasPan" },
 
   // ── Terminal pane ──────────────────────────────────────────────────
   { keys: "Ctrl+F", tKey: "shortcut.search" },

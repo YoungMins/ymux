@@ -66,8 +66,9 @@ xattr -dr com.apple.quarantine /Applications/ymux.app
 - **저장되는 레이아웃**: 재귀적 가로 / 세로 분할. 각 pane은 자신의 셸, `cwd`,
   선택적 시작 명령을 기억합니다. 경계를 끌면 이웃 pane의 경계선에 딱 붙고,
   한 줄로 이어진 경계는 그 뒤로 함께 움직입니다 (`Alt`+드래그는 하나만 이동).
-- **Pane 탭**: `Ctrl+Shift+T`로 포커스된 pane에 탭을 추가합니다. 숨겨진 탭도
-  계속 실행됩니다.
+- **캔버스 패널**: 워크스페이스마다 패널을 자유롭게 놓는 캔버스가 있습니다.
+  `Ctrl+Shift+T`는 화면 중앙에 패널을 추가하고, `Ctrl` + 휠로 확대/축소,
+  `Space` + 드래그 또는 마우스 가운데 버튼으로 이동합니다.
 - **현재 경로 계승**: pane을 분할하면 새 pane이 시작 디렉터리가 아니라 부모 셸이
   지금 있는 디렉터리에서 열립니다 (OSC 7 추적).
 - **셸 자동 감지**: Windows에서는 `cmd.exe`, Windows PowerShell,
@@ -495,17 +496,16 @@ pane 순환은 macOS가 `Cmd+Tab`을 앱 전환기로 쓰기 때문에 `Ctrl+Tab
 
 | 단축키 (Windows)            | macOS              | 동작                                 |
 |-----------------------------|--------------------|--------------------------------------|
-| `Ctrl+Shift+H`              | `Cmd+Shift+H`      | pane 가로 분할                       |
-| `Ctrl+Shift+V`              | `Cmd+Shift+V`      | pane 세로 분할                       |
+| `Ctrl+Shift+H`              | `Cmd+Shift+H`      | 오른쪽에 새 패널 |
+| `Ctrl+Shift+V`              | `Cmd+Shift+V`      | 아래에 새 패널 |
 | `Ctrl+Shift+W`              | `Cmd+Shift+W`      | 포커스된 pane 닫기                   |
-| `Ctrl+Shift+T`              | `Cmd+Shift+T`      | 포커스된 pane에 새 탭                |
+| `Ctrl+Shift+T`              | `Cmd+Shift+T`      | 화면 중앙에 새 패널 |
 | `Ctrl+Shift+Y`              | `Cmd+Shift+Y`      | 마지막으로 닫은 창 다시 열기         |
-| `Ctrl+Shift+[` / `]`        | `Cmd+Shift+[` / `]` | pane 안에서 이전 / 다음 탭          |
-| `Ctrl+Shift+Z`              | `Cmd+Shift+Z`      | 포커스된 pane 확대 / 원복            |
+| `Ctrl+Shift+Z`              | `Cmd+Shift+Z`      | 패널 전체 화면 / 되돌리기 |
 | `Ctrl+Shift+U`              | `Cmd+Shift+U`      | 확인이 필요한 다음 창으로 이동       |
 | `Ctrl+Shift+K`              | `Cmd+Shift+K`      | 포커스된 pane의 에이전트에 프롬프트 대기열 추가 (턴이 끝나면 전송) |
 | `Ctrl+Shift+B`              | `Cmd+Shift+B`      | 이 워크스페이스의 보이는 터미널에 입력 브로드캐스트 전환 |
-| `Ctrl+Shift+←/→`            | `Cmd+Shift+←/→`    | 이전 / 다음 pane과 자리 바꾸기       |
+| `Ctrl+Shift+←/→`            | `Cmd+Shift+←/→`    | 이전 / 다음 패널과 위치 바꾸기 |
 | `Ctrl+Shift+R`              | `Cmd+Shift+R`      | 포커스된 pane 이름 변경              |
 | `Ctrl+Shift+P`              | `Cmd+Shift+P`      | 커맨드 팔레트 열기                   |
 | `Ctrl+Alt+N`                | `Cmd+Opt+N`        | 활성 작업공간의 노트 토글            |
@@ -515,7 +515,9 @@ pane 순환은 macOS가 `Cmd+Tab`을 앱 전환기로 쓰기 때문에 `Ctrl+Tab
 | `Ctrl+S`                    | `Cmd+S`            | 파일 저장 (편집기 pane)              |
 | `Ctrl+G`                    | `Cmd+G`            | 줄로 이동 (편집기 pane)              |
 | `Ctrl++` / `Ctrl+-`         | `Cmd++` / `Cmd+-`  | 터미널 글자 크기 확대 / 축소         |
-| `Ctrl+0`                    | `Cmd+0`            | 터미널 글자 크기 초기화              |
+| `Ctrl+0`                    | `Cmd+0`            | 캔버스 확대/축소 초기화 (이미 100%이면 터미널 글자 크기) |
+| `Ctrl` + mouse wheel        | `Cmd` + mouse wheel | 캔버스 확대/축소 |
+| `Space` + drag / middle-drag | `Space` + drag / middle-drag | 캔버스 이동 |
 | `Ctrl+Tab`                  | `Ctrl+Tab`         | 다음 pane으로 포커스 이동            |
 | `Ctrl+Shift+Tab`            | `Ctrl+Shift+Tab`   | 이전 pane으로 포커스 이동            |
 | `Ctrl+Alt+1` .. `Ctrl+Alt+9` | `Cmd+1` .. `Cmd+9` | 작업공간 전환                       |
