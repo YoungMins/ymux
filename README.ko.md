@@ -20,6 +20,14 @@
   </a>
 </p>
 
+<p align="center">
+  <a href="./docs/media/ymux-promo.mp4">
+    <img src="./docs/media/ymux-promo-preview.gif" width="800" alt="yMux 데모: 한 캔버스 위의 Claude Code, Codex, Antigravity CLI" />
+  </a>
+  <br />
+  <a href="./docs/media/ymux-promo.mp4">전체 데모 영상 보기 (77초)</a>
+</p>
+
 ---
 
 Windows와 macOS용 경량 tmux 스타일 터미널 멀티플렉서.

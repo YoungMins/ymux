@@ -20,6 +20,14 @@
   </a>
 </p>
 
+<p align="center">
+  <a href="./docs/media/ymux-promo.mp4">
+    <img src="./docs/media/ymux-promo-preview.gif" width="800" alt="yMux デモ: 1 つのキャンバスに Claude Code・Codex・Antigravity CLI" />
+  </a>
+  <br />
+  <a href="./docs/media/ymux-promo.mp4">デモ動画をすべて見る (77 秒)</a>
+</p>
+
 ---
 
 Windows と macOS 向けの軽量な tmux スタイルのターミナルマルチプレクサ。

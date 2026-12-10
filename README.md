@@ -20,6 +20,14 @@
   </a>
 </p>
 
+<p align="center">
+  <a href="./docs/media/ymux-promo.mp4">
+    <img src="./docs/media/ymux-promo-preview.gif" width="800" alt="yMux demo: Claude Code, Codex and Antigravity CLI on one canvas" />
+  </a>
+  <br />
+  <a href="./docs/media/ymux-promo.mp4">Watch the full demo (77 s)</a>
+</p>
+
 ---
 
 A lightweight, tmux-inspired terminal multiplexer for Windows and macOS.
