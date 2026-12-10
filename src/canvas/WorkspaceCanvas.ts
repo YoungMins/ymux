@@ -10,7 +10,7 @@ import { followPointer, swallowNextClick } from "../ui/pointerDrag";
 import type { Pane } from "../layout/Pane";
 import { Minimap } from "./Minimap";
 import { viewCenteredOn } from "./minimapModel";
-import { applyCanvasSurface } from "./surface";
+import { applyCanvasSurface, type CanvasSettings } from "./surface";
 import { ALIGN_ACTIONS, alignMinCount, moveGroup, runAlign, type AlignAction } from "./align";
 import {
   FALLBACK_AREA, ensureVisible as ensureVisibleView, insideArea, isCard, normalizeView, panBy,
@@ -32,6 +32,8 @@ export interface CanvasHost {
   onPanelContextMenu(id: Uuid, ev: MouseEvent): void;
   minimapEnabled(): boolean;
   setMinimapEnabled(on: boolean): void;
+  /** The user's colour settings; absent = all automatic. */
+  canvasSettings?(): CanvasSettings;
 }
 
 const BAR_H = 22;
@@ -148,7 +150,7 @@ export class WorkspaceCanvas {
       this.ro.observe(this.element);
     }
     this.applyViewVars();
-    applyCanvasSurface(this.element);
+    this.refreshSurface();
     this.minimap = new Minimap(this, host);
   }
 
@@ -332,6 +334,11 @@ export class WorkspaceCanvas {
   /** Every panel's world rect, for the minimap. */
   panelRects(): Array<{ id: Uuid; rect: Rect }> {
     return panelList(this.ws).map((p) => ({ id: p.spec.id, rect: { x: p.x, y: p.y, w: p.w, h: p.h } }));
+  }
+
+  /** Re-apply the surface colours, dot grid and panel shadow from the theme and the user's settings. */
+  refreshSurface(): void {
+    applyCanvasSurface(this.element, undefined, this.host.canvasSettings?.() ?? {});
   }
 
   /** Re-read the minimap setting and redraw it. */

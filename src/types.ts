@@ -151,6 +151,14 @@ export interface Config {
   bottom_anchor: boolean;
   /// Show the canvas minimap. Absent means true (Rust serde default).
   canvas_minimap?: boolean;
+  /// Canvas surface colour `#rrggbb`; empty or absent = derived from the theme.
+  canvas_bg?: string;
+  /// Draw the canvas dot grid. Absent means true.
+  canvas_grid?: boolean;
+  /// Dot grid colour `#rrggbb`; empty or absent = derived from the surface.
+  canvas_grid_color?: string;
+  /// Draw the panel drop shadow. Absent means true.
+  canvas_shadow?: boolean;
   paste_image_retention_hours: number;
   worktree_base_dir: string;
   /// Terminal font size in CSS pixels, shared by every pane.

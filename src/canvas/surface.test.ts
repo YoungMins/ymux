@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { applyCanvasSurface, canvasDots, canvasSurface } from "./surface";
+import { applyCanvasSurface, canvasDots, canvasSurface, resolveCanvasLook, validColour } from "./surface";
 
 const lum = (hex: string): number => {
   const n = parseInt(hex.slice(1), 16);
@@ -31,5 +31,38 @@ describe("canvasSurface", () => {
     applyCanvasSurface(el, "#000000");
     expect(el.style.getPropertyValue("--canvas-bg")).toBe("#141414");
     expect(el.style.getPropertyValue("--canvas-dots")).not.toBe("");
+  });
+});
+
+describe("canvas settings", () => {
+  it("validates #rrggbb only", () => {
+    expect(validColour("#AABBCC")).toBe("#aabbcc");
+    expect(validColour(" #112233 ")).toBe("#112233");
+    for (const bad of ["", "#fff", "red", "#12345g", "112233", "#1234567", undefined]) expect(validColour(bad)).toBe("");
+  });
+  it("defaults to the theme-derived look", () => {
+    expect(resolveCanvasLook("#000000")).toEqual({ bg: "#141414", dots: canvasDots("#141414"), shadow: true });
+  });
+  it("uses a custom background and derives the dots from it", () => {
+    const l = resolveCanvasLook("#000000", { canvas_bg: "#ffffff" });
+    expect(l.bg).toBe("#ffffff");
+    expect(l.dots).toBe(canvasDots("#ffffff"));
+  });
+  it("an invalid colour means auto", () => {
+    expect(resolveCanvasLook("#000000", { canvas_bg: "blue", canvas_grid_color: "x" })).toEqual(resolveCanvasLook("#000000"));
+  });
+  it("custom dot colour, grid off and shadow off", () => {
+    expect(resolveCanvasLook("#000000", { canvas_grid_color: "#ff0000" }).dots).toBe("#ff0000");
+    expect(resolveCanvasLook("#000000", { canvas_grid: false, canvas_grid_color: "#ff0000" }).dots).toBeNull();
+    expect(resolveCanvasLook("#000000", { canvas_shadow: false }).shadow).toBe(false);
+  });
+  it("applies grid-off and shadow-off variables, and clears them again", () => {
+    const el = document.createElement("div");
+    applyCanvasSurface(el, "#000000", { canvas_grid: false, canvas_shadow: false });
+    expect(el.style.getPropertyValue("--canvas-dots")).toBe("transparent");
+    expect(el.style.getPropertyValue("--canvas-shadow")).toBe("none");
+    applyCanvasSurface(el, "#000000", {});
+    expect(el.style.getPropertyValue("--canvas-dots")).not.toBe("transparent");
+    expect(el.style.getPropertyValue("--canvas-shadow")).toBe("");
   });
 });

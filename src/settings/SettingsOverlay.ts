@@ -20,6 +20,7 @@ import type { AccountProfile } from "../types";
 import { renderActivitySection } from "./ActivitySection";
 import { renderRemoteSection } from "./RemoteSection";
 import { renderSelfTest } from "./selfTestView";
+import { resolveCanvasLook, validColour, type CanvasLook } from "../canvas/surface";
 
 interface SyntaxField {
   key: keyof YTheme["syntax"];
@@ -40,6 +41,7 @@ const SYNTAX_FIELDS: SyntaxField[] = [
 const SECTIONS: { id: SettingsSection; tKey: string; icon: string }[] = [
   { id: "general", tKey: "settings.section.general", icon: "⚙" },
   { id: "accounts", tKey: "settings.section.accounts", icon: "👤" },
+  { id: "canvas", tKey: "settings.section.canvas", icon: "▦" },
   { id: "activity", tKey: "settings.section.activity", icon: "🔔" },
   { id: "remote", tKey: "settings.section.remote", icon: "📱" },
   { id: "syntax", tKey: "settings.section.syntax", icon: "✦" },
@@ -150,6 +152,9 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
         break;
       case "accounts":
         renderAccounts(section);
+        break;
+      case "canvas":
+        renderCanvas(section);
         break;
       case "activity":
         disposeSection = renderActivitySection(section, manager, {
@@ -319,6 +324,100 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
     });
     host.appendChild(add);
     rebuild();
+  }
+
+  // ── Section: Canvas ─────────────────────────────────────────────────
+  // Surface colour, dot grid and panel shadow. Empty colour = automatic
+  // (derived from the theme, `src/canvas/surface.ts`); every change is saved
+  // and applied to all canvases at once.
+
+  function renderCanvas(host: HTMLElement): void {
+    const h = document.createElement("h3");
+    h.textContent = t("settings.canvas.heading");
+    host.appendChild(h);
+    const cfg = manager.canvasSettings;
+    const themeBg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+    const look = (): CanvasLook => resolveCanvasLook(themeBg, manager.canvasSettings);
+
+    const row = (label: string): HTMLElement => {
+      const r = document.createElement("div");
+      r.className = "settings-row";
+      const l = document.createElement("div");
+      l.className = "settings-row__label";
+      l.textContent = label;
+      r.appendChild(l);
+      host.appendChild(r);
+      return r;
+    };
+    const toggle = (label: string, on: boolean, set: (v: boolean) => void): void => {
+      const r = row(label);
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = on;
+      box.addEventListener("change", () => set(box.checked));
+      r.appendChild(box);
+    };
+    // A colour input + hex field + "Reset to auto"; `get` is the stored value ("" = auto).
+    const colourRow = (
+      label: string,
+      get: () => string,
+      effective: () => string,
+      set: (v: string) => void,
+    ): (() => void) => {
+      const r = row(label);
+      const wrap = document.createElement("div");
+      wrap.className = "settings-canvas-colour";
+      const picker = document.createElement("input");
+      picker.type = "color";
+      picker.className = "account-card__color";
+      const hex = document.createElement("input");
+      hex.type = "text";
+      hex.className = "settings-hex-input";
+      hex.style.width = "7em";
+      hex.spellcheck = false;
+      const reset = document.createElement("button");
+      reset.type = "button";
+      reset.className = "hotkey-modal__btn";
+      reset.textContent = t("settings.canvas.reset");
+      const paint = (): void => {
+        const stored = validColour(get());
+        picker.value = stored || effective();
+        hex.value = stored;
+        hex.placeholder = t("settings.canvas.auto");
+        reset.disabled = stored === "";
+      };
+      const commit = (v: string): void => {
+        set(validColour(v));
+        paint();
+      };
+      picker.addEventListener("input", () => commit(picker.value));
+      hex.addEventListener("change", () => commit(hex.value));
+      reset.addEventListener("click", () => commit(""));
+      wrap.append(picker, hex, reset);
+      r.appendChild(wrap);
+      paint();
+      return paint;
+    };
+
+    let paintDots: () => void = () => {};
+    colourRow(
+      t("settings.canvas.bg"),
+      () => manager.canvasSettings.canvas_bg ?? "",
+      () => look().bg,
+      (v) => {
+        manager.setCanvasSettings({ canvas_bg: v });
+        // The automatic dot colour follows the surface.
+        paintDots();
+      },
+    );
+    toggle(t("settings.canvas.grid"), cfg.canvas_grid !== false, (v) => manager.setCanvasSettings({ canvas_grid: v }));
+    paintDots = colourRow(
+      t("settings.canvas.gridColor"),
+      () => manager.canvasSettings.canvas_grid_color ?? "",
+      () => look().dots ?? "#808080",
+      (v) => manager.setCanvasSettings({ canvas_grid_color: v }),
+    );
+    toggle(t("settings.canvas.shadow"), cfg.canvas_shadow !== false, (v) => manager.setCanvasSettings({ canvas_shadow: v }));
   }
 
   // ── Section: General ────────────────────────────────────────────────

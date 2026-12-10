@@ -3,6 +3,7 @@ import { activityStrings } from "./activityStrings";
 import { remoteStrings } from "./remoteStrings";
 import { quotaStrings } from "./quotaStrings";
 import { linkStrings } from "./linkStrings";
+import { canvasStrings } from "./canvasStrings";
 export type Lang =
   | "en" | "ko" | "ja" | "zh" | "hi" | "es"
   | "fr" | "ar" | "pt" | "ru" | "tr" | "de" | "vi";
@@ -91,6 +92,7 @@ const strings: Translations = {
   ...remoteStrings,
   ...quotaStrings,
   ...linkStrings,
+  ...canvasStrings,
   // ── Settings panel (gear icon) ─────────────────────────────────
   "settings.title": {
     en: "Settings", ko: "설정", ja: "設定",

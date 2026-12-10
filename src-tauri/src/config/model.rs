@@ -75,6 +75,20 @@ pub struct Config {
     /// additive with a serde default, no `CONFIG_VERSION` bump.
     #[serde(default = "default_true")]
     pub canvas_minimap: bool,
+    /// Canvas surface colour as `#rrggbb`; empty = derived from the theme.
+    /// A `String`, not an `Option` (rule 3). User setting, copied in
+    /// `merge_layouts_from`; additive, no `CONFIG_VERSION` bump.
+    #[serde(default)]
+    pub canvas_bg: String,
+    /// Draw the canvas dot grid.
+    #[serde(default = "default_true")]
+    pub canvas_grid: bool,
+    /// Dot grid colour as `#rrggbb`; empty = derived from the surface.
+    #[serde(default)]
+    pub canvas_grid_color: String,
+    /// Draw the drop shadow under canvas panels.
+    #[serde(default = "default_true")]
+    pub canvas_shadow: bool,
     #[serde(default = "default_paste_image_retention_hours")]
     pub paste_image_retention_hours: u32,
     /// Base directory under which ymux creates git worktrees for panes opened
@@ -347,6 +361,10 @@ impl Default for Config {
             persist_scrollback: true,
             bottom_anchor: true,
             canvas_minimap: true,
+            canvas_bg: String::new(),
+            canvas_grid: true,
+            canvas_grid_color: String::new(),
+            canvas_shadow: true,
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: default_font_size(),
@@ -458,6 +476,10 @@ impl Config {
         self.persist_scrollback = incoming.persist_scrollback;
         self.bottom_anchor = incoming.bottom_anchor;
         self.canvas_minimap = incoming.canvas_minimap;
+        self.canvas_bg = incoming.canvas_bg;
+        self.canvas_grid = incoming.canvas_grid;
+        self.canvas_grid_color = incoming.canvas_grid_color;
+        self.canvas_shadow = incoming.canvas_shadow;
         self.paste_image_retention_hours = incoming.paste_image_retention_hours;
         self.worktree_base_dir = incoming.worktree_base_dir;
         self.font_size = incoming.font_size;
@@ -1246,6 +1268,44 @@ mod tests {
     }
 
     #[test]
+    fn canvas_colour_settings_default_and_roundtrip() {
+        let parsed: Config = toml::from_str("version = 7\n").expect("parse");
+        assert!(parsed.canvas_bg.is_empty() && parsed.canvas_grid_color.is_empty());
+        assert!(parsed.canvas_grid && parsed.canvas_shadow);
+        let config = Config {
+            canvas_bg: "#102030".into(),
+            canvas_grid: false,
+            canvas_grid_color: "#abcdef".into(),
+            canvas_shadow: false,
+            ..Config::default()
+        };
+        let toml_str = toml::to_string_pretty(&config).expect("serialize");
+        let loaded: Config = toml::from_str(&toml_str).expect("deserialize");
+        assert_eq!(loaded.canvas_bg, "#102030");
+        assert!(!loaded.canvas_grid);
+        assert_eq!(loaded.canvas_grid_color, "#abcdef");
+        assert!(!loaded.canvas_shadow);
+    }
+
+    #[test]
+    fn merge_layouts_carries_canvas_colour_settings() {
+        let mut backend = Config::default();
+        backend.merge_layouts_from(Config {
+            canvas_bg: "#102030".into(),
+            canvas_grid: false,
+            canvas_grid_color: "#abcdef".into(),
+            canvas_shadow: false,
+            ..Config::default()
+        });
+        assert_eq!(backend.canvas_bg, "#102030");
+        assert!(!backend.canvas_grid);
+        assert_eq!(backend.canvas_grid_color, "#abcdef");
+        assert!(!backend.canvas_shadow);
+        backend.merge_layouts_from(Config::default());
+        assert!(backend.canvas_bg.is_empty() && backend.canvas_grid && backend.canvas_shadow);
+    }
+
+    #[test]
     fn paste_image_retention_hours_defaults_to_24_when_absent() {
         let toml_str = "version = 5\nactive_workspace = 1\n";
         let parsed: Config = toml::from_str(toml_str).expect("deserialize");
@@ -1741,6 +1801,10 @@ mod tests {
             persist_scrollback: true,
             bottom_anchor: true,
             canvas_minimap: true,
+            canvas_bg: String::new(),
+            canvas_grid: true,
+            canvas_grid_color: String::new(),
+            canvas_shadow: true,
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -1763,6 +1827,10 @@ mod tests {
             persist_scrollback: true,
             bottom_anchor: true,
             canvas_minimap: true,
+            canvas_bg: String::new(),
+            canvas_grid: true,
+            canvas_grid_color: String::new(),
+            canvas_shadow: true,
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -1842,6 +1910,10 @@ mod tests {
             persist_scrollback: true,
             bottom_anchor: true,
             canvas_minimap: true,
+            canvas_bg: String::new(),
+            canvas_grid: true,
+            canvas_grid_color: String::new(),
+            canvas_shadow: true,
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -1884,6 +1956,10 @@ mod tests {
             persist_scrollback: true,
             bottom_anchor: true,
             canvas_minimap: true,
+            canvas_bg: String::new(),
+            canvas_grid: true,
+            canvas_grid_color: String::new(),
+            canvas_shadow: true,
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -2029,6 +2105,10 @@ shell = "PowerShell 7"
             persist_scrollback: true,
             bottom_anchor: true,
             canvas_minimap: true,
+            canvas_bg: String::new(),
+            canvas_grid: true,
+            canvas_grid_color: String::new(),
+            canvas_shadow: true,
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -2068,6 +2148,10 @@ shell = "PowerShell 7"
             persist_scrollback: true,
             bottom_anchor: true,
             canvas_minimap: true,
+            canvas_bg: String::new(),
+            canvas_grid: true,
+            canvas_grid_color: String::new(),
+            canvas_shadow: true,
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -2149,6 +2233,10 @@ shell = "PowerShell 7"
             persist_scrollback: true,
             bottom_anchor: true,
             canvas_minimap: true,
+            canvas_bg: String::new(),
+            canvas_grid: true,
+            canvas_grid_color: String::new(),
+            canvas_shadow: true,
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -2540,6 +2628,10 @@ shell = "PowerShell 7"
             persist_scrollback: true,
             bottom_anchor: true,
             canvas_minimap: true,
+            canvas_bg: String::new(),
+            canvas_grid: true,
+            canvas_grid_color: String::new(),
+            canvas_shadow: true,
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,

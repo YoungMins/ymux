@@ -199,7 +199,7 @@ body,
   z-index: 1900000;
   box-sizing: border-box;
   overflow: hidden;
-  background: var(--bg-alt);
+  background: var(--canvas-bg, var(--bg-alt));
   border: 1px solid var(--border);
   border-radius: 4px;
   opacity: 0.92;
@@ -235,7 +235,7 @@ body,
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 4px;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25), 0 6px 20px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--canvas-shadow, 0 2px 4px rgba(0, 0, 0, 0.25), 0 6px 20px rgba(0, 0, 0, 0.35));
 }
 
 .canvas-panel--selected {

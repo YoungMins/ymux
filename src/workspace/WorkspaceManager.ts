@@ -613,6 +613,7 @@ export class WorkspaceManager {
       onPanelContextMenu: (id, ev) => this.showPanelFrameMenu(id, ev),
       minimapEnabled: () => this.config.canvas_minimap !== false,
       setMinimapEnabled: (on) => this.setCanvasMinimap(on),
+      canvasSettings: () => this.config,
     };
   }
 
@@ -2416,6 +2417,18 @@ export class WorkspaceManager {
     this.config.canvas_minimap = on;
     this.persistDebounced();
     for (const canvas of this.canvases.values()) canvas.refreshMinimap();
+  }
+
+  /// Canvas colour settings (`canvas_bg` / `canvas_grid` / `canvas_grid_color` /
+  /// `canvas_shadow`): saved and applied to every canvas at once.
+  setCanvasSettings(patch: Partial<Pick<Config, "canvas_bg" | "canvas_grid" | "canvas_grid_color" | "canvas_shadow">>): void {
+    Object.assign(this.config, patch);
+    this.persistDebounced();
+    for (const canvas of this.canvases.values()) canvas.refreshSurface();
+  }
+
+  get canvasSettings(): Readonly<Config> {
+    return this.config;
   }
 
   get bottomAnchor(): boolean {

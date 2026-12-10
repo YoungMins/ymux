@@ -39,11 +39,40 @@ export function canvasDots(surface: string): string {
   return toHex(luma(c) < 0.5 ? mix(c, 255, DOT_SHIFT) : mix(c, 0, DOT_SHIFT));
 }
 
-/** Sets --canvas-bg / --canvas-dots on `target` from the theme's `--bg`. */
-export function applyCanvasSurface(target: HTMLElement, themeBg?: string): void {
+/** The user's canvas settings (the `canvas_*` fields of the config); all optional. */
+export interface CanvasSettings {
+  canvas_bg?: string;
+  canvas_grid?: boolean;
+  canvas_grid_color?: string;
+  canvas_shadow?: boolean;
+}
+
+/** `#rrggbb` (lower-cased) or "" for anything else, which means "auto". */
+export function validColour(s: string | undefined): string {
+  return typeof s === "string" && /^#[0-9a-f]{6}$/i.test(s.trim()) ? s.trim().toLowerCase() : "";
+}
+
+export interface CanvasLook {
+  bg: string;
+  /** Dot colour, or null when the grid is off. */
+  dots: string | null;
+  shadow: boolean;
+}
+
+/** What the canvas looks like for a theme background and the user's settings. */
+export function resolveCanvasLook(themeBg: string, settings: CanvasSettings = {}): CanvasLook {
+  const bg = validColour(settings.canvas_bg) || canvasSurface(themeBg);
+  const dots = settings.canvas_grid === false ? null : validColour(settings.canvas_grid_color) || canvasDots(bg);
+  return { bg, dots, shadow: settings.canvas_shadow !== false };
+}
+
+/** Sets --canvas-bg / --canvas-dots / --canvas-shadow on `target` from the theme's `--bg` and the user's settings. */
+export function applyCanvasSurface(target: HTMLElement, themeBg?: string, settings: CanvasSettings = {}): void {
   const bg =
     themeBg ?? (getComputedStyle(document.documentElement).getPropertyValue("--bg").trim() || FALLBACK);
-  const surface = canvasSurface(bg);
-  target.style.setProperty("--canvas-bg", surface);
-  target.style.setProperty("--canvas-dots", canvasDots(surface));
+  const look = resolveCanvasLook(bg, settings);
+  target.style.setProperty("--canvas-bg", look.bg);
+  target.style.setProperty("--canvas-dots", look.dots ?? "transparent");
+  if (look.shadow) target.style.removeProperty("--canvas-shadow");
+  else target.style.setProperty("--canvas-shadow", "none");
 }
