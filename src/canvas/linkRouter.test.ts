@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { AgentLink, LastAnswerReply } from "../types";
-import { LinkRouter, type AnswerOutcome, type Delivery } from "./linkRouter";
+import { LinkRouter, type AnswerOutcome, type ChainEndReason, type Delivery } from "./linkRouter";
 import { patchLink, withLink } from "./linkModel";
 import { RULES_BLOCK, peersLine } from "./linkProtocol";
 
@@ -452,5 +452,88 @@ describe("LinkRouter", () => {
       expect(ds.map((d) => [d.linkId, d.to])).toEqual([["L4", "E"]]);
       expect(r.labelOf("c1", "E", titleOf)).toBe("Rev #3");
     });
+  });
+});
+
+describe("LinkRouter chain ends and delivery fields", () => {
+  const ends = (): { chain: string; reason: ChainEndReason }[] => {
+    const got: { chain: string; reason: ChainEndReason }[] = [];
+    r.onChainEnded((e) => got.push(e));
+    return got;
+  };
+  const startSent = (): void => {
+    const s = r.start("A", "Go", links);
+    r.delivered(s.tag, true, 100);
+  };
+  it("chain_end_reasons_are_reported_once", () => {
+    let got = ends();
+    startSent();
+    r.turnEnded("A", links);
+    r.answer("A", ans("x\n[ymux-reply: no]", 150), links, () => "A");
+    expect(got).toEqual([{ chain: "c1", reason: "no" }]);
+
+    // the router is rebuilt per case so each chain is c1
+    const fresh = (): void => {
+      n = 0;
+      r = new LinkRouter(() => `c${++n}`);
+    };
+    fresh();
+    got = ends();
+    const s = r.start("A", "Go", links);
+    r.delivered(s.tag, false, 1);
+    expect(got).toEqual([{ chain: "c1", reason: "not-sent" }]);
+
+    fresh();
+    got = ends();
+    r.start("A", "Go", links);
+    r.start("A", "Again", links);
+    expect(got).toEqual([{ chain: "c1", reason: "replaced" }]);
+
+    fresh();
+    got = ends();
+    startSent();
+    r.humanInput("A");
+    expect(got).toEqual([{ chain: "c1", reason: "took-over" }]);
+
+    fresh();
+    got = ends();
+    startSent();
+    r.forgetPane("A");
+    expect(got).toEqual([{ chain: "c1", reason: "left" }]);
+
+    fresh();
+    got = ends();
+    startSent();
+    r.stopAll();
+    r.stopAll();
+    expect(got).toEqual([{ chain: "c1", reason: "stopped" }]);
+
+    fresh();
+    got = ends();
+    startSent();
+    r.endChainOf("A", "stopped", "queue-refused");
+    r.endChainOf("A", "stopped", "queue-refused");
+    expect(got).toEqual([{ chain: "c1", reason: "queue-refused" }]);
+  });
+  it("unknown_recipient_reports_its_reason", () => {
+    const got = ends();
+    startSent();
+    r.turnEnded("A", links);
+    const out = r.answer("A", ans('x\n[ymux-reply: yes to="Nobody"]', 150), links, (id) => `P${id}`);
+    expect(out).toEqual({ kind: "stop", reason: "unknown-recipient" });
+    expect(got).toEqual([{ chain: "c1", reason: "unknown-recipient" }]);
+  });
+  it("delivery_carries_chain_body_round_and_labels", () => {
+    const s = r.start("A", "Go", links, (id) => `P${id}`);
+    r.delivered(s.tag, true, 100);
+    r.turnEnded("A", links);
+    const d = deliveries(r.answer("A", ans("x\n[ymux-reply: yes]", 150), links, (id) => `P${id}`))[0];
+    expect(d.chain).toBe("c1");
+    expect(d.body).toBe("x");
+    expect(d.round).toBe(1);
+    expect(d.fromLabel).toBe("PA");
+    expect(d.toLabel).toBe("PB");
+    expect(r.chainIdOf("A")).toBe("c1");
+    expect(r.chainIdOf("Z")).toBeUndefined();
   });
 });

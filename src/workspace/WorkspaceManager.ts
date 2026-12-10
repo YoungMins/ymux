@@ -139,6 +139,7 @@ import { openQueueDialog } from "./queueDialog";
 import { AgentClocks, type AgentClock } from "./agentTiming";
 import { paneEvents } from "../canvas/events";
 import { mountLinkLayer } from "../canvas/LinkLayer";
+import type { LinkLog } from "../canvas/linkLog";
 import { wireLinks, type LinkControl } from "../canvas/linkWiring";
 import { LinkRouter, type LinkView } from "../canvas/linkRouter";
 import { linkRefusal, patchLink, withLink, withoutLink, type LinkRefusal } from "../canvas/linkModel";
@@ -291,6 +292,7 @@ export class WorkspaceManager {
       {
         linksOfPane: (id) => this.linksOfPane(id),
         titleOf: (id) => this.tabLabelFor(id),
+        workspaceOf: (id) => this.workspaceOfPane(id),
         enqueueTagged: (id, text, tag) => this.enqueueTagged(id, text, tag),
         dropTaggedPrompts: (pred) => this.dropTaggedPrompts(pred),
         fetchAnswer: (id, since) => canvasApi.lastAnswer(id, since),
@@ -2569,6 +2571,11 @@ export class WorkspaceManager {
 
   private fireLinksChange(): void {
     for (const cb of [...this.linkListeners]) cb();
+  }
+
+  /** The in-memory conversation log of agent links. */
+  get linkLog(): LinkLog {
+    return this.linkCtl.log;
   }
 
   onLinksChange(cb: () => void): () => void {

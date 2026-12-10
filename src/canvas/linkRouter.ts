@@ -8,9 +8,10 @@ import { parseReply, stripReplyLine, withRules, wrapDelivery } from "./linkProto
 export type LinkState = "idle" | "in-flight" | "capped" | "no-answer" | "waiting-session" | "stopped";
 /** `took-over`: a stopped link whose chain a human left by driving a pane. */
 export interface LinkView { rounds: number; state: LinkState; reason?: "took-over" | "unknown-recipient" }
-export interface Delivery { linkId: string; to: Uuid; text: string; tag: string }
+export interface Delivery { linkId: string; to: Uuid; text: string; tag: string; chain: string; body: string; round: number; fromLabel: string; toLabel: string }
 export type TurnPlan = { read: false } | { read: true; sinceMs: number };
 export type StopReason = "no" | "missing" | "malformed" | "capped" | "no-answer" | "unbound" | "left" | "unknown-recipient";
+export type ChainEndReason = "no" | "missing" | "malformed" | "capped" | "left" | "unknown-recipient" | "took-over" | "not-sent" | "replaced" | "stopped" | "queue-refused";
 export type AnswerOutcome = { kind: "deliver"; deliveries: Delivery[] } | { kind: "stop"; reason: StopReason };
 
 interface Chain { id: string; members: Set<Uuid>; left: Set<Uuid>; labels: Map<Uuid, string> }
@@ -26,6 +27,7 @@ export class LinkRouter {
   private views = new Map<string, LinkView>();
   private ends = new Map<string, { from: Uuid; to: Uuid }>();
   private subs = new Set<() => void>();
+  private endSubs = new Set<(e: { chain: string; reason: ChainEndReason }) => void>();
 
   constructor(private newId: () => string) {}
 
@@ -36,6 +38,14 @@ export class LinkRouter {
   onChange(cb: () => void): () => void {
     this.subs.add(cb);
     return () => this.subs.delete(cb);
+  }
+  /** Fires once per ended chain, with why it ended. */
+  onChainEnded(cb: (e: { chain: string; reason: ChainEndReason }) => void): () => void {
+    this.endSubs.add(cb);
+    return () => this.endSubs.delete(cb);
+  }
+  chainIdOf(paneId: Uuid): string | undefined {
+    return this.chainOf.get(paneId);
   }
   private emit(): void {
     for (const cb of [...this.subs]) cb();
@@ -55,7 +65,7 @@ export class LinkRouter {
     this.forwardedAt.delete(p);
   }
   /** Ends a chain: every member leaves; rounds stay for the badge. Returns the tags of its undelivered hops. */
-  private endChain(id: string): string[] {
+  private endChain(id: string, reason: ChainEndReason): string[] {
     const c = this.chains.get(id);
     if (!c) return [];
     this.chains.delete(id);
@@ -72,11 +82,12 @@ export class LinkRouter {
       }
     }
     for (const p of c.members) this.forgetPaneClocks(p);
+    for (const cb of [...this.endSubs]) cb({ chain: id, reason });
     return dropped;
   }
 
   /** The pane is taken over (or gone): no chain may deliver to it again. Returns the hops to drop. */
-  private markLeft(paneId: Uuid): string[] {
+  private markLeft(paneId: Uuid, reason: ChainEndReason): string[] {
     const dropped: string[] = [];
     for (const c of this.chains.values()) c.left.add(paneId);
     for (const [tag, p] of [...this.pending]) {
@@ -85,7 +96,7 @@ export class LinkRouter {
       dropped.push(tag);
       if (this.view(p.linkId).state === "in-flight") this.setView(p.linkId, { state: "idle" });
     }
-    dropped.push(...this.leave(paneId, false));
+    dropped.push(...this.leave(paneId, false, reason));
     return dropped;
   }
 
@@ -97,7 +108,7 @@ export class LinkRouter {
     titleOf?: (id: Uuid) => string,
   ): { text: string; tag: string; dropped: string[]; chain: string; label: string } {
     this.remember(links);
-    const dropped = this.leave(paneId, true);
+    const dropped = this.leave(paneId, true, "replaced");
     const id = this.newId();
     // Without a titleOf the labels are filled lazily from answer()'s titleOf.
     const labels = titleOf ? chainLabels(paneId, links, titleOf) : new Map<Uuid, string>();
@@ -144,14 +155,14 @@ export class LinkRouter {
   }
 
   /** Removes a pane's chain entirely (whole chain), or just the pane. */
-  private leave(paneId: Uuid, wholeChain: boolean): string[] {
+  private leave(paneId: Uuid, wholeChain: boolean, reason: ChainEndReason): string[] {
     const cid = this.chainOf.get(paneId);
     if (cid === undefined) return [];
-    if (wholeChain) return this.endChain(cid);
+    if (wholeChain) return this.endChain(cid, reason);
     const c = this.chains.get(cid);
     c?.members.delete(paneId);
     this.forgetPaneClocks(paneId);
-    return c && c.members.size === 0 ? this.endChain(cid) : [];
+    return c && c.members.size === 0 ? this.endChain(cid, reason) : [];
   }
 
   private parseTag(tag: string): { chain: string; link: string; to: Uuid } | null {
@@ -179,12 +190,12 @@ export class LinkRouter {
       return [];
     }
     if (!sent) {
-      const dropped = this.endChain(t.chain);
+      const dropped = this.endChain(t.chain, "not-sent");
       this.emit();
       return dropped;
     }
     const prior = this.chainOf.get(t.to);
-    const dropped = prior !== undefined && prior !== t.chain ? this.leave(t.to, true) : [];
+    const dropped = prior !== undefined && prior !== t.chain ? this.leave(t.to, true, "replaced") : [];
     this.chains.get(t.chain)!.members.add(t.to);
     this.chainOf.set(t.to, t.chain);
     this.sentAt.set(t.to, now);
@@ -224,7 +235,7 @@ export class LinkRouter {
     this.forwardedAt.set(paneId, rec.sentAt);
     const verdict = parseReply(reply.text);
     if (verdict.verdict !== "yes") {
-      this.endChain(cid);
+      this.endChain(cid, verdict.verdict);
       this.emit();
       return { kind: "stop", reason: verdict.verdict };
     }
@@ -235,7 +246,7 @@ export class LinkRouter {
     if (names.length > 0) {
       candidates = out.filter((l) => names.includes(this.labelOf(cid, l.to, titleOf).toLowerCase()));
       if (candidates.length === 0) {
-        this.endChain(cid);
+        this.endChain(cid, "unknown-recipient");
         for (const l of out) this.setView(l.id, { state: "stopped", reason: "unknown-recipient" });
         this.emit();
         return { kind: "stop", reason: "unknown-recipient" };
@@ -258,18 +269,25 @@ export class LinkRouter {
         .filter((p) => !chain.left.has(p.to))
         .map((p) => this.labelOf(cid, p.to, titleOf));
       const tag = `link:${cid}:${l.id}:${l.to}`;
+      const toLabel = this.labelOf(cid, l.to, titleOf);
       this.pending.set(tag, { chain: cid, linkId: l.id, to: l.to });
       deliveries.push({
         linkId: l.id,
         to: l.to,
         tag,
+        chain: cid,
+        body,
+        round,
+        fromLabel: from,
+        toLabel,
         text: wrapDelivery({ sourceTitle: from, round, linkId: l.id, body, instruction: l.instruction, peers }),
       });
     }
     if (deliveries.length === 0) {
-      this.endChain(cid);
+      const reason = capped ? "capped" : "left";
+      this.endChain(cid, reason);
       this.emit();
-      return { kind: "stop", reason: capped ? "capped" : "left" };
+      return { kind: "stop", reason };
     }
     this.emit();
     return { kind: "deliver", deliveries };
@@ -278,7 +296,7 @@ export class LinkRouter {
   /** The human typed in the pane. Returns the undelivered hops to it, for the caller to drop. */
   humanInput(paneId: Uuid): string[] {
     if (!this.humanInputMatters(paneId)) return [];
-    const dropped = this.markLeft(paneId);
+    const dropped = this.markLeft(paneId, "took-over");
     for (const [id, e] of this.ends) {
       if (e.from !== paneId && e.to !== paneId) continue;
       const v = this.view(id);
@@ -307,11 +325,11 @@ export class LinkRouter {
   }
 
   /** A link stopped/deleted or a panel removed: its chain ends; links in flight take `state`. Returns the hops to drop. */
-  endChainOf(paneId: Uuid, state?: LinkState): string[] {
+  endChainOf(paneId: Uuid, state?: LinkState, reason: ChainEndReason = "stopped"): string[] {
     const cid = this.chainOf.get(paneId);
     if (cid === undefined) return [];
     const members = new Set(this.chains.get(cid)?.members);
-    const dropped = this.endChain(cid);
+    const dropped = this.endChain(cid, reason);
     if (state) {
       for (const [id, e] of this.ends) {
         if (members.has(e.from) || members.has(e.to)) {
@@ -327,7 +345,7 @@ export class LinkRouter {
   /** Ends every chain. Returns the undelivered hops, for the caller to drop. */
   stopAll(): string[] {
     const dropped: string[] = [];
-    for (const id of [...this.chains.keys()]) dropped.push(...this.endChain(id));
+    for (const id of [...this.chains.keys()]) dropped.push(...this.endChain(id, "stopped"));
     for (const [id, v] of this.views) if (v.state === "in-flight") this.views.set(id, { ...v, state: "stopped" });
     this.emit();
     return dropped;
@@ -339,7 +357,7 @@ export class LinkRouter {
   }
 
   forgetPane(paneId: Uuid): string[] {
-    const dropped = this.markLeft(paneId);
+    const dropped = this.markLeft(paneId, "left");
     this.emit();
     return dropped;
   }

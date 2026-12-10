@@ -22,6 +22,7 @@ function setup(fetchAnswer: (p: string, s: number) => Promise<LastAnswerReply>, 
     enqueued,
     linksOfPane: () => links,
     titleOf: (id) => `T${id}`,
+    workspaceOf: () => 1,
     enqueueTagged: (p, text, tag) => {
       if (accept) enqueued.push([p, text, tag]);
       return accept;
@@ -190,5 +191,53 @@ describe("wireLinks", () => {
     expect(host.fetchAnswer).toHaveBeenCalledTimes(1);
     expect(ctl.router.view("L1").state).toBe("no-answer");
     expect(host.enqueued.filter(([p]) => p === "B")).toEqual([]);
+  });
+  it("log_records_start_hop_and_delivery", async () => {
+    setup(async () => ANSWER_YES);
+    startA();
+    turnA();
+    await flush();
+    bus.emit({ kind: "tagged-prompt-delivered", paneId: "B", tag: host.enqueued[1][2], sent: true, at: 300 });
+    const es = ctl.log.entries(1);
+    expect(es.map((e) => e.kind)).toEqual(["start", "hop"]);
+    expect(es.map((e) => e.status)).toEqual(["sent", "sent"]);
+    expect(es[0].text).toBe("Discuss");
+    expect(es[1].text).toBe("ok");
+    expect(es[1]).toMatchObject({ linkId: "L1", round: 1, fromTitle: "TA", toTitle: "TB" });
+  });
+  it("stop_all_logs_stopped_and_settles_queued", async () => {
+    setup(async () => ANSWER_YES);
+    startA();
+    turnA();
+    await flush();
+    expect(ctl.log.entries(1)[1].status).toBe("queued");
+    ctl.stopAll();
+    const es = ctl.log.entries(1);
+    expect(es.at(-1)).toMatchObject({ kind: "stop", reason: "stopped" });
+    expect(es[1].status).toBe("not-sent");
+  });
+  it("queue_refusal_is_logged", () => {
+    setup(async () => ANSWER_YES, false);
+    expect(ctl.start("A", "Discuss")).toBe(false);
+    const es = ctl.log.entries(1);
+    expect(es.map((e) => e.kind)).toEqual(["start", "stop"]);
+    expect(es[0].status).toBe("refused");
+    expect(es[1].reason).toBe("queue-refused");
+  });
+  it("no_answer_logs_a_stop_and_keeps_the_chain", async () => {
+    setup(async () => ({ kind: "none" }));
+    startA();
+    turnA();
+    await flush();
+    const es = ctl.log.entries(1);
+    expect(es.at(-1)).toMatchObject({ kind: "stop", reason: "no-answer" });
+    expect(ctl.router.inChain("A")).toBe(true);
+  });
+  it("nothing_is_logged_for_a_pane_in_no_workspace", () => {
+    setup(async () => ANSWER_YES);
+    host.workspaceOf = () => null;
+    startA();
+    ctl.stopAll();
+    expect(ctl.log.entries(1)).toEqual([]);
   });
 });

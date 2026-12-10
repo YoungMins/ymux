@@ -3,12 +3,15 @@
 // followed by a sweep that drops queued link prompts of chains that ended.
 import type { AgentLink, LastAnswerReply, Uuid } from "../types";
 import type { PaneEventBus } from "./events";
+import { LinkLog } from "./linkLog";
 import { LinkRouter, type LinkState } from "./linkRouter";
 
 export interface LinkHost {
   /** The links of the pane's workspace. */
   linksOfPane(paneId: Uuid): readonly AgentLink[];
   titleOf(paneId: Uuid): string;
+  /** The workspace the pane lives in; null when it is in none (nothing is logged then). */
+  workspaceOf(paneId: Uuid): number | null;
   enqueueTagged(paneId: Uuid, text: string, tag: string): boolean;
   dropTaggedPrompts(pred: (tag: string) => boolean): void;
   fetchAnswer(paneId: Uuid, sinceMs: number): Promise<LastAnswerReply>;
@@ -66,6 +69,7 @@ export function withTimeout(p: Promise<LastAnswerReply>, ms: number): Promise<La
 
 export interface LinkControl {
   readonly router: LinkRouter;
+  readonly log: LinkLog;
   /** Its answer is being read: a new hop pasted in now would make the read stale, so none may be. */
   isReading(paneId: Uuid): boolean;
   start(paneId: Uuid, prompt: string): boolean;
@@ -79,6 +83,7 @@ export function wireLinks(
   bus: PaneEventBus,
   router: LinkRouter = new LinkRouter(() => crypto.randomUUID()),
   sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+  log: LinkLog = new LinkLog(),
 ): LinkControl {
   const sweep = (dropped: readonly string[] = []): void => {
     host.dropTaggedPrompts((t) => LinkRouter.isLinkTag(t) && (dropped.includes(t) || !router.liveTag(t)));
@@ -86,6 +91,8 @@ export function wireLinks(
   // Panes whose answer is being read, and those whose turn ended meanwhile.
   const reading = new Set<Uuid>();
   const again = new Set<Uuid>();
+  // Where each running chain logs: the workspace at start, and the starter's frozen label.
+  const logOf = new Map<string, { ws: number; startLabel: string }>();
 
   const handleTurn = async (paneId: Uuid): Promise<void> => {
     const plan = router.turnEnded(paneId, host.linksOfPane(paneId));
@@ -94,10 +101,32 @@ export function wireLinks(
     const out = router.answer(paneId, reply, host.linksOfPane(paneId), host.titleOf);
     if (out.kind === "deliver") {
       for (const d of out.deliveries) {
+        const where = logOf.get(d.chain);
+        if (where) {
+          log.add(where.ws, {
+            chain: d.chain,
+            kind: "hop",
+            linkId: d.linkId,
+            fromTitle: d.fromLabel,
+            toTitle: d.toLabel,
+            round: d.round,
+            text: d.body,
+            status: "queued",
+            tag: d.tag,
+          });
+        }
         if (!host.enqueueTagged(d.to, d.text, d.tag)) {
-          sweep(router.endChainOf(paneId, "stopped"));
+          log.setStatus(d.tag, "refused");
+          sweep(router.endChainOf(paneId, "stopped", "queue-refused"));
           break;
         }
+      }
+    } else if (out.reason === "no-answer" || out.reason === "unbound") {
+      // The chain lives on: only a stop entry says the answer was not found.
+      const chain = router.chainIdOf(paneId);
+      const where = chain === undefined ? undefined : logOf.get(chain);
+      if (chain !== undefined && where) {
+        log.add(where.ws, { chain, kind: "stop", fromTitle: where.startLabel, text: "", reason: out.reason });
       }
     }
     sweep();
@@ -131,18 +160,33 @@ export function wireLinks(
     bus.subscribe("agent-turn-ended", (e) => void onTurnEnded(e.paneId)),
     bus.subscribe("user-input", (e) => sweep(router.humanInput(e.paneId))),
     bus.subscribe("tagged-prompt-delivered", (e) => {
-      if (LinkRouter.isLinkTag(e.tag)) sweep(router.delivered(e.tag, e.sent, e.at));
+      if (!LinkRouter.isLinkTag(e.tag)) return;
+      log.markDelivered(e.tag, e.sent);
+      sweep(router.delivered(e.tag, e.sent, e.at));
+    }),
+    router.onChainEnded(({ chain, reason }) => {
+      const where = logOf.get(chain);
+      if (where) log.add(where.ws, { chain, kind: "stop", fromTitle: where.startLabel, text: "", reason });
+      log.settleChain(chain);
+      logOf.delete(chain);
     }),
   ];
 
   return {
     router,
+    log,
     isReading: (paneId) => reading.has(paneId),
     start(paneId, prompt) {
       const s = router.start(paneId, prompt, host.linksOfPane(paneId), host.titleOf);
       sweep(s.dropped);
+      const ws = host.workspaceOf(paneId);
+      if (ws !== null) {
+        logOf.set(s.chain, { ws, startLabel: s.label });
+        log.add(ws, { chain: s.chain, kind: "start", fromTitle: s.label, text: prompt, status: "queued", tag: s.tag });
+      }
       if (!host.enqueueTagged(paneId, s.text, s.tag)) {
-        sweep(router.endChainOf(paneId, "stopped"));
+        log.setStatus(s.tag, "refused");
+        sweep(router.endChainOf(paneId, "stopped", "queue-refused"));
         return false;
       }
       return true;

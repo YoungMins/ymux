@@ -1,0 +1,116 @@
+// In-memory conversation log of agent links (pure: no DOM, no IPC).
+// Holds the text agents sent each other: never persisted, never logged, never sent anywhere.
+import type { ChainEndReason } from "./linkRouter";
+
+export const LOG_MAX = 300;
+export const LOG_TEXT_MAX = 4000;
+
+export type LogStatus = "queued" | "sent" | "not-sent" | "refused";
+export type LogReason = ChainEndReason | "no-answer" | "unbound";
+
+export interface LinkLogEntry {
+  at: number;
+  chain: string;
+  kind: "start" | "hop" | "stop";
+  linkId?: string;
+  fromTitle: string;
+  toTitle?: string;
+  round?: number;
+  text: string;
+  /** Set on start/hop entries. */
+  status?: LogStatus;
+  /** Set on stop entries. */
+  reason?: LogReason;
+  /** Internal: matches an entry to its prompt delivery. */
+  tag?: string;
+}
+
+const camel = (s: string): string => s.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
+
+export class LinkLog {
+  private byWs = new Map<number, LinkLogEntry[]>();
+  private subs = new Set<() => void>();
+
+  constructor(private now: () => number = Date.now) {}
+
+  onChange(cb: () => void): () => void {
+    this.subs.add(cb);
+    return () => this.subs.delete(cb);
+  }
+  private emit(): void {
+    for (const cb of [...this.subs]) cb();
+  }
+
+  add(ws: number, e: Omit<LinkLogEntry, "at">): void {
+    const list = this.byWs.get(ws) ?? [];
+    const cps = Array.from(e.text);
+    const text = cps.length > LOG_TEXT_MAX ? cps.slice(0, LOG_TEXT_MAX).join("") : e.text;
+    list.push({ ...e, text, at: this.now() });
+    if (list.length > LOG_MAX) list.splice(0, list.length - LOG_MAX);
+    this.byWs.set(ws, list);
+    this.emit();
+  }
+
+  private newestByTag(tag: string): LinkLogEntry | undefined {
+    let found: LinkLogEntry | undefined;
+    for (const list of this.byWs.values()) {
+      for (let i = list.length - 1; i >= 0; i--) {
+        if (list[i].tag !== tag) continue;
+        if (!found || list[i].at >= found.at) found = list[i];
+        break;
+      }
+    }
+    return found;
+  }
+
+  /** A late real delivery overrides a `not-sent` set by settleChain; `refused` stays. */
+  markDelivered(tag: string, sent: boolean): void {
+    const e = this.newestByTag(tag);
+    if (!e || e.status === "refused") return;
+    e.status = sent ? "sent" : "not-sent";
+    this.emit();
+  }
+
+  setStatus(tag: string, status: LogStatus): void {
+    const e = this.newestByTag(tag);
+    if (!e) return;
+    e.status = status;
+    this.emit();
+  }
+
+  /** The chain is over: its entries still queued will not be delivered. */
+  settleChain(chain: string): void {
+    let changed = false;
+    for (const list of this.byWs.values()) {
+      for (const e of list) {
+        if (e.chain === chain && e.status === "queued") {
+          e.status = "not-sent";
+          changed = true;
+        }
+      }
+    }
+    if (changed) this.emit();
+  }
+
+  /** Oldest first. */
+  entries(ws: number, chain?: string): readonly LinkLogEntry[] {
+    const list = this.byWs.get(ws) ?? [];
+    return chain === undefined ? list : list.filter((e) => e.chain === chain);
+  }
+
+  lastChainOfLink(ws: number, linkId: string): string | null {
+    const list = this.byWs.get(ws) ?? [];
+    for (let i = list.length - 1; i >= 0; i--) if (list[i].linkId === linkId) return list[i].chain;
+    return null;
+  }
+}
+
+export function entryHead(e: LinkLogEntry, tr: (key: string) => string): string {
+  const status = e.status !== undefined ? tr(`links.log.${camel(e.status)}`) : "";
+  if (e.kind === "start") return `${e.fromTitle} · ${tr("links.log.start")} · ${status}`;
+  if (e.kind === "hop") {
+    const round = tr("links.log.round").replace("{n}", String(e.round ?? 0));
+    return `${e.fromTitle} → ${e.toTitle ?? ""} · ${round} · ${status}`;
+  }
+  return `${tr("links.log.stop")} · ${tr(`links.reason.${camel(e.reason ?? "stopped")}`)}`;
+}
