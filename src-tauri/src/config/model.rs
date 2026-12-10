@@ -425,7 +425,7 @@ impl Config {
         };
         let mut changed = false;
         for ws in &mut self.workspaces {
-            ws.root.for_each_pane_mut(&mut |pane| {
+            ws.for_each_pane_mut(&mut |pane| {
                 if pane.pane_kind == PaneKind::Terminal && pane.shell.is_empty() {
                     pane.shell = name.clone();
                     changed = true;
@@ -486,7 +486,7 @@ impl Config {
     /// whatever they had in config (usually their initial spawn directory).
     pub fn patch_cwds(&mut self, cwds: &std::collections::HashMap<Uuid, String>) {
         for ws in &mut self.workspaces {
-            ws.root.for_each_pane_mut(&mut |pane| {
+            ws.for_each_pane_mut(&mut |pane| {
                 if let Some(cwd) = cwds.get(&pane.id) {
                     pane.cwd = Some(cwd.clone());
                 }
@@ -497,6 +497,9 @@ impl Config {
     /// Apply any schema migrations needed to bring an on-disk config up to
     /// the current [`CONFIG_VERSION`]. Called from `ConfigStore::load`.
     pub fn migrate(&mut self) {
+        for ws in &mut self.workspaces {
+            ws.view = ws.view.sanitized();
+        }
         if self.version < CONFIG_VERSION {
             // Every historical schema bump so far has meant the cached
             // shell profile args were incompatible with the latest detector
@@ -528,6 +531,83 @@ pub struct Workspace {
     /// Hidden in the panel's archive; its panes keep running.
     #[serde(default)]
     pub archived: bool,
+    /// Free-canvas panels. Once non-empty they ARE the workspace's panes and
+    /// `root` is a frozen legacy tree that no Rust path touches any more.
+    #[serde(default)]
+    pub panels: Vec<CanvasPanel>,
+    /// Agent-to-agent links drawn on the canvas.
+    #[serde(default)]
+    pub links: Vec<AgentLink>,
+    /// Pan / zoom of the canvas.
+    #[serde(default)]
+    pub view: CanvasView,
+}
+
+/// One pane placed on a workspace's canvas. World units are CSS px at zoom 1.
+/// `spec` is last so TOML writes the scalars before the `spec` sub-table.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CanvasPanel {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub z: u32,
+    pub spec: PaneSpec,
+}
+
+fn default_max_rounds() -> u32 {
+    10
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// A directed link between two agent panes (by pane id).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AgentLink {
+    pub id: Uuid,
+    pub from: Uuid,
+    pub to: Uuid,
+    #[serde(default = "default_max_rounds")]
+    pub max_rounds: u32,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+/// Canvas pan (screen px) and zoom.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CanvasView {
+    pub pan_x: f64,
+    pub pan_y: f64,
+    pub zoom: f64,
+}
+
+impl Default for CanvasView {
+    fn default() -> Self {
+        Self {
+            pan_x: 0.0,
+            pan_y: 0.0,
+            zoom: 1.0,
+        }
+    }
+}
+
+impl CanvasView {
+    pub const ZOOM_MIN: f64 = 0.25;
+    pub const ZOOM_MAX: f64 = 2.0;
+
+    /// Non-finite components fall back to the default; zoom is clamped.
+    pub fn sanitized(self) -> Self {
+        let d = Self::default();
+        let fin = |v: f64, fallback: f64| if v.is_finite() { v } else { fallback };
+        Self {
+            pan_x: fin(self.pan_x, d.pan_x),
+            pan_y: fin(self.pan_y, d.pan_y),
+            zoom: fin(self.zoom, d.zoom).clamp(Self::ZOOM_MIN, Self::ZOOM_MAX),
+        }
+    }
 }
 
 impl Workspace {
@@ -540,11 +620,30 @@ impl Workspace {
             category: String::new(),
             favorite: false,
             archived: false,
+            panels: Vec::new(),
+            links: Vec::new(),
+            view: CanvasView::default(),
         }
     }
 
-    /// Iterate over all pane specs in this workspace in depth-first order.
+    /// Visit every pane spec mutably: the canvas panels once there are any,
+    /// otherwise the legacy `root` tree (which is never touched afterwards).
+    pub fn for_each_pane_mut(&mut self, visit: &mut dyn FnMut(&mut PaneSpec)) {
+        if self.panels.is_empty() {
+            self.root.for_each_pane_mut(visit);
+        } else {
+            for p in &mut self.panels {
+                visit(&mut p.spec);
+            }
+        }
+    }
+
+    /// All pane specs: the canvas panels' specs if any, else the legacy
+    /// tree in depth-first order.
     pub fn panes(&self) -> Vec<&PaneSpec> {
+        if !self.panels.is_empty() {
+            return self.panels.iter().map(|p| &p.spec).collect();
+        }
         fn walk<'a>(node: &'a LayoutNode, out: &mut Vec<&'a PaneSpec>) {
             match node {
                 LayoutNode::Pane(p) => out.push(p),
@@ -1037,6 +1136,9 @@ mod tests {
             category: String::new(),
             favorite: false,
             archived: false,
+            panels: vec![],
+            links: vec![],
+            view: CanvasView::default(),
             root: LayoutNode::Split {
                 direction: SplitDir::Horizontal,
                 ratio: 0.5,
@@ -1657,6 +1759,9 @@ mod tests {
                 category: String::new(),
                 favorite: false,
                 archived: false,
+                panels: vec![],
+                links: vec![],
+                view: CanvasView::default(),
                 root: LayoutNode::Split {
                     direction: SplitDir::Horizontal,
                     ratio: 0.5,
@@ -1990,6 +2095,9 @@ shell = "PowerShell 7"
                 category: String::new(),
                 favorite: false,
                 archived: false,
+                panels: vec![],
+                links: vec![],
+                view: CanvasView::default(),
                 root: LayoutNode::Pane(spec.clone()),
             }],
             notify_on_bell: true,
@@ -2364,6 +2472,9 @@ shell = "PowerShell 7"
                 category: String::new(),
                 favorite: false,
                 archived: false,
+                panels: vec![],
+                links: vec![],
+                view: CanvasView::default(),
                 root: LayoutNode::Split {
                     direction: SplitDir::Horizontal,
                     ratio: 0.5,
@@ -2720,5 +2831,200 @@ shell = "cmd"
         let w = &loaded.workspaces[0];
         assert_eq!(w.category, "");
         assert!(!w.favorite && !w.archived);
+    }
+
+    fn canvas_ws() -> Workspace {
+        let mut ws = Workspace::empty(1, "c");
+        let mut ed = PaneSpec::new_default();
+        ed.pane_kind = PaneKind::Editor;
+        ed.file_path = "C:\\a\\b.md".into();
+        let mut term = PaneSpec::new_default();
+        term.cwd = Some("/srv/x".into());
+        ws.panels = vec![
+            CanvasPanel {
+                x: 10.0,
+                y: 20.0,
+                w: 800.0,
+                h: 500.0,
+                z: 2,
+                spec: term,
+            },
+            CanvasPanel {
+                x: 30.0,
+                y: 40.0,
+                w: 300.0,
+                h: 200.0,
+                z: 1,
+                spec: ed,
+            },
+        ];
+        ws.links = vec![AgentLink {
+            id: Uuid::new_v4(),
+            from: ws.panels[0].spec.id,
+            to: ws.panels[1].spec.id,
+            max_rounds: 3,
+            enabled: false,
+        }];
+        ws.view = CanvasView {
+            pan_x: -120.5,
+            pan_y: 40.0,
+            zoom: 0.5,
+        };
+        ws
+    }
+
+    #[test]
+    fn canvas_fields_toml_roundtrip() {
+        let mut cfg = Config::default();
+        cfg.workspaces = vec![canvas_ws()];
+        let s = toml::to_string_pretty(&cfg).unwrap();
+        let back: Config = toml::from_str(&s).unwrap();
+        let w = &back.workspaces[0];
+        assert_eq!(w.panels.len(), 2);
+        assert_eq!(w.panels[1].spec.file_path, "C:\\a\\b.md");
+        assert_eq!(w.panels[0].spec.cwd.as_deref(), Some("/srv/x"));
+        let p = &w.panels[0];
+        assert_eq!((p.x, p.y, p.w, p.h, p.z), (10.0, 20.0, 800.0, 500.0, 2));
+        assert_eq!(w.links[0].max_rounds, 3);
+        assert!(!w.links[0].enabled);
+        assert_eq!(
+            w.view,
+            CanvasView {
+                pan_x: -120.5,
+                pan_y: 40.0,
+                zoom: 0.5
+            }
+        );
+    }
+
+    #[test]
+    fn legacy_workspace_without_canvas_fields_loads() {
+        let cfg: Config = toml::from_str(
+            "version = 11\nactive_workspace = 1\n\n[[workspaces]]\nid = 1\nname = \"m\"\n\n[workspaces.root]\nkind = \"pane\"\nid = \"00000000-0000-0000-0000-000000000001\"\n",
+        )
+        .unwrap();
+        assert!(cfg.workspaces[0].panels.is_empty() && cfg.workspaces[0].links.is_empty());
+        assert_eq!(cfg.workspaces[0].view.zoom, 1.0);
+    }
+
+    #[test]
+    fn agent_link_defaults() {
+        let l: AgentLink = toml::from_str(
+            "id = \"00000000-0000-0000-0000-000000000001\"\nfrom = \"00000000-0000-0000-0000-000000000002\"\nto = \"00000000-0000-0000-0000-000000000003\"\n",
+        )
+        .unwrap();
+        assert_eq!(l.max_rounds, 10);
+        assert!(l.enabled);
+    }
+
+    #[test]
+    fn panes_fall_back_to_root_until_panels_exist() {
+        let (a, b, c) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        let mut ws = Workspace::empty(1, "w");
+        ws.root = LayoutNode::Split {
+            direction: SplitDir::Horizontal,
+            ratio: 0.5,
+            a: Box::new(pane_with_id(a)),
+            b: Box::new(pane_with_id(b)),
+        };
+        let ids: Vec<Uuid> = ws.panes().iter().map(|p| p.id).collect();
+        assert_eq!(ids, vec![a, b]);
+        let mut spec = PaneSpec::new_default();
+        spec.id = c;
+        ws.panels = vec![CanvasPanel {
+            x: 0.0,
+            y: 0.0,
+            w: 400.0,
+            h: 300.0,
+            z: 0,
+            spec,
+        }];
+        let ids: Vec<Uuid> = ws.panes().iter().map(|p| p.id).collect();
+        assert_eq!(ids, vec![c]);
+        let mut n = 0;
+        ws.for_each_pane_mut(&mut |p| {
+            assert_eq!(p.id, c);
+            n += 1;
+        });
+        assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn patch_cwds_and_pin_shells_touch_panels_not_root() {
+        let mut cfg = Config::default();
+        cfg.shells = vec![shell_named("sh")];
+        cfg.default_shell = "sh".into();
+        let mut ws = Workspace::empty(1, "w");
+        let root_id = match &ws.root {
+            LayoutNode::Pane(p) => p.id,
+            _ => unreachable!(),
+        };
+        let mut spec = PaneSpec::new_default();
+        spec.shell = String::new();
+        let panel_id = spec.id;
+        ws.panels = vec![CanvasPanel {
+            x: 0.0,
+            y: 0.0,
+            w: 400.0,
+            h: 300.0,
+            z: 0,
+            spec,
+        }];
+        cfg.workspaces = vec![ws];
+        assert!(cfg.pin_pane_shells());
+        let mut cwds = std::collections::HashMap::new();
+        cwds.insert(panel_id, "/p".to_string());
+        cwds.insert(root_id, "/r".to_string());
+        cfg.patch_cwds(&cwds);
+        let ws = &cfg.workspaces[0];
+        assert_eq!(ws.panels[0].spec.shell, "sh");
+        assert_eq!(ws.panels[0].spec.cwd.as_deref(), Some("/p"));
+        match &ws.root {
+            LayoutNode::Pane(p) => {
+                assert_eq!(p.shell, "");
+                assert_ne!(p.cwd.as_deref(), Some("/r"));
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn merge_layouts_carries_canvas_fields() {
+        let mut cfg = Config::default();
+        let mut incoming = Config::default();
+        incoming.workspaces = vec![canvas_ws()];
+        let want = incoming.workspaces[0].clone();
+        cfg.merge_layouts_from(incoming);
+        let got = &cfg.workspaces[0];
+        assert_eq!(got.panels.len(), want.panels.len());
+        assert_eq!(got.panels[0].spec.id, want.panels[0].spec.id);
+        assert_eq!(got.links[0].id, want.links[0].id);
+        assert_eq!(got.view, want.view);
+    }
+
+    #[test]
+    fn canvas_view_sanitized_on_migrate() {
+        let mut cfg = Config::default();
+        let mut ws = canvas_ws();
+        ws.view = CanvasView {
+            pan_x: f64::NAN,
+            pan_y: f64::INFINITY,
+            zoom: 9.0,
+        };
+        ws.panels[0].w = f64::NAN;
+        let mut ws2 = Workspace::empty(2, "z");
+        ws2.view.zoom = 0.0;
+        cfg.workspaces = vec![ws, ws2];
+        cfg.migrate();
+        assert_eq!(
+            cfg.workspaces[0].view,
+            CanvasView {
+                pan_x: 0.0,
+                pan_y: 0.0,
+                zoom: 2.0
+            }
+        );
+        assert!(cfg.workspaces[0].panels[0].w.is_nan());
+        assert_eq!(cfg.workspaces[1].view.zoom, 0.25);
     }
 }

@@ -313,6 +313,9 @@ mod tests {
             category: String::new(),
             favorite: false,
             archived: false,
+            panels: vec![],
+            links: vec![],
+            view: super::super::model::CanvasView::default(),
             root: super::super::model::LayoutNode::Pane(PaneSpec::new_default()),
         });
         new_cfg.active_workspace = 3;
