@@ -17,12 +17,12 @@ ymux/
 │       ├── lib.rs              # Library crate (all modules)
 │       ├── commands.rs         # Tauri IPC commands (desktop)
 │       ├── activity/           # Opt-in activity log: hook/Codex events -> worker (redact, git stat, per-day JSONL store, hub); ActivityTap fed by hook_http; tail.rs: Codex rollout tail, emits `codex-turn-ended` / `codex-tail-ended` (pure; runtime.rs is desktop)
-│       ├── accounts.rs         # Per-pane AI-CLI accounts: effective account -> CLAUDE_CONFIG_DIR / CODEX_HOME env at PTY spawn, managed_dirs layout under `~/.ymux` (new) or `<config>/accounts` (old), removal roots + in-use check (pure; folder create/trash commands in settings.rs)
-│       ├── agent_binding.rs    # Which conversation a pane's agent process runs: hook / sessions pid file / argv / transcript sources, most exact first (pure)
-│       ├── agent_launch.rs     # Top-bar "+" launcher: agent CLI table, permission-bypass flags, login-shell PATH detection (detect_agents)
+│       ├── accounts.rs         # Per-pane AI-CLI accounts: effective account -> CLAUDE_CONFIG_DIR / CODEX_HOME env at PTY spawn, managed_dirs layout under `~/.ymux` (new) or `<config>/accounts` (old), removal roots + in-use check, plus `AGY_DATA_DIR` (`~/.gemini/antigravity-cli`, the Antigravity CLI data root: home-only, no per-account agy dirs) (pure; folder create/trash commands in settings.rs)
+│       ├── agent_binding.rs    # Which conversation a pane's agent process runs: hook / sessions pid file / argv / transcript sources, most exact first; agy: Go-style argv (`--conversation <id>`, `-flag`/`--flag`/`=value`), `is_background_agy` / `is_agy_updater` / `agy_continues`, and the machine-wide disk guess (pure)
+│       ├── agent_launch.rs     # Top-bar "+" launcher: agent CLI table (incl. the `agy` row, Antigravity CLI), permission-bypass flags, login-shell PATH detection (detect_agents)
 │       ├── agents.rs           # Agent tree registry state machine (pure, not desktop-gated)
 │       ├── agent_scan.rs       # 2s process-tree scan for agent CLIs (matcher pure; scan loop desktop)
-│       ├── agent_scan_disk.rs  # Disk-scan fallback for session resume: finds an agent's transcript by cwd match (pure)
+│       ├── agent_scan_disk.rs  # Disk-scan fallback for session resume: finds an agent's transcript by cwd match; agy has no cwd, so its candidates are the fresh `brain/<id>/` dirs and the transcript is `.system_generated/logs/transcript_full.jsonl` (`AGY_LOG_DIR`, `AGY_TRANSCRIPT_FILE`), never `transcript.jsonl`, which truncates (pure)
 │       ├── agent_sessions.rs   # Resumable agent sessions: resume argv/command, freshness window (pure)
 │       ├── attach.rs           # Which files may ride along with a webhook delivery: eligible() + open_verified() at send time (pure std)
 │       ├── auto_continue.rs    # Per-pane auto-answer of Claude Code's AskUserQuestion: choice fn, decision JSON, pane set (pure)
@@ -42,7 +42,7 @@ ymux/
 │       ├── links.rs            # Agent links, backend half: `canvas_last_answer` command (guarded; a pane's last agent answer for the canvas via `remote::chat::last`, independent of `share_chat`) (desktop)
 │       ├── pty/                # PTY session management
 │       ├── quit_gate.rs        # Close-to-tray / real-quit handshake state machine (pure)
-│       ├── remote/             # Remote server link (rule 19): proto (frames, signed strings), keys (P-256, pairing proof), session (the §5.1 authorisation), pairing, clip (redact + clip outgoing text), chat (the `chat` op: transcript reader + locate, answered without the page; `chat/json.rs` borrowing parser, `chat/pics.rs` pictures for the `image` op), panes (notify transitions, send throttle), engine (protocol state machine), backoff, audit (JSONL), fixtures/ (copied from yMux-Server) (all pure); runtime.rs = socket thread + commands (desktop); locate.rs = which transcript a pane's agent owns, shared by `chat`/`image` and the canvas (desktop)
+│       ├── remote/             # Remote server link (rule 19): proto (frames, signed strings), keys (P-256, pairing proof), session (the §5.1 authorisation), pairing, clip (redact + clip outgoing text), chat (the `chat` op: transcript reader + locate, answered without the page; `chat/last.rs` also reads agy's `transcript_full.jsonl` for the canvas; `chat/json.rs` borrowing parser, `chat/pics.rs` pictures for the `image` op), panes (notify transitions, send throttle), engine (protocol state machine), backoff, audit (JSONL), fixtures/ (copied from yMux-Server) (all pure); runtime.rs = socket thread + commands (desktop); locate.rs = which transcript a pane's agent owns, shared by `chat`/`image` and the canvas (desktop)
 │       ├── secrets.rs          # Backend-owned secret store (webhook URL / HMAC secret / LLM API key): DPAPI on Windows, 0600 elsewhere; write-only over IPC
 │       ├── scrollback.rs       # Persist/restore per-pane terminal scrollback (pure)
 │       ├── shell/              # Shell detection (detect.rs)
@@ -635,6 +635,35 @@ send data to hosts the user names. The rules:
   (`agent_binding::is_background_codex`) is not a competing author in
   `scan::other_agents`, since ChatGPT and the Claude Code plugin keep those
   running in the pane's cwd. Rollouts compressed to `.jsonl.zst` are not found.
+- **Antigravity CLI (`agy`) binds only when no other agy could have written
+  the conversation.** agy records no cwd, so a disk guess has nothing to match
+  the pane's folder against: `guess_transcript` takes the one fresh
+  `~/.gemini/antigravity-cli/brain/<id>/` conversation (transcript
+  `.system_generated/logs/transcript_full.jsonl`, `agent_scan_disk::AGY_*`)
+  and only when exactly one eligible, unclaimed candidate began after the
+  process started, the process has a known start time (`start_secs == 0` means
+  no guess) and it is not background (`is_background_agy`: updater
+  `--bg-updater`, `-p`/`--print`, help/version, a subcommand) nor `-c`
+  (`agy_continues`: which conversation it continues is not in argv).
+  `--conversation <id>` in argv binds exactly. Rivals are machine-wide
+  (deviation 4): any other interactive agy visible in the scan, in any folder
+  and outside the process's own tree, blocks the guess for good
+  (`SessionTracker::agy_rivals`, memory only), and there is no
+  `wants_revalidation` for agy. A pane whose agy fans out sub-processes before
+  the first scan may therefore stay unbound (fails closed; the link shows
+  waiting-session until that agy is restarted). Resume is
+  `agy --conversation <id>` with only the startup flags `agent_sessions`
+  knows, and no bypass flag is added. Because a disk-guessed agy conversation
+  has no recorded cwd to check (deviation 3), `chat::recorded_in` accepts it
+  for the canvas (`canvas_last_answer`); the phone never reads it. agy's turn
+  end is the page's quiet-decay transition only (`canvas/turnEnd.ts`
+  `agyTurnEnded`; its `Stop` hook is command-only and rule 13 is http-only),
+  so a long silent pause mid-turn can end the turn early and hand a link a
+  partial answer. Per-account agy dirs are not supported. The agent sessions
+  store skips records it cannot read (an unknown kind, a bad pane id; the
+  count is logged) instead of loading empty: ymux up to v0.22.1 treats a file
+  holding an agy record as empty and the next save erases every record, so do
+  not go back to v0.22.1 or earlier after using agy panes.
 - **The daily digest is counts only.** `webhooks::digest` builds one
   `kind = "digest"` event per scheduled period from the activity log's counts
   (turns, sessions, tool calls/failures, diff stats, top workspaces) and
@@ -789,8 +818,10 @@ editing or deleting links, or reading files (the only file op is
   `clip::reply_data` field by field, never forwarded as given. `peek` lines
   are logical lines: only xterm's soft-wrapped rows are joined (in the page);
   text an agent's own TUI wraps stays split.
-- **`chat::last` (`canvas_last_answer`) serves the local canvas the same vetted file** (same `remote::locate` + `chat::resolve` checks), cleaned but not redacted, independent of `share_chat`; its text never leaves the machine (only to the `main` page and a local PTY; never logged, `Debug` shows lengths only).
-- **`chat` is answered by the desktop, never by the page.** After
+- **`chat::last` (`canvas_last_answer`) serves the local canvas the same vetted file** (same `remote::locate` + `chat::resolve` checks), cleaned but not redacted, independent of `share_chat`; for an agy pane it reads `transcript_full.jsonl`, and a Disk-guessed agy conversation is served without a recorded-cwd check (agy records no cwd: the binding rules vouch for it); its text never leaves the machine (only to the `main` page and a local PTY; never logged, `Debug` shows lengths only).
+- **`chat` is answered by the desktop, never by the page.** For an agy pane
+  `chat` answers `{"conv":""}` and `image` answers `gone` without reading
+  anything (the phone never reads agy). After
   `authorise` (capability `view`) the engine pushes `Out::Chat`;
   `Shared::handle` resolves it through `Host::chat` (no lock held) and hands the
   answer to `Engine::chat_reply`, which goes through the normal in-flight slot,

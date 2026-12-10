@@ -143,14 +143,26 @@ xattr -dr com.apple.quarantine /Applications/ymux.app
   the GUI panes. Choose **Rescan** to refresh the list.
 - **Agent tree**: the workspace panel lists every pane and tab with the agents
   running in it: Claude Code sessions and their subagents (via hooks), plus
-  Codex, Gemini, aider and other CLIs (via a lightweight process scan). Click a
-  row to jump to that pane.
+  Codex, Antigravity CLI (`agy`), Gemini, aider and other CLIs (via a
+  lightweight process scan). Click a row to jump to that pane.
 - **Session resume**: restart ymux while a pane runs Claude Code or Codex and
   the pane resumes the same conversation: `claude --resume <id>
   --dangerously-skip-permissions` (always added, so you aren't re-approving what
   you already approved) or `codex resume <id>`. Eligible for 24 h after the
   session was last active. Works without agent tracking, by reading the CLI's
   own transcripts from disk. Shell-only panes keep restoring scrollback.
+
+  For Antigravity CLI the resume command is `agy --conversation <id>`, with
+  the flags the pane was started with that ymux knows. It is used only when
+  ymux could tell which conversation the pane runs: not while another `agy`
+  runs anywhere on the machine, nor after `agy -c`. agy conversations are
+  read from `~/.gemini/antigravity-cli`. A pane whose agy starts several
+  sub-processes before ymux first looks may stay unbound.
+
+  **Upgrade note.** After you have used agy panes, do not go back to v0.22.1
+  or earlier: those versions drop all resume records when the sessions file
+  contains an agy record. Newer versions skip a record they cannot read and
+  keep the rest.
 - **Claude Code hook tracking** (off by default, **Settings → General**): adds
   user-level HTTP hooks to `~/.claude/settings.json` and to the Claude folder of
   every account (see Multiple accounts below; a folder that does not exist yet
@@ -198,6 +210,12 @@ per workspace and need Claude Code or Codex in both panes.
 - **Codex turn end.** It is read exactly from Codex's own session log; the
   quiet-time guess applies at once until an exact end has been seen, and
   afterwards only after a 15 s delay, cancelled if the exact end arrives.
+- **Antigravity CLI turn end.** agy takes part too. Its turn end is a
+  quiet-time guess only, so a long silent pause in the middle of a turn can
+  end the turn early and pass on a partial answer. Its answer is read only
+  once ymux knows which conversation the pane runs (see Session resume). The
+  phone's conversation view and pictures do not cover agy panels, and agy's
+  `Stop` hook and per-account folders are not supported.
 - **Conversation timeline.** The "Conversation" button in a link's popover and
   the "Conversations" button in the toolbar (the whole workspace) list from, to,
   round and status. It is kept in memory for this run only, the last 300
