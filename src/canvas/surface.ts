@@ -52,6 +52,18 @@ export function validColour(s: string | undefined): string {
   return typeof s === "string" && /^#[0-9a-f]{6}$/i.test(s.trim()) ? s.trim().toLowerCase() : "";
 }
 
+/**
+ * What a person typed into a colour field: `#rrggbb`, `rrggbb`, `#rgb` or
+ * `rgb` (expanded), lower-cased; "" for an empty field; null when it is not a
+ * colour (the caller keeps the old value and says so).
+ */
+export function parseColourInput(s: string): string | null {
+  const v = s.trim().toLowerCase().replace(/^#/, "");
+  if (v === "") return "";
+  if (/^[0-9a-f]{3}$/.test(v)) return `#${v[0]}${v[0]}${v[1]}${v[1]}${v[2]}${v[2]}`;
+  return /^[0-9a-f]{6}$/.test(v) ? `#${v}` : null;
+}
+
 export interface CanvasLook {
   bg: string;
   /** Dot colour, or null when the grid is off. */

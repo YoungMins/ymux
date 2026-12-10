@@ -9,10 +9,13 @@ import type { Workspace } from "../types";
 import { NOTE_MAX_CHARS, clipNoteText } from "./noteModel";
 
 export const LEGACY_NOTES_PREFIX = "ymux-notes-";
+/** Where the full text of a note too long for a memo is kept (never imported). */
+export const LEGACY_OVERFLOW_PREFIX = "ymux-notes-overflow-";
 const GAP = 24;
 
 export interface LegacyStore {
   getItem(key: string): string | null;
+  setItem?(key: string, value: string): void;
   removeItem(key: string): void;
 }
 
@@ -36,8 +39,8 @@ export function legacyMemoRect(panels: readonly Rect[]): Rect {
  * For each workspace with non-blank old notes and no memo carrying that text
  * yet, adds one memo panel with it. Returns the localStorage keys that are now
  * safely carried by a memo (remove them only after the save succeeded). A note
- * longer than a memo can hold is imported clipped and its key is kept, so the
- * full text is not lost.
+ * longer than a memo can hold is imported clipped; its full text is copied to
+ * an overflow key first, and only if that copy fails is the old key kept.
  */
 export function importLegacyNotes(workspaces: readonly Workspace[], store: LegacyStore): string[] {
   const removable: string[] = [];
@@ -62,9 +65,26 @@ export function importLegacyNotes(workspaces: readonly Workspace[], store: Legac
       spec.note_color = "";
       addPanel(ws, spec, legacyMemoRect(panelList(ws)));
     }
-    if (text.length <= NOTE_MAX_CHARS) removable.push(key);
+    if (text.length <= NOTE_MAX_CHARS) {
+      removable.push(key);
+    } else if (keepOverflow(store, ws.id, text)) {
+      // The memo holds the clipped text; the whole text lives on under its own
+      // key, so the old key can go and the note is never imported again.
+      removable.push(key);
+    }
   }
   return removable;
+}
+
+/** Copies the full text of an over-long note to a separate key; false if it cannot. */
+function keepOverflow(store: LegacyStore, id: number, text: string): boolean {
+  if (!store.setItem) return false;
+  try {
+    store.setItem(`${LEGACY_OVERFLOW_PREFIX}${id}`, text);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Removes `keys`; never throws. */

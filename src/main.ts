@@ -383,7 +383,10 @@ async function main(): Promise<void> {
         showWindow: () => api.showMainWindow(),
         confirmCloseAll: () => manager.confirmCloseAll(),
         flushDrafts: () => manager.flushDrafts(),
-        flushLayout: () => manager.flush(),
+        flushLayout: () => {
+          manager.flushNotes();
+          return manager.flush().then(() => {});
+        },
         flushScrollback: () => flushAllScrollback(),
       });
       if (ok) windowClosing = true;
@@ -447,6 +450,7 @@ async function main(): Promise<void> {
     }
     // Drafts still in their 2 s debounce go to disk now (fire and forget:
     // an unload cannot wait), so a reload or teardown loses no edit.
+    manager.flushNotes();
     void manager.flushDrafts().catch(() => {});
     void manager.flush();
   });

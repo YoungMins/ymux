@@ -20,7 +20,7 @@ import type { AccountProfile } from "../types";
 import { renderActivitySection } from "./ActivitySection";
 import { renderRemoteSection } from "./RemoteSection";
 import { renderSelfTest } from "./selfTestView";
-import { resolveCanvasLook, validColour, type CanvasLook } from "../canvas/surface";
+import { parseColourInput, resolveCanvasLook, validColour, type CanvasLook } from "../canvas/surface";
 
 interface SyntaxField {
   key: keyof YTheme["syntax"];
@@ -391,7 +391,16 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
         paint();
       };
       picker.addEventListener("input", () => commit(picker.value));
-      hex.addEventListener("change", () => commit(hex.value));
+      hex.addEventListener("change", () => {
+        const parsed = parseColourInput(hex.value);
+        if (parsed === null) {
+          // Not a colour: keep the stored one, show the typed text as invalid.
+          hex.setAttribute("aria-invalid", "true");
+          return;
+        }
+        hex.removeAttribute("aria-invalid");
+        commit(parsed);
+      });
       reset.addEventListener("click", () => commit(""));
       wrap.append(picker, hex, reset);
       r.appendChild(wrap);

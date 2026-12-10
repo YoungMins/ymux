@@ -200,9 +200,7 @@ export class WorkspaceManager {
   // never activates on the `.pane` DOM element.
   private _focusedPaneId: Uuid | null = null;
   private saveTimer: number | null = null;
-  private inflightSave: Promise<void> | null = null;
-  /// Whether the last `flush()` wrote the config (the old-notes import waits on it).
-  private lastSaveOk = true;
+  private inflightSave: Promise<boolean> | null = null;
   /// A save failed and the user was told; cleared by the next successful save.
   private saveFailureShown = false;
   private noticeEl: HTMLElement | null = null;
@@ -503,8 +501,8 @@ export class WorkspaceManager {
     for (const ws of this.config.workspaces) this.mountWorkspace(ws);
     if (migrated) this.persistDebounced();
     if (legacyStore && legacyKeys.length > 0) {
-      void this.flush().then(() => {
-        if (this.lastSaveOk) removeLegacyKeys(legacyStore, legacyKeys);
+      void this.flush().then((ok) => {
+        if (ok) removeLegacyKeys(legacyStore, legacyKeys);
       });
     }
 
@@ -2219,8 +2217,17 @@ export class WorkspaceManager {
     return out;
   }
 
+  /// Hand every memo's pending (debounced) text to its spec now, so the save
+  /// that follows carries it. Synchronous: `onChange` updates the config.
+  flushNotes(): void {
+    for (const cache of this.paneCaches.values()) {
+      for (const pane of cache.values()) if (pane instanceof NotePane) pane.flush();
+    }
+  }
+
   /// Write every editor draft still waiting in its debounce, now.
   async flushDrafts(): Promise<void> {
+    this.flushNotes();
     await Promise.all(this.allEditors().map((e) => e.flushDraft()));
   }
 
@@ -4047,29 +4054,28 @@ export class WorkspaceManager {
   /// Await any debounced save so the backend's config matches the UI before
   /// it acts on it (spawn_pane resolves account ids against the saved config).
   /// No-op when nothing is pending.
-  flushPendingSave(): Promise<void> {
-    if (this.saveTimer === null) return this.inflightSave ?? Promise.resolve();
-    return this.flush();
+  async flushPendingSave(): Promise<void> {
+    if (this.saveTimer === null) await this.inflightSave;
+    else await this.flush();
   }
 
   /// Flush pending save immediately. Used on window close. Saves are
   /// serialised: a new one waits for the one in flight, so two writes can
   /// never land out of order, and it serialises `this.config` only once it
   /// runs, so the later write always carries the newer state. Never rejects.
-  async flush(): Promise<void> {
+  async flush(): Promise<boolean> {
     if (this.saveTimer !== null) {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
     const prev = this.inflightSave;
-    const p = (async () => {
+    const p = (async (): Promise<boolean> => {
       if (prev) await prev;
       try {
         await api.saveConfig(this.config);
         this.saveFailureShown = false;
-        this.lastSaveOk = true;
+        return true;
       } catch (e) {
-        this.lastSaveOk = false;
         console.error("saveConfig failed", e);
         // Once per failure streak: a save that keeps failing on every
         // keystroke must not stack notices; a later success re-arms it.
@@ -4077,11 +4083,13 @@ export class WorkspaceManager {
           this.saveFailureShown = true;
           this.notify(fill(t("app.saveFailed"), { error: describeError(e) }));
         }
+        return false;
       }
     })();
     this.inflightSave = p;
-    await p;
+    const ok = await p;
     if (this.inflightSave === p) this.inflightSave = null;
+    return ok;
   }
 
   /// Show a non-blocking, dismissible notice at the bottom right (replacing

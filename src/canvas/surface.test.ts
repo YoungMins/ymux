@@ -1,6 +1,16 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { applyCanvasSurface, canvasDots, canvasSurface, resolveCanvasLook, validColour } from "./surface";
+import { applyCanvasSurface, canvasDots, canvasSurface, parseColourInput, resolveCanvasLook, validColour } from "./surface";
+
+describe("parseColourInput", () => {
+  it("expands #rgb, adds a missing #, and rejects what is not a colour", () => {
+    expect(parseColourInput("#FFF")).toBe("#ffffff");
+    expect(parseColourInput("f80")).toBe("#ff8800");
+    expect(parseColourInput(" AABBCC ")).toBe("#aabbcc");
+    expect(parseColourInput("  ")).toBe("");
+    for (const bad of ["red", "#12345g", "#1234", "#1234567"]) expect(parseColourInput(bad)).toBeNull();
+  });
+});
 
 const lum = (hex: string): number => {
   const n = parseInt(hex.slice(1), 16);

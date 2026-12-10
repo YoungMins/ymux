@@ -1234,6 +1234,9 @@ body,
 .settings-hex-input:focus {
   border-color: var(--accent);
 }
+.settings-hex-input[aria-invalid="true"] {
+  border-color: #e5484d;
+}
 
 .settings-actions {
   display: flex;

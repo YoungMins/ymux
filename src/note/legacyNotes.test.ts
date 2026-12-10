@@ -49,11 +49,29 @@ describe("importLegacyNotes", () => {
     expect(empty.panels).toHaveLength(0);
   });
 
-  it("keeps the key of a note too long for a memo", () => {
+  it("a note too long for a memo is kept whole under an overflow key, so it is not imported again", () => {
+    const w = ws(1, [term(0, 0)]);
+    const long = "x".repeat(NOTE_MAX_CHARS + 5);
+    const s = store({ "ymux-notes-1": long });
+    s.setItem = (k, v) => void (s.data[k] = v);
+    const keys = importLegacyNotes([w], s);
+    expect(keys).toEqual(["ymux-notes-1"]);
+    expect(s.data["ymux-notes-overflow-1"]).toBe(long);
+    expect(w.panels![1].spec.note_text).toHaveLength(NOTE_MAX_CHARS);
+    removeLegacyKeys(s, keys);
+    expect(importLegacyNotes([w], s)).toEqual([]);
+    expect(w.panels).toHaveLength(2);
+  });
+
+  it("keeps the key of a too-long note when the overflow copy cannot be written", () => {
     const w = ws(1, [term(0, 0)]);
     const long = "x".repeat(NOTE_MAX_CHARS + 5);
     expect(importLegacyNotes([w], store({ "ymux-notes-1": long }))).toEqual([]);
-    expect(w.panels![1].spec.note_text).toHaveLength(NOTE_MAX_CHARS);
+    const s = store({ "ymux-notes-1": long });
+    s.setItem = () => {
+      throw new Error("quota");
+    };
+    expect(importLegacyNotes([ws(1, [term(0, 0)])], s)).toEqual([]);
   });
 
   it("a throwing store is skipped", () => {
