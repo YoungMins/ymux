@@ -157,7 +157,11 @@ xattr -dr com.apple.quarantine /Applications/ymux.app
   ymux could tell which conversation the pane runs: not while another `agy`
   runs anywhere on the machine, nor after `agy -c`. agy conversations are
   read from `~/.gemini/antigravity-cli`. A pane whose agy starts several
-  sub-processes before ymux first looks may stay unbound.
+  sub-processes before ymux first looks may stay unbound. A freshly started
+  agy pane is tied to its conversation only after you send it a prompt (agy
+  writes nothing before that). Two agy panes started fresh in the same run
+  both stay unbound, so a link between two agy panels waits until ymux is
+  restarted and both resume with `--conversation`.
 
   **Upgrade note.** After you have used agy panes, do not go back to v0.22.1
   or earlier: those versions drop all resume records when the sessions file

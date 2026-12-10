@@ -843,6 +843,11 @@ pub struct PaneObservation {
     /// The agent's config directory in this pane (`AgentDirs::for_agent`),
     /// stamped onto the record.
     pub config_dir: String,
+    /// When the page last wrote a submit (CR/LF, `agent_binding::is_submit`)
+    /// into the pane, epoch seconds; `None` if it never has. The tracker
+    /// keeps the first such time after the agent process started, which an
+    /// agy disk guess needs (`agent_binding::guess_floor`).
+    pub last_submit_secs: Option<u64>,
 }
 
 /// Which process a pane's record was established by, and for which id.
@@ -903,6 +908,13 @@ pub struct SessionTracker {
     /// have written the one left on disk. Runtime only, cleared with
     /// `codex_rivals`.
     agy_rivals: HashSet<Uuid>,
+    /// Pane id -> the first submit time seen typed into the pane after its
+    /// agy process started (sampled from `PaneObservation::last_submit_secs`
+    /// on every tick, so it may lag the real first input by one tick).
+    /// agy writes its conversation only at the first prompt, so before then
+    /// a lone conversation on disk is someone else's. Runtime only, cleared
+    /// with `agy_rivals`.
+    agy_first_input: BTreeMap<Uuid, u64>,
     /// A record changed since the last `take_dirty`.
     dirty: bool,
     /// Pane id -> when a hook-borne id was last checked against the pane's
@@ -1277,6 +1289,7 @@ impl SessionTracker {
                 self.declined.insert(pane);
                 self.codex_rivals.remove(&pane);
                 self.agy_rivals.remove(&pane);
+                self.agy_first_input.remove(&pane);
             }
         }
 
@@ -1304,6 +1317,18 @@ impl SessionTracker {
                 .any(|o| o.kind == AgentKind::Agy && !process.subtree.contains(&o.pid))
         {
             self.agy_rivals.insert(pane);
+        }
+        // agy: the first prompt typed after the process started. The Enter
+        // that launched it falls in the start second, so a later second only.
+        if agent == AgentKind::Agy {
+            if let Some(at) = obs.last_submit_secs.filter(|&s| s > process.start_secs) {
+                self.agy_first_input.entry(pane).or_insert(at);
+            }
+            // Nothing typed yet: its own conversation does not exist, so
+            // there is nothing to look for (and no scan throttle to spend).
+            if !self.agy_first_input.contains_key(&pane) {
+                return;
+            }
         }
 
         if !self.wants_disk_scan(pane, now) {
@@ -1359,8 +1384,16 @@ impl SessionTracker {
             Some(c) => c,
             None => lookup.take().map(|f| f(agent, cwd)).unwrap_or_default(),
         };
-        let Some(found) = guess_transcript(agent, cwd, process, &candidates, &claimed, &others)
-        else {
+        let first_input = self.agy_first_input.get(&pane).copied();
+        let Some(found) = guess_transcript(
+            agent,
+            cwd,
+            process,
+            &candidates,
+            &claimed,
+            &others,
+            first_input,
+        ) else {
             return;
         };
         self.record(
@@ -1457,6 +1490,7 @@ impl SessionTracker {
         self.last_disk_scan.remove(&pane_id);
         self.codex_rivals.remove(&pane_id);
         self.agy_rivals.remove(&pane_id);
+        self.agy_first_input.remove(&pane_id);
         self.dirty |= self.store.deactivate(pane_id);
     }
 
@@ -1598,6 +1632,7 @@ impl SessionTracker {
         self.bindings.remove(&pane_id);
         self.codex_rivals.remove(&pane_id);
         self.agy_rivals.remove(&pane_id);
+        self.agy_first_input.remove(&pane_id);
         self.pending.remove(&pane_id);
         self.failed.remove(&pane_id);
         self.foreign.remove(&pane_id);
@@ -2736,6 +2771,7 @@ mod tests {
             process: Some(process(100, 0, &["claude"])),
             pid_file_session_id: None,
             config_dir: String::new(),
+            last_submit_secs: None,
         }
     }
 
@@ -3247,9 +3283,11 @@ mod tests {
         assert_eq!(t.get(a).map(|s| s.source), Some(IdSource::Process));
     }
 
+    /// An agy pane that was prompted a second after its process started.
     fn agy_obs(pane: Uuid, pid: u32, start: u64, argv: &[&str]) -> PaneObservation {
         let mut o = obs(pane, "agy", Some(CWD));
         o.process = Some(process(pid, start, argv));
+        o.last_submit_secs = Some(start + 1);
         o
     }
 
@@ -3276,6 +3314,60 @@ mod tests {
         });
         assert_eq!(codex_active(&t, a).as_deref(), Some(ID_A));
         assert!(t.servable_record(a, 2_011).is_some());
+    }
+
+    #[test]
+    fn an_idle_agy_pane_never_takes_a_foreign_lone_conversation() {
+        // agy writes its conversation only at the first prompt: while the
+        // pane is idle, a lone one on disk is a short-lived `agy -p` run
+        // elsewhere that no scan saw as a rival.
+        let (a, mut t) = (Uuid::from_u128(1), SessionTracker::default());
+        let mut idle = agy_obs(a, 100, 1_000, &["agy"]);
+        idle.last_submit_secs = None;
+        let mut now = 1_100;
+        for _ in 0..3 {
+            t.observe(&idle, now, &[], |_, _| vec![disk_at(ID_B, CWD, 1_050)]);
+            now += DISK_RESCAN_INTERVAL;
+        }
+        assert_eq!(codex_active(&t, a), None);
+        // Only the Enter that launched it (same second as the start).
+        let mut launched = idle.clone();
+        launched.last_submit_secs = Some(1_000);
+        t.observe(&launched, now, &[], |_, _| vec![disk_at(ID_B, CWD, 1_050)]);
+        assert_eq!(codex_active(&t, a), None);
+        // The user prompts at 1200; the foreign one is older than that.
+        now += DISK_RESCAN_INTERVAL;
+        let mut prompted = idle.clone();
+        prompted.last_submit_secs = Some(1_200);
+        t.observe(&prompted, now, &[], |_, _| vec![disk_at(ID_B, CWD, 1_050)]);
+        assert_eq!(codex_active(&t, a), None);
+        // Its own conversation, created a second after the prompt, binds.
+        now += DISK_RESCAN_INTERVAL;
+        t.observe(&prompted, now, &[], |_, _| {
+            vec![disk_at(ID_B, CWD, 1_050), disk_at(ID_A, CWD, 1_201)]
+        });
+        assert_eq!(codex_active(&t, a).as_deref(), Some(ID_A));
+        assert_eq!(t.get(a).map(|s| s.source), Some(IdSource::Disk));
+    }
+
+    #[test]
+    fn an_agy_pane_keeps_its_first_prompt_time_not_the_latest() {
+        let (a, mut t) = (Uuid::from_u128(1), SessionTracker::default());
+        let mut o = agy_obs(a, 100, 1_000, &["agy"]);
+        o.last_submit_secs = Some(1_100);
+        t.observe(&o, 1_100, &[], |_, _| Vec::new());
+        // A later prompt does not move the floor past the first one's
+        // conversation.
+        o.last_submit_secs = Some(1_300);
+        t.observe(&o, 1_100 + DISK_RESCAN_INTERVAL, &[], |_, _| {
+            vec![disk_at(ID_A, CWD, 1_101)]
+        });
+        assert_eq!(codex_active(&t, a).as_deref(), Some(ID_A));
+        // A new agy process in the pane forgets it: the old prompt predates it.
+        let mut next = agy_obs(a, 101, 1_400, &["agy"]);
+        next.last_submit_secs = Some(1_300);
+        t.observe(&next, 1_500, &[], |_, _| vec![disk_at(ID_C, CWD, 1_450)]);
+        assert_eq!(codex_active(&t, a), None);
     }
 
     #[test]

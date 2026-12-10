@@ -459,6 +459,39 @@ fn codex_argv_id(args: &[String]) -> Option<String> {
     None
 }
 
+/// Seconds of slack between the first prompt ymux saw typed into an agy pane
+/// and the creation time agy records for that prompt's conversation (clock
+/// truncation on both sides, plus the 2 s scan that samples the input).
+pub const AGY_INPUT_SLACK: u64 = 2;
+
+/// Whether a write from the page into a pane submits something: it carries a
+/// CR or LF. xterm's own replies to a TUI's queries (device attributes,
+/// cursor position, colours), focus reports and mouse reports go through the
+/// same write path but never contain either, so they do not count as the
+/// user prompting the agent.
+pub fn is_submit(data: &[u8]) -> bool {
+    data.iter().any(|&b| b == b'\r' || b == b'\n')
+}
+
+/// The earliest conversation creation time a disk guess may take for `agent`,
+/// or `None` when no guess may be made at all.
+///
+/// For most agents that is the process start. agy writes its transcript only
+/// at the first prompt, so an idle agy pane has no conversation of its own on
+/// disk and a lone candidate may be a short-lived `agy -p` run elsewhere. An
+/// agy guess therefore needs a submit typed into the pane in a later second
+/// than the process started (`first_input`; the Enter that launched agy lands
+/// in the same second) and only takes a conversation created no earlier than
+/// that input, less [`AGY_INPUT_SLACK`]. An unknown start time (0) would make
+/// every conversation on the machine eligible.
+pub fn guess_floor(agent: AgentKind, start_secs: u64, first_input: Option<u64>) -> Option<u64> {
+    if agent != AgentKind::Agy {
+        return Some(start_secs);
+    }
+    let input = first_input.filter(|&i| start_secs != 0 && i > start_secs)?;
+    Some(start_secs.max(input.saturating_sub(AGY_INPUT_SLACK)))
+}
+
 /// The transcript `proc` most plausibly started, or `None` when that cannot
 /// be said with confidence.
 ///
@@ -477,6 +510,9 @@ fn codex_argv_id(args: &[String]) -> Option<String> {
 ///    and in the same directory (or one we cannot read). Two unbound Claudes
 ///    in one folder, or one in a terminal ymux cannot see, make the answer
 ///    ambiguous — and no resume beats a wrong one.
+///
+/// `first_input` is when a submit was first typed into the pane after the
+/// process started (see [`guess_floor`]); only agy uses it.
 pub fn guess_transcript(
     agent: AgentKind,
     pane_cwd: &str,
@@ -484,7 +520,9 @@ pub fn guess_transcript(
     candidates: &[DiskSession],
     claimed: &HashSet<String>,
     others: &[OtherAgent],
+    first_input: Option<u64>,
 ) -> Option<DiskSession> {
+    let floor = guess_floor(agent, proc.start_secs, first_input)?;
     let held_elsewhere = |id: &str| {
         claimed.contains(id)
             || others
@@ -494,18 +532,14 @@ pub fn guess_transcript(
     let eligible = || {
         candidates
             .iter()
-            .filter(|d| d.created.is_some_and(|c| c >= proc.start_secs))
+            .filter(|d| d.created.is_some_and(|c| c >= floor))
             .filter(|d| !held_elsewhere(&d.session_id))
     };
     // Codex writes its rollout late (seconds to hours after the TUI started),
     // so with two candidates there is no telling whose is whose: only a lone
     // one is a guess.
     // agy's conversations carry no cwd and its sub-agents write more of
-    // them, so the same lone-candidate rule holds. An unknown start time
-    // (0) would make every conversation on the machine eligible.
-    if agent == AgentKind::Agy && proc.start_secs == 0 {
-        return None;
-    }
+    // them, so the same lone-candidate rule holds.
     if matches!(agent, AgentKind::Codex | AgentKind::Agy) && eligible().count() != 1 {
         return None;
     }
@@ -572,7 +606,7 @@ mod tests {
     }
 
     fn guess(p: &PaneProcess, c: &[DiskSession], others: &[OtherAgent]) -> Option<String> {
-        guess_transcript(AgentKind::Claude, CWD, p, c, &HashSet::new(), others)
+        guess_transcript(AgentKind::Claude, CWD, p, c, &HashSet::new(), others, None)
             .map(|d| d.session_id)
     }
 
@@ -641,8 +675,16 @@ mod tests {
     fn agy_guess_is_machine_wide() {
         let p = proc(10, 1_000);
         let guess_agy = |c: &[DiskSession], others: &[OtherAgent]| {
-            guess_transcript(AgentKind::Agy, CWD, &p, c, &HashSet::new(), others)
-                .map(|d| d.session_id)
+            guess_transcript(
+                AgentKind::Agy,
+                CWD,
+                &p,
+                c,
+                &HashSet::new(),
+                others,
+                Some(1_100),
+            )
+            .map(|d| d.session_id)
         };
         let rival = OtherAgent {
             kind: AgentKind::Agy,
@@ -654,12 +696,89 @@ mod tests {
         assert_eq!(guess_agy(&one, &[]), Some(ID_A.to_string()));
         // An unknown process start time makes every conversation eligible.
         let unknown = proc(10, 0);
-        assert!(
-            guess_transcript(AgentKind::Agy, CWD, &unknown, &one, &HashSet::new(), &[]).is_none()
-        );
+        assert!(guess_transcript(
+            AgentKind::Agy,
+            CWD,
+            &unknown,
+            &one,
+            &HashSet::new(),
+            &[],
+            Some(1_100)
+        )
+        .is_none());
         assert_eq!(
             guess_agy(&[transcript(ID_A, 1_500), transcript(ID_B, 1_600)], &[]),
             None
+        );
+    }
+
+    #[test]
+    fn only_a_write_with_cr_or_lf_is_a_submit() {
+        for data in [&b"hello\r"[..], b"\r", b"\x1b[200~a\rb\x1b[201~", b"x\n"] {
+            assert!(is_submit(data), "{data:?}");
+        }
+        // xterm's replies to queries, focus and mouse reports, plain keys.
+        for data in [
+            &b"\x1b[?1;2c"[..],
+            b"\x1b[12;40R",
+            b"\x1b[I",
+            b"\x1b[O",
+            b"\x1b[<0;10;5M",
+            b"\x1b]11;rgb:0000/0000/0000\x1b\\",
+            b"h",
+            b"",
+        ] {
+            assert!(!is_submit(data), "{data:?}");
+        }
+    }
+
+    #[test]
+    fn agy_guess_needs_a_prompt_typed_after_start() {
+        let p = proc(10, 1_000);
+        let g = |c: &[DiskSession], input: Option<u64>| {
+            guess_transcript(AgentKind::Agy, CWD, &p, c, &HashSet::new(), &[], input)
+                .map(|d| d.session_id)
+        };
+        // Idle pane: a foreign lone conversation, nothing typed.
+        assert_eq!(g(&[transcript(ID_A, 1_200)], None), None);
+        // Input at 1100, its conversation created a second later.
+        assert_eq!(
+            g(&[transcript(ID_A, 1_101)], Some(1_100)),
+            Some(ID_A.into())
+        );
+        // Within the slack either side of the input.
+        assert_eq!(
+            g(&[transcript(ID_A, 1_100 - AGY_INPUT_SLACK)], Some(1_100)),
+            Some(ID_A.into())
+        );
+        // Created before the pane's first input: someone else's.
+        assert_eq!(g(&[transcript(ID_A, 1_050)], Some(1_100)), None);
+        // The Enter that launched agy lands in the start second: not a prompt.
+        assert_eq!(g(&[transcript(ID_A, 1_001)], Some(1_000)), None);
+        assert_eq!(g(&[transcript(ID_A, 1_001)], Some(900)), None);
+        // The machine-wide rival rule still applies.
+        let rival = OtherAgent {
+            kind: AgentKind::Agy,
+            cwd: Some("D:\\elsewhere".to_string()),
+            ..other(20, 900)
+        };
+        assert_eq!(
+            guess_transcript(
+                AgentKind::Agy,
+                CWD,
+                &p,
+                &[transcript(ID_A, 1_101)],
+                &HashSet::new(),
+                &[rival],
+                Some(1_100)
+            ),
+            None
+        );
+        // Other agents ignore the input entirely.
+        assert_eq!(guess_floor(AgentKind::Codex, 1_000, None), Some(1_000));
+        assert_eq!(
+            guess_floor(AgentKind::Claude, 1_000, Some(5_000)),
+            Some(1_000)
         );
     }
 
@@ -768,7 +887,8 @@ mod tests {
                 &p,
                 &[transcript(ID_A, 1_100)],
                 &claimed,
-                &[]
+                &[],
+                None
             ),
             None,
             "another pane's claim"
@@ -784,8 +904,16 @@ mod tests {
         child.kind = AgentKind::Codex;
         let t = [transcript(ID_A, 1_030)];
         assert_eq!(
-            guess_transcript(AgentKind::Codex, CWD, &p, &t, &HashSet::new(), &[child])
-                .map(|d| d.session_id),
+            guess_transcript(
+                AgentKind::Codex,
+                CWD,
+                &p,
+                &t,
+                &HashSet::new(),
+                &[child],
+                None
+            )
+            .map(|d| d.session_id),
             Some(ID_A.to_string())
         );
     }

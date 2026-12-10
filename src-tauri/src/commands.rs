@@ -365,13 +365,25 @@ pub fn write_pane(
                 .and_then(|v| v.to_str().ok());
             let id = crate::pty::routes::write_target(header)
                 .ok_or_else(|| YmuxError::Pty("write_pane: missing or bad pane header".into()))?;
-            state.pty.write(id, bytes)
+            state.pty.write(id, bytes)?;
+            note_submit(&state, id, bytes);
+            Ok(())
         }
         tauri::ipc::InvokeBody::Json(value) => {
             let args =
                 WriteArgs::deserialize(value.get("args").unwrap_or(&serde_json::Value::Null))?;
-            state.pty.write(args.id, &args.data)
+            state.pty.write(args.id, &args.data)?;
+            note_submit(&state, args.id, &args.data);
+            Ok(())
         }
+    }
+}
+
+/// Remember when a submit (not a terminal reply) last reached the pane: an
+/// agy disk guess waits for the first prompt (`agent_binding::guess_floor`).
+fn note_submit(state: &AppState, id: Uuid, data: &[u8]) {
+    if crate::agent_binding::is_submit(data) {
+        state.pty.note_submit(id, crate::agent_sessions::now_secs());
     }
 }
 
@@ -759,6 +771,7 @@ pub fn observe_pane_session(
         hook_session_id: input.hook_session_id,
         process: input.process,
         pid_file_session_id: input.pid_file_session_id,
+        last_submit_secs: pty.last_submit_secs(input.pane_id),
     };
     tracker.observe(
         &obs,

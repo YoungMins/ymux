@@ -152,7 +152,10 @@ xattr -dr com.apple.quarantine /Applications/ymux.app
   사용합니다: 컴퓨터 어디에서든 다른 `agy`가 실행 중이거나 `agy -c`로 시작했다면
   쓰지 않습니다. agy 대화는 `~/.gemini/antigravity-cli`에서 읽습니다. ymux가 처음
   살펴보기 전에 agy가 하위 프로세스를 여러 개 띄운 pane은 연결되지 않은 채로 남을
-  수 있습니다.
+  수 있습니다. 새로 시작한 agy pane은 프롬프트를 한 번 보낸 뒤에야 대화와
+  연결됩니다(그 전에는 agy가 아무것도 기록하지 않습니다). 같은 실행 중에 새로
+  시작한 agy pane이 둘이면 둘 다 연결되지 않으므로, agy 패널끼리의 링크는 ymux를
+  다시 시작해 두 pane이 `--conversation`으로 재개될 때까지 기다립니다.
 
   **업그레이드 참고.** agy pane을 사용한 뒤에는 v0.22.1 이하로 되돌리지 마세요.
   해당 버전은 세션 파일에 agy 기록이 있으면 재개 기록을 모두 버립니다. 이후

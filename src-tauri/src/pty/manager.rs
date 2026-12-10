@@ -45,6 +45,10 @@ pub struct PtyManager {
     // exactly the environment the child got (env is fixed at spawn, so a
     // pane keeps the dirs it started with even if its account changes later).
     agent_dirs: Mutex<HashMap<Uuid, AgentDirs>>,
+    // When the page last wrote a submit into each live pane (epoch seconds;
+    // `agent_binding::is_submit`). Memory only; an agy disk guess waits for
+    // one (`agent_binding::guess_floor`).
+    submits: Mutex<HashMap<Uuid, u64>>,
 }
 
 impl Default for PtyManager {
@@ -57,6 +61,7 @@ impl Default for PtyManager {
             cwds: Arc::new(Mutex::new(HashMap::new())),
             extra_env: Mutex::new(Vec::new()),
             agent_dirs: Mutex::new(HashMap::new()),
+            submits: Mutex::new(HashMap::new()),
         }
     }
 }
@@ -126,6 +131,16 @@ impl PtyManager {
         self.cwds.lock().clone()
     }
 
+    /// Record that the page just wrote a submit into `id`.
+    pub fn note_submit(&self, id: Uuid, now_secs: u64) {
+        self.submits.lock().insert(id, now_secs);
+    }
+
+    /// When the page last wrote a submit into `id` (see [`Self::note_submit`]).
+    pub fn last_submit_secs(&self, id: Uuid) -> Option<u64> {
+        self.submits.lock().get(&id).copied()
+    }
+
     /// The directories `id`'s agents use, as of its spawn.
     pub fn agent_dirs(&self, id: Uuid) -> Option<AgentDirs> {
         self.agent_dirs.lock().get(&id).cloned()
@@ -180,6 +195,7 @@ impl PtyManager {
         // id doesn't inherit a stale directory.
         self.cwds.lock().remove(&id);
         self.agent_dirs.lock().remove(&id);
+        self.submits.lock().remove(&id);
         killed
     }
 

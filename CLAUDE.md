@@ -646,25 +646,45 @@ send data to hosts the user names. The rules:
   `--bg-updater`, `-p`/`--print`, help/version, a subcommand) nor `-c`
   (`agy_continues`: which conversation it continues is not in argv).
 
-  `--conversation <id>` in argv binds exactly. Rivals are machine-wide
-  (deviation 4): any other interactive agy visible in the scan, in any folder
-  and outside the process's own tree, blocks the guess for good
-  (`SessionTracker::agy_rivals`, memory only), and there is no
-  `wants_revalidation` for agy. A pane whose agy fans out sub-processes before
+  agy writes the transcript only at the first prompt, not at startup, so an
+  idle agy pane has no conversation of its own and a lone candidate may be a
+  short-lived `agy -p` run elsewhere that no scan saw. The guess is therefore
+  input-gated (`agent_binding::guess_floor`): `commands::write_pane` records
+  the last write that carries CR/LF (`is_submit`; xterm's query replies,
+  focus and mouse reports never do) per pane in `PtyManager` (memory only),
+  the tracker keeps the first such time in a later second than the process
+  start (`SessionTracker::agy_first_input`; the Enter that launched agy lands
+  in the start second), and only a candidate created no earlier than that
+  input less `AGY_INPUT_SLACK` (2 s) is eligible. Nothing typed: no disk read,
+  no guess.
+
+  `--conversation <id>` in argv binds exactly. Rivals are machine-wide (agy
+  conversations carry no cwd): any other interactive agy visible in the scan,
+  in any folder and outside the process's own tree, blocks the guess for good
+  (`SessionTracker::agy_rivals`, memory only, regardless of whether that agy
+  is already bound, since a bound agy's sub-agents still write new
+  conversations), so two agy panes started fresh in one run both stay unbound
+  until a restart resumes them with `--conversation`. Unlike Codex there is
+  no `wants_revalidation` for agy: its sub-agents write `brain/` dirs of
+  their own, which would drop a correct binding, and the guess itself is
+  already input-gated. A pane whose agy fans out sub-processes before
   the first scan may therefore stay unbound (fails closed; the link shows
   waiting-session until that agy is restarted).
 
   Resume is
   `agy --conversation <id>` with only the startup flags `agent_sessions`
   knows, and no bypass flag is added. Because a disk-guessed agy conversation
-  has no recorded cwd to check (deviation 3), `chat::recorded_in` accepts it
+  has no recorded cwd to check (agy records none), `chat::recorded_in` accepts it
   for the canvas (`canvas_last_answer`); the phone never reads it.
 
   agy's turn
   end is the page's quiet-decay transition only (`canvas/turnEnd.ts`
   `agyTurnEnded`; its `Stop` hook is command-only and rule 13 is http-only),
   so a long silent pause mid-turn can end the turn early and hand a link a
-  partial answer. Per-account agy dirs are not supported.
+  partial answer. Per-account agy dirs are not supported. Only
+  `transcript_full.jsonl` is read; whether long sessions split it into
+  `chunks/transcript_full/` parts that the main file stops carrying is
+  unverified (in a short live session the chunk duplicated the main file).
 
   The agent sessions
   store skips records it cannot read (an unknown kind, a bad pane id; the
