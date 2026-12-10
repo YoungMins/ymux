@@ -454,7 +454,10 @@ fn agy_whole_second_timestamps_against_since() {
         run(&d, AgentKind::Agy, ms(A_LAST)),
         LastAnswer::Answer { .. }
     ));
-    assert_eq!(run(&d, AgentKind::Agy, ms(A_LAST) + 2001), LastAnswer::Stale);
+    assert_eq!(
+        run(&d, AgentKind::Agy, ms(A_LAST) + 2001),
+        LastAnswer::Stale
+    );
     let (d, _) = agy_root(
         &[
             agy_user("one", A_USER),
