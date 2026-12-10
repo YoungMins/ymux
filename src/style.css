@@ -130,6 +130,8 @@ body,
 /* ---- Canvas workspace ---- */
 .canvas {
   position: relative;
+  /* Keeps the overlay (1500000), fullscreen (1000000) and toolbar (2000000) z-indexes inside the canvas, under body-level menus, toasts and dialogs. */
+  isolation: isolate;
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
