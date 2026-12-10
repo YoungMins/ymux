@@ -55,8 +55,14 @@ export const MAX_QUEUED = 50;
 /// and the re-arm have no other trigger).
 export const QUEUE_TICK_MS = 2_500;
 
+interface Item {
+  text: string;
+  /// Set by a router that wants to know when this prompt went in.
+  tag?: string;
+}
+
 interface Entry {
-  items: string[];
+  items: Item[];
   /// A delivery is being written; nothing else may start.
   pending: boolean;
   /// Delivered, and the agent has not been seen working since.
@@ -78,7 +84,7 @@ export class PromptQueues {
   /// Queue `text` (trailing whitespace and leading blank lines trimmed; blank
   /// is ignored) at the back. Returns the new length, or -1 when nothing was
   /// added (blank, or the queue is full).
-  add(id: Uuid, text: string): number {
+  add(id: Uuid, text: string, tag?: string): number {
     const body = text.replace(/\s+$/, "").replace(/^\s*\n/, "");
     if (body.trim() === "") return -1;
     let e = this.panes.get(id);
@@ -87,12 +93,12 @@ export class PromptQueues {
       this.panes.set(id, e);
     }
     if (e.items.length >= MAX_QUEUED) return -1;
-    e.items.push(body);
+    e.items.push(tag === undefined ? { text: body } : { text: body, tag });
     return e.items.length;
   }
 
   list(id: Uuid): readonly string[] {
-    return this.panes.get(id)?.items ?? [];
+    return (this.panes.get(id)?.items ?? []).map((i) => i.text);
   }
 
   count(id: Uuid): number {
@@ -119,6 +125,18 @@ export class PromptQueues {
     const e = this.panes.get(id);
     if (!e) return;
     e.items = e.pending ? e.items.slice(0, 1) : [];
+  }
+
+  /// Drop every tagged prompt whose tag `pred` accepts, except one that is
+  /// mid-delivery. Returns the panes that changed.
+  dropTagged(pred: (tag: string) => boolean): Uuid[] {
+    const changed: Uuid[] = [];
+    for (const [id, e] of this.panes) {
+      const before = e.items.length;
+      e.items = e.items.filter((it, i) => (e.pending && i === 0) || it.tag === undefined || !pred(it.tag));
+      if (e.items.length !== before) changed.push(id);
+    }
+    return changed;
   }
 
   /// The pane is gone: forget everything, delivery state included.
@@ -160,25 +178,27 @@ export class PromptQueues {
     if (e.awaitWork && now - e.deliveredAt < REARM_MS) return null;
     if (blocked()) return null;
     e.pending = true;
-    return e.items[0];
+    return e.items[0].text;
   }
 
   /// End a delivery started by `claim`. `delivered` consumes the prompt and
   /// waits for the next turn; `retry` keeps it and tries again later. A pane
   /// forgotten meanwhile is ignored. `sent` = false: the text was pasted but
-  /// not submitted (it now sits in the input box, see `unsentAt`).
-  settle(id: Uuid, outcome: SettleOutcome, now: number, sent = true): void {
+  /// not submitted (it now sits in the input box, see `unsentAt`). Returns the
+  /// tag of the consumed prompt (`delivered` only).
+  settle(id: Uuid, outcome: SettleOutcome, now: number, sent = true): string | undefined {
     const e = this.panes.get(id);
-    if (!e || !e.pending) return;
+    if (!e || !e.pending) return undefined;
     e.pending = false;
     if (outcome === "delivered") {
-      e.items.shift();
+      const tag = e.items.shift()?.tag;
       e.awaitWork = true;
       e.deliveredAt = now;
       if (!sent) e.unsentAt = now;
-    } else {
-      e.retryAt = now + RETRY_MS;
+      return tag;
     }
+    e.retryAt = now + RETRY_MS;
+    return undefined;
   }
 }
 

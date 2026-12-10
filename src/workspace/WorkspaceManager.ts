@@ -2482,6 +2482,21 @@ export class WorkspaceManager {
     });
   }
 
+  /// Queue a tagged prompt (an agent link's delivery). False when `paneId` is
+  /// not a terminal or its queue is full.
+  enqueueTagged(paneId: Uuid, text: string, tag: string): boolean {
+    if (!(this.findPaneById(paneId) instanceof TerminalPane)) return false;
+    if (this.promptQueues.add(paneId, text, tag) < 0) return false;
+    this.queueChanged(paneId);
+    this.pumpQueue(paneId);
+    return true;
+  }
+
+  /// Cancel queued prompts whose tag `pred` accepts (never one mid-delivery).
+  dropTaggedPrompts(pred: (tag: string) => boolean): void {
+    for (const id of this.promptQueues.dropTagged(pred)) this.queueChanged(id);
+  }
+
   /// The queue of `paneId` changed: repaint its badge, tab label and tree row.
   private queueChanged(paneId: Uuid): void {
     this.paintFlags(paneId);
@@ -2540,6 +2555,7 @@ export class WorkspaceManager {
     };
     let outcome: "delivered" | "retry" = "retry";
     let entered = false;
+    let tag: string | undefined;
     try {
       if (pane.pasteText(text)) {
         // Written (even if only partly): this prompt is spent whatever
@@ -2555,8 +2571,11 @@ export class WorkspaceManager {
         }
       }
     } finally {
-      this.promptQueues.settle(paneId, outcome, Date.now(), entered);
+      tag = this.promptQueues.settle(paneId, outcome, Date.now(), entered);
       this.queueChanged(paneId);
+    }
+    if (tag !== undefined) {
+      paneEvents.emit({ kind: "tagged-prompt-delivered", paneId, tag, sent: entered, at: Date.now() });
     }
     if (outcome !== "delivered") return;
     const label = this.tabLabelFor(paneId);
@@ -3119,6 +3138,10 @@ export class WorkspaceManager {
     this.recomputeQuota();
     this.syncQuotaWatch();
     this.pumpHandoffs();
+    // `observe` otherwise runs only inside `claim`: a pane whose queue was
+    // empty while its agent worked would keep `awaitWork` and make the next
+    // delivery wait REARM_MS.
+    for (const id of Object.keys(next)) this.promptQueues.observe(id, this.queuePhaseOf(id));
     for (const id of this.promptQueues.queuedPanes()) this.pumpQueue(id);
   }
 

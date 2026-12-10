@@ -217,3 +217,36 @@ describe("queueSuffix", () => {
     expect(queueSuffix(3)).toBe(" ▸3");
   });
 });
+
+describe("tagged items", () => {
+  it("settle_returns_the_tag_of_the_delivered_item", () => {
+    const q = new PromptQueues();
+    q.add("p", "hello", "link:c1:L1:p");
+    q.add("p", "plain");
+    expect(q.claim("p", "ready", () => false, 0)).toBe("hello");
+    expect(q.settle("p", "delivered", 1)).toBe("link:c1:L1:p");
+    expect(q.list("p")).toEqual(["plain"]);
+  });
+  it("retry_returns_no_tag", () => {
+    const q = new PromptQueues();
+    q.add("p", "x", "t");
+    q.claim("p", "ready", () => false, 0);
+    expect(q.settle("p", "retry", 1)).toBeUndefined();
+  });
+  it("dropTagged_skips_the_item_being_delivered", () => {
+    const q = new PromptQueues();
+    q.add("p", "a", "link:1");
+    q.add("p", "b", "link:2");
+    q.add("p", "c");
+    q.claim("p", "ready", () => false, 0); // "a" is pending
+    expect(q.dropTagged((t) => t.startsWith("link:"))).toEqual(["p"]);
+    expect(q.list("p")).toEqual(["a", "c"]);
+  });
+  it("dropTagged_reports_only_panes_it_changed", () => {
+    const q = new PromptQueues();
+    q.add("p", "a");
+    q.add("q", "b", "x");
+    expect(q.dropTagged((t) => t === "x")).toEqual(["q"]);
+    expect(q.dropTagged(() => true)).toEqual([]);
+  });
+});
