@@ -161,7 +161,11 @@ export class EmbeddedBrowserPane implements Pane {
     // the meantime (fonts, a tab strip, the side panel). Re-send a few times
     // once it is likely up.
     for (const ms of [50, 250, 1000]) {
-      setTimeout(() => this.syncBounds(true), ms);
+      setTimeout(() => {
+        // An early hide may have been dropped too: repeat it while hidden.
+        if (this.hiddenForPopup || this.hiddenForCanvas) this.applyVisibility();
+        else this.syncBounds(true);
+      }, ms);
     }
     // ResizeObserver only reports size changes; a pane that moves without
     // resizing (a row above it grows, a strip appears) would leave the

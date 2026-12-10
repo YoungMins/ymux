@@ -1064,7 +1064,10 @@ export class WorkspaceManager {
         this.forBroadcastTargets(spec.id, (p) => p.mirrorPaste(text));
         paneEvents.emit({ kind: "user-input", paneId: spec.id, at: Date.now() });
       },
-      onUserAction: () => this.emitUserInput(spec.id),
+      onUserAction: () => {
+        // Same rule as typed keys: answering the agent's own prompt is not a takeover.
+        if (!this.answeringPrompt(spec.id)) this.emitUserInput(spec.id);
+      },
       persistScrollback: () => this.persistScrollback,
       bottomAnchor: () => this.bottomAnchor,
       onAcknowledged: () => {
