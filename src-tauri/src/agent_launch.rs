@@ -74,6 +74,13 @@ pub const AGENTS: &[AgentDef] = &[
         note: None,
     },
     AgentDef {
+        id: "agy",
+        name: "Antigravity CLI",
+        exes: &["agy"],
+        bypass_args: &["--dangerously-skip-permissions"],
+        note: None,
+    },
+    AgentDef {
         id: "kimi",
         name: "Kimi CLI",
         exes: &["kimi"],
@@ -226,6 +233,7 @@ pub fn known_dirs(
     }
     if let Some(l) = localappdata {
         dirs.push(l.join("pnpm"));
+        dirs.push(l.join("agy").join("bin"));
     }
     if !cfg!(windows) {
         dirs.push(PathBuf::from("/opt/homebrew/bin"));
@@ -595,6 +603,7 @@ mod tests {
             ("claude", &["--dangerously-skip-permissions"][..]),
             ("codex", &["--dangerously-bypass-approvals-and-sandbox"]),
             ("gemini", &["--yolo"]),
+            ("agy", &["--dangerously-skip-permissions"]),
             ("kimi", &["--yolo"]),
             ("qwen", &["--yolo"]),
             ("aider", &["--yes-always"]),
@@ -608,7 +617,7 @@ mod tests {
         ] {
             assert_eq!(def(id).bypass_args, args, "{id}");
         }
-        assert_eq!(AGENTS.len(), 13);
+        assert_eq!(AGENTS.len(), 14);
         assert_eq!(def("codex").note, Some("launcher.noteCodexSandbox"));
     }
 
@@ -761,6 +770,7 @@ mod tests {
             home.join(".cargo").join("bin"),
             PathBuf::from("/ad").join("npm"),
             PathBuf::from("/lad").join("pnpm"),
+            PathBuf::from("/lad").join("agy").join("bin"),
         ] {
             assert!(dirs.contains(&d), "{d:?}");
         }
@@ -778,6 +788,20 @@ mod tests {
             }
         }
         assert!(known_dirs(None, None, None).len() <= 2);
+    }
+
+    #[test]
+    fn agy_found_only_under_localappdata_is_typed_by_path() {
+        let known = known_dirs(None, None, Some(Path::new("/lad")));
+        let got = detect_with(&[], &known, true, &fs(&["/lad/agy/bin/agy.exe"]));
+        let agy = got.iter().find(|a| a.id == "agy").expect("agy detected");
+        let want = PathBuf::from("/lad")
+            .join("agy")
+            .join("bin")
+            .join("agy.exe");
+        assert_eq!(agy.path.as_deref(), Some(want.to_string_lossy().as_ref()));
+        assert_eq!(agy.program, "agy");
+        assert!(!agy.powershell_only);
     }
 
     #[test]
