@@ -89,6 +89,12 @@ pub struct Config {
     /// Draw the drop shadow under canvas panels.
     #[serde(default = "default_true")]
     pub canvas_shadow: bool,
+    /// Layout mode a workspace follows when its own `layout_mode` is empty:
+    /// `"canvas"` (default; empty reads as canvas) or `"split"`. A `String`
+    /// (rule 3). User setting, copied in `merge_layouts_from`; additive, no
+    /// `CONFIG_VERSION` bump.
+    #[serde(default)]
+    pub default_layout_mode: String,
     #[serde(default = "default_paste_image_retention_hours")]
     pub paste_image_retention_hours: u32,
     /// Base directory under which ymux creates git worktrees for panes opened
@@ -365,6 +371,7 @@ impl Default for Config {
             canvas_grid: true,
             canvas_grid_color: String::new(),
             canvas_shadow: true,
+            default_layout_mode: String::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: default_font_size(),
@@ -480,6 +487,7 @@ impl Config {
         self.canvas_grid = incoming.canvas_grid;
         self.canvas_grid_color = incoming.canvas_grid_color;
         self.canvas_shadow = incoming.canvas_shadow;
+        self.default_layout_mode = incoming.default_layout_mode;
         self.paste_image_retention_hours = incoming.paste_image_retention_hours;
         self.worktree_base_dir = incoming.worktree_base_dir;
         self.font_size = incoming.font_size;
@@ -559,6 +567,15 @@ pub struct Workspace {
     /// Hidden in the panel's archive; its panes keep running.
     #[serde(default)]
     pub archived: bool,
+    /// `""` (follow `Config::default_layout_mode`), `"canvas"` or `"split"`.
+    /// Rides along inside the workspaces list, so `merge_layouts_from`
+    /// already carries it.
+    #[serde(default)]
+    pub layout_mode: String,
+    /// The split tree for split mode as JSON (`src/canvas/splitTree.ts`);
+    /// empty = none stored yet. A plain string (rule 3).
+    #[serde(default)]
+    pub split_layout: String,
     /// Free-canvas panels. Once non-empty they ARE the workspace's panes and
     /// `root` is a frozen legacy tree that no Rust path touches any more.
     #[serde(default)]
@@ -651,6 +668,8 @@ impl Workspace {
             category: String::new(),
             favorite: false,
             archived: false,
+            layout_mode: String::new(),
+            split_layout: String::new(),
             panels: Vec::new(),
             links: Vec::new(),
             view: CanvasView::default(),
@@ -1194,6 +1213,8 @@ mod tests {
             category: String::new(),
             favorite: false,
             archived: false,
+            layout_mode: String::new(),
+            split_layout: String::new(),
             panels: vec![],
             links: vec![],
             view: CanvasView::default(),
@@ -1832,6 +1853,7 @@ mod tests {
             canvas_grid: true,
             canvas_grid_color: String::new(),
             canvas_shadow: true,
+            default_layout_mode: String::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -1858,6 +1880,7 @@ mod tests {
             canvas_grid: true,
             canvas_grid_color: String::new(),
             canvas_shadow: true,
+            default_layout_mode: String::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -1895,6 +1918,8 @@ mod tests {
                 category: String::new(),
                 favorite: false,
                 archived: false,
+                layout_mode: String::new(),
+                split_layout: String::new(),
                 panels: vec![],
                 links: vec![],
                 view: CanvasView::default(),
@@ -1945,6 +1970,7 @@ mod tests {
             canvas_grid: true,
             canvas_grid_color: String::new(),
             canvas_shadow: true,
+            default_layout_mode: String::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -1991,6 +2017,7 @@ mod tests {
             canvas_grid: true,
             canvas_grid_color: String::new(),
             canvas_shadow: true,
+            default_layout_mode: String::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -2140,6 +2167,7 @@ shell = "PowerShell 7"
             canvas_grid: true,
             canvas_grid_color: String::new(),
             canvas_shadow: true,
+            default_layout_mode: String::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -2183,6 +2211,7 @@ shell = "PowerShell 7"
             canvas_grid: true,
             canvas_grid_color: String::new(),
             canvas_shadow: true,
+            default_layout_mode: String::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -2257,6 +2286,8 @@ shell = "PowerShell 7"
                 category: String::new(),
                 favorite: false,
                 archived: false,
+                layout_mode: String::new(),
+                split_layout: String::new(),
                 panels: vec![],
                 links: vec![],
                 view: CanvasView::default(),
@@ -2270,6 +2301,7 @@ shell = "PowerShell 7"
             canvas_grid: true,
             canvas_grid_color: String::new(),
             canvas_shadow: true,
+            default_layout_mode: String::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -2688,6 +2720,8 @@ shell = "PowerShell 7"
                 category: String::new(),
                 favorite: false,
                 archived: false,
+                layout_mode: String::new(),
+                split_layout: String::new(),
                 panels: vec![],
                 links: vec![],
                 view: CanvasView::default(),
@@ -2714,6 +2748,7 @@ shell = "PowerShell 7"
             canvas_grid: true,
             canvas_grid_color: String::new(),
             canvas_shadow: true,
+            default_layout_mode: String::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
