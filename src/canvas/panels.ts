@@ -1,5 +1,5 @@
 // Pure helpers over a workspace's canvas panel list.
-import { panes } from "../layout/LayoutTree";
+import { findAndMutatePane, panes } from "../layout/LayoutTree";
 import type { CanvasPanel, PaneSpec, Uuid, Workspace } from "../types";
 import { DEFAULT_PANEL, sanitizeRect, type Rect } from "./geometry";
 
@@ -24,9 +24,14 @@ export function findPanelSpec(ws: Workspace, id: Uuid): PaneSpec | null {
 /** Patches `panel.spec` in place (no field copy, so no field can be dropped). */
 export function mutatePanelSpec(ws: Workspace, id: Uuid, patch: (s: PaneSpec) => void): boolean {
   const p = findPanel(ws, id);
-  if (!p) return false;
-  patch(p.spec);
-  return true;
+  if (p) {
+    patch(p.spec);
+    return true;
+  }
+  // Until the manager is cut over (Task 9 removes this) an empty panel list
+  // means the root tree is still the truth.
+  if (panelList(ws).length === 0) return findAndMutatePane(ws.root, id, patch);
+  return false;
 }
 
 const maxZ = (ws: Workspace): number => panelList(ws).reduce((m, p) => Math.max(m, p.z), 0);

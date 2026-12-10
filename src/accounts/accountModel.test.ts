@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AccountProfile, Workspace } from "../types";
-import { newPane, paneNode, splitPane, panes } from "../layout/LayoutTree";
+import { newPane, paneNode } from "../layout/LayoutTree";
 import {
   ACCOUNT_NONE,
   clearAccountRefs,
@@ -59,22 +59,20 @@ describe("account ids and colours", () => {
 });
 
 describe("clearAccountRefs", () => {
-  it("resets panes (nested) and workspaces that referenced the account, leaving others", () => {
+  it("resets panels and workspaces that referenced the account, leaving others", () => {
     const p1 = newPane("bash");
     p1.account = "a";
     const p2 = newPane("bash");
     p2.account = "b";
     const p3 = newPane("bash");
     p3.account = ACCOUNT_NONE;
-    let root = paneNode(p1);
-    root = splitPane(root, p1.id, "horizontal", p2);
-    root = splitPane(root, p2.id, "vertical", p3);
+    const panel = (spec: typeof p1, i: number) => ({ x: i * 100, y: 0, w: 400, h: 300, z: i + 1, spec });
     const ws: Workspace[] = [
-      { id: 1, name: "one", root, account: "a" },
+      { id: 1, name: "one", root: paneNode(p1), panels: [p1, p2, p3].map(panel), account: "a" },
       { id: 2, name: "two", root: paneNode(newPane("bash")), account: "b" },
     ];
     expect(clearAccountRefs(ws, "a")).toBe(true);
-    const got = Object.fromEntries(panes(ws[0].root).map((p) => [p.id, p.account]));
+    const got = Object.fromEntries(ws[0].panels!.map((p) => [p.spec.id, p.spec.account]));
     expect(got[p1.id]).toBe("");
     expect(got[p2.id]).toBe("b");
     expect(got[p3.id]).toBe(ACCOUNT_NONE);

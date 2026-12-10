@@ -4,7 +4,7 @@
 // the title badge, and keeps the profile list every UI reads.
 
 import type { AccountProfile, Workspace } from "../types";
-import { panes, findAndMutatePane } from "../layout/LayoutTree";
+import { mutatePanelSpec, panelSpecs } from "../canvas/panels";
 import { uuidv4 } from "../types";
 
 /// `PaneSpec.account` value meaning "no account, even if the workspace has
@@ -131,9 +131,9 @@ export function clearAccountRefs(workspaces: Workspace[], id: string): boolean {
       ws.account = "";
       changed = true;
     }
-    for (const p of panes(ws.root)) {
+    for (const p of panelSpecs(ws)) {
       if (p.account === id) {
-        findAndMutatePane(ws.root, p.id, (spec) => {
+        mutatePanelSpec(ws, p.id, (spec) => {
           spec.account = "";
         });
         changed = true;

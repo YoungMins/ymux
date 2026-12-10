@@ -11,7 +11,7 @@ import {
   type TreeLabels,
 } from "./agentTree";
 import { newBrowserPane, newPane, paneNode } from "../layout/LayoutTree";
-import type { AgentSnapshot, PaneSpec, Workspace } from "../types";
+import type { AgentSnapshot, CanvasPanel, PaneSpec, Workspace } from "../types";
 import type { PaneStatus } from "../terminal/paneStatus";
 
 const labels: TreeLabels = { terminal: "pane", browser: "Browser", subagent: "subagent", git: "깃" };
@@ -20,28 +20,21 @@ const a: PaneSpec = { ...newPane("pwsh"), title: "build" };
 const b: PaneSpec = newPane("Git Bash");
 const c: PaneSpec = newBrowserPane("https://example.com");
 
+const pnl = (spec: PaneSpec, i: number): CanvasPanel => ({ x: i * 100, y: 0, w: 400, h: 300, z: i + 1, spec });
+
 const workspaces: Workspace[] = [
-  {
-    id: 1,
-    name: "one",
-    root: {
-      kind: "split",
-      direction: "horizontal",
-      ratio: 0.5,
-      a: paneNode(a),
-      b: { kind: "split", direction: "vertical", ratio: 0.5, a: paneNode(b), b: paneNode(c) },
-    },
-  },
-  { id: 3, name: "three", root: paneNode(newPane("zsh")) },
+  { id: 1, name: "one", root: paneNode(a), panels: [a, b, c].map(pnl) },
+  { id: 3, name: "three", root: paneNode(newPane("zsh")), panels: [pnl(newPane("zsh"), 0)] },
 ];
 
 describe("buildAgentTree", () => {
-  it("lists every pane of every workspace in depth-first order", () => {
+  it("one row per panel, in panel order, agents attached", () => {
     const tree = buildAgentTree(workspaces, {}, () => "idle", labels);
     expect(tree.map((w) => w.wsId)).toEqual([1, 3]);
     expect(tree[0].panes.map((p) => p.paneId)).toEqual([a.id, b.id, c.id]);
     expect(tree[0].panes.map((p) => p.label)).toEqual(["build", "Git Bash", "https://example.com"]);
     expect(tree[1].panes).toHaveLength(1);
+    expect(tree[0].panes[0]).not.toHaveProperty("tabs");
   });
 
   it("attaches agents to their pane, subagents nested under the lead", () => {
@@ -109,7 +102,7 @@ describe("paneLabel", () => {
 });
 
 describe("workspaceIdOfPane", () => {
-  it("finds the owning workspace or returns null", () => {
+  it("workspaceIdOfPane finds a pane in panels, or returns null", () => {
     expect(workspaceIdOfPane(workspaces, c.id)).toBe(1);
     expect(workspaceIdOfPane(workspaces, "missing")).toBeNull();
   });
@@ -158,69 +151,6 @@ describe("expansion state", () => {
     expect(parseExpanded('{"1":false,"2":"x"}')).toEqual({ "1": false });
     expect(isExpanded({}, 4)).toBe(true);
     expect(isExpanded({ "4": false }, 4)).toBe(false);
-  });
-});
-
-describe("buildAgentTree with tabs", () => {
-  const G = "gggggggg-gggg-4ggg-8ggg-gggggggggggg";
-  const t1 = newPane("pwsh");
-  const t2 = newPane("pwsh");
-  const plain = newPane("cmd");
-  const tabLabels: TreeLabels = {
-    terminal: "Terminal",
-    browser: "Browser",
-    subagent: "subagent",
-    git: "Git",
-  };
-
-  const ws: Workspace = {
-    id: 1,
-    name: "main",
-    root: {
-      kind: "split",
-      direction: "horizontal",
-      ratio: 0.5,
-      a: { kind: "tabs", id: G, active: 1, children: [paneNode(t1), paneNode(t2)] },
-      b: paneNode(plain),
-    },
-  };
-
-  it("collapses a group into one pane row that carries its tabs", () => {
-    const tree = buildAgentTree([ws], {}, () => "idle", tabLabels, {});
-    expect(tree[0].panes).toHaveLength(2);
-    const group = tree[0].panes[0];
-    // The row addresses the active tab, so clicking it focuses what is shown.
-    expect(group.paneId).toBe(t2.id);
-    expect(group.tabs.map((x) => x.paneId)).toEqual([t1.id, t2.id]);
-    expect(group.tabs.map((x) => x.active)).toEqual([false, true]);
-  });
-
-  it("omits the tab level for a pane with a single tab", () => {
-    const tree = buildAgentTree([ws], {}, () => "idle", tabLabels, {});
-    expect(tree[0].panes[1].paneId).toBe(plain.id);
-    expect(tree[0].panes[1].tabs).toEqual([]);
-  });
-
-  it("labels tabs from the running program, and a title still wins", () => {
-    const named = structuredClone(ws);
-    (named.root as { a: { children: { title: string | null }[] } }).a.children[0].title = "build";
-    const tree = buildAgentTree([named], {}, () => "idle", tabLabels, {
-      [t2.id]: "claude",
-    });
-    expect(tree[0].panes[0].tabs.map((x) => x.label)).toEqual(["build", "claude"]);
-  });
-
-  it("attaches agents to the tab they run in, not to the group", () => {
-    const agents: AgentSnapshot = {
-      [t1.id]: {
-        lead: { kind: "claude", status: "working", source: "hook", tool: null },
-        subagents: [],
-      },
-    };
-    const tree = buildAgentTree([ws], agents, () => "running", tabLabels, {});
-    expect(tree[0].panes[0].agents).toEqual([]);
-    expect(tree[0].panes[0].tabs[0].agents.map((a) => a.label)).toEqual(["claude"]);
-    expect(tree[0].panes[0].tabs[1].agents).toEqual([]);
   });
 });
 

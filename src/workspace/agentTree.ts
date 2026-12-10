@@ -11,9 +11,7 @@ import type {
   Workspace,
 } from "../types";
 import type { PaneStatus } from "../terminal/paneStatus";
-import { findPane } from "../layout/LayoutTree";
-import { paneGroups } from "../layout/tabs";
-import { tabLabel } from "../terminal/tabLabel";
+import { findPanelSpec, panelSpecs } from "../canvas/panels";
 import { fileName } from "../editor/editorModel";
 
 /// localStorage key for per-workspace expansion (spec §1).
@@ -35,27 +33,11 @@ export interface AgentRow {
   lead: boolean;
 }
 
-/// One tab of a multi-tab pane. Spec §4: the tree becomes Workspace › Pane ›
-/// Tab › Agent, and agents attach to the tab (pane id) they run in.
-export interface TabRow {
-  paneId: Uuid;
-  label: string;
-  status: PaneStatus;
-  active: boolean;
-  agents: AgentRow[];
-}
-
 export interface PaneRow {
-  /// For a tab group, the *active* tab — so clicking the row focuses what is
-  /// actually on screen.
   paneId: Uuid;
   label: string;
   status: PaneStatus;
-  /// Agents of a plain pane. Always empty for a group: its agents hang off
-  /// the tab rows instead.
   agents: AgentRow[];
-  /// Empty when the pane has one tab, so today's depth is unchanged.
-  tabs: TabRow[];
 }
 
 export interface WorkspaceTree {
@@ -146,54 +128,24 @@ export function agentRows(
   return rows;
 }
 
-/// Every pane of every workspace (config order, depth-first within a layout),
-/// each with its tabs and agents. Agent entries for pane ids that are in no
-/// layout are simply never looked up.
-///
-/// `processLabels` is the backend's `panes:labels` snapshot; it only decides
-/// what a *tab* is called, because a plain pane row keeps showing its title or
-/// shell exactly as before.
+/// Every pane of every workspace (config order, panel order within a
+/// workspace), each with its agents. Agent entries for pane ids that are in no
+/// workspace are simply never looked up.
 export function buildAgentTree(
   workspaces: Workspace[],
   agents: AgentSnapshot,
   statusOf: (paneId: Uuid) => PaneStatus,
   labels: TreeLabels,
-  processLabels: Record<Uuid, string> = {},
 ): WorkspaceTree[] {
   return workspaces.map((ws) => ({
     wsId: ws.id,
-    panes: paneGroups(ws.root).map((group) => {
-      const active = group.members[group.activeIndex] ?? group.members[0];
-      const activeStatus = statusOf(active.id);
-      if (group.members.length < 2) {
-        return {
-          paneId: active.id,
-          label: paneLabel(active, labels),
-          status: activeStatus,
-          agents: agentRows(active.id, agents[active.id], activeStatus, labels),
-          tabs: [],
-        };
-      }
+    panes: panelSpecs(ws).map((spec) => {
+      const status = statusOf(spec.id);
       return {
-        paneId: active.id,
-        label: paneLabel(active, labels),
-        status: activeStatus,
-        agents: [],
-        tabs: group.members.map((spec, idx) => {
-          const status = statusOf(spec.id);
-          return {
-            paneId: spec.id,
-            label: tabLabel({
-              title: spec.title ?? null,
-              shell: spec.shell,
-              process: processLabels[spec.id] ?? null,
-              fallback: labels.terminal,
-            }),
-            status,
-            active: idx === group.activeIndex,
-            agents: agentRows(spec.id, agents[spec.id], status, labels),
-          };
-        }),
+        paneId: spec.id,
+        label: paneLabel(spec, labels),
+        status,
+        agents: agentRows(spec.id, agents[spec.id], status, labels),
       };
     }),
   }));
@@ -202,7 +154,7 @@ export function buildAgentTree(
 /// Owning workspace of `paneId` across *all* workspaces, hydrated or not.
 export function workspaceIdOfPane(workspaces: Workspace[], paneId: Uuid): number | null {
   for (const ws of workspaces) {
-    if (findPane(ws.root, paneId)) return ws.id;
+    if (findPanelSpec(ws, paneId)) return ws.id;
   }
   return null;
 }

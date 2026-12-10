@@ -2,14 +2,13 @@
 // result tables and the status-line decisions. No DOM, no IPC (rule: pure
 // modules are unit-tested; `remoteOps.ts` / `remoteWiring.ts` do the rest).
 
-import { panes as layoutPanes } from "../layout/LayoutTree";
 import type { PaneStatus } from "../terminal/paneStatus";
 import { phaseOf, type AgentPhase } from "../workspace/promptQueue";
 import type {
   AgentSnapshot,
   AgentSource,
   AgentStatus,
-  LayoutNode,
+  PaneSpec,
   RemoteCap,
   RemotePane,
   RemoteStatus,
@@ -21,7 +20,7 @@ import { agentUsesAccounts, type AccountBadge } from "../accounts/accountModel";
 /// What `buildPaneList` needs from the app. Closures, so the model never
 /// touches WorkspaceManager.
 export interface RemoteListInput {
-  workspaces: readonly { label: string; root: LayoutNode }[];
+  workspaces: readonly { label: string; panes: readonly PaneSpec[] }[];
   agents: AgentSnapshot;
   paneStatus: (id: Uuid) => PaneStatus | undefined;
   title: (id: Uuid) => string;
@@ -113,7 +112,7 @@ export function answerNotesSubmit(lead: { source: AgentSource } | null | undefin
 export function buildPaneList(input: RemoteListInput): RemotePane[] {
   const out: RemotePane[] = [];
   for (const ws of input.workspaces) {
-    for (const spec of layoutPanes(ws.root)) {
+    for (const spec of ws.panes) {
       if ((spec.pane_kind ?? "terminal") !== "terminal") continue;
       const lead = input.agents[spec.id]?.lead ?? null;
       if (!lead && !input.live(spec.id)) continue;

@@ -37,7 +37,6 @@ import {
   type AgentRow,
   type ExpandedMap,
   type PaneRow,
-  type TabRow,
   type TreeLabels,
 } from "./agentTree";
 import { agentBadges } from "./agentTiming";
@@ -912,14 +911,6 @@ export function mountWorkspacePanel(
     return btn;
   }
 
-  /// A tab row; a click shows the tab first (it may be hidden), then focuses it.
-  function tabRow(tab: TabRow): HTMLElement {
-    const btn = treeRow(`t:${tab.paneId}`, tab.paneId);
-    btn.className = tab.active ? "workspace-panel__tab workspace-panel__tab--active" : "workspace-panel__tab";
-    fillRow(btn, tab.label, tab.status, tab.status === "idle" ? null : `status.${tab.status}`);
-    return btn;
-  }
-
   function fillRow(btn: HTMLButtonElement, label: string, status: string, key: string | null): void {
     if (btn.dataset.status !== status) btn.dataset.status = status;
     if (btn.textContent !== label) btn.textContent = label;
@@ -1042,7 +1033,6 @@ export function mountWorkspacePanel(
       manager.agents,
       (id) => manager.paneStatus.get(id) ?? "idle",
       treeLabels(),
-      manager.paneLabels,
     );
     const used = new Set<HTMLElement>();
     for (const ws of tree) {
@@ -1052,10 +1042,6 @@ export function mountWorkspacePanel(
       for (const pane of ws.panes) {
         want.push(paneRow(pane));
         for (const agent of pane.agents) want.push(agentRow(pane.paneId, agent));
-        for (const tab of pane.tabs) {
-          want.push(tabRow(tab));
-          for (const agent of tab.agents) want.push(agentRow(tab.paneId, agent));
-        }
       }
       for (const el of want) used.add(el);
       const have = host.children;

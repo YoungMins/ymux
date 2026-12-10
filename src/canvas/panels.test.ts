@@ -35,6 +35,20 @@ describe("panels", () => {
     expect(w.panels![0].spec).toEqual({ ...full, title: "new" });
     expect(mutatePanelSpec(w, "zz", () => {})).toBe(false);
   });
+  it("mutatePanelSpec falls back to the root tree while panels is empty", () => {
+    const root: LayoutNode = {
+      kind: "split", direction: "horizontal", ratio: 0.5,
+      a: { kind: "pane", ...spec("a") }, b: { kind: "pane", ...spec("b") },
+    };
+    const w = ws({ root });
+    expect(mutatePanelSpec(w, "b", (s) => { s.account = "x"; })).toBe(true);
+    expect(findPanelSpec(w, "b")?.account).toBe("x");
+    expect(findPanelSpec(w, "a")?.account).not.toBe("x");
+    expect(mutatePanelSpec(w, "zz", () => {})).toBe(false);
+    // Once panels exist the root tree is no longer consulted.
+    const w2 = ws({ root, panels: [panel("c", 0, 0)] });
+    expect(mutatePanelSpec(w2, "b", () => {})).toBe(false);
+  });
   it("removePanel drops links touching it", () => {
     const w = ws({
       panels: [panel("a", 0, 0), panel("b", 0, 0), panel("c", 0, 0)],

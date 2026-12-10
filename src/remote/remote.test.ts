@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
-import { newPane, paneNode } from "../layout/LayoutTree";
-import type { AgentSnapshot, LayoutNode, PaneSpec, RemotePane } from "../types";
+import { newPane } from "../layout/LayoutTree";
+import type { AgentSnapshot, PaneSpec, RemotePane } from "../types";
 import type { PaneStatus } from "../terminal/paneStatus";
 import type { AgentPhase } from "../workspace/promptQueue";
 import {
@@ -27,19 +27,13 @@ import { DialogDebounce, screenShowsDialog } from "./dialogState";
 import { StatusClock } from "./statusClock";
 import { phaseOf } from "../workspace/promptQueue";
 
-function split(a: LayoutNode, b: LayoutNode): LayoutNode {
-  return { kind: "split", direction: "horizontal", ratio: 0.5, a, b };
-}
-
 function term(id: string): PaneSpec {
   return { ...newPane("bash"), id };
 }
 
 function input(over: Partial<RemoteListInput> & { specs: PaneSpec[]; agents?: AgentSnapshot }): RemoteListInput {
-  const nodes = over.specs.map(paneNode);
-  const root = nodes.slice(1).reduce((acc, n) => split(acc, n), nodes[0]);
   return {
-    workspaces: [{ label: "1: build", root }],
+    workspaces: [{ label: "1: build", panes: over.specs }],
     agents: over.agents ?? {},
     paneStatus: over.paneStatus ?? (() => undefined),
     title: over.title ?? ((id) => `t-${id}`),

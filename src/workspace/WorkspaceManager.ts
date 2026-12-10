@@ -64,6 +64,7 @@ import {
   wrapInTabs,
 } from "../layout/tabs";
 import { render, type RenderContext } from "../layout/SplitContainer";
+import { panelSpecs } from "../canvas/panels";
 import { beep } from "../util/beep";
 import { mergeNewShells } from "./shellList";
 import { getLang, t } from "../i18n/i18n";
@@ -2606,7 +2607,7 @@ export class WorkspaceManager {
       return {
         workspaces: this.config.workspaces.map((ws) => ({
           label: formatWorkspaceLabel(ws.id, ws.name ?? null, this.workspacePosition(ws.id)),
-          root: ws.root,
+          panes: panelSpecs(ws),
         })),
         agents: this._agents,
         paneStatus: (id) => this.paneStatus.get(id),
