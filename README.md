@@ -70,7 +70,13 @@ xattr -dr com.apple.quarantine /Applications/ymux.app
   end to end then move together (`Alt`+drag moves one alone).
 - **Canvas panels**: each workspace is a free canvas of panels. `Ctrl+Shift+T`
   adds a panel at the centre of the view; zoom with `Ctrl` + wheel, pan with
-  `Space` + drag or the middle button.
+  `Space` + drag or the middle button. Panels snap to other panels' edges and
+  centre lines, then to an 8-pixel grid, while you drag or resize (hold `Alt` to
+  place freely). A minimap in the bottom-right corner shows every panel (in the
+  agent's status colour) and the visible area; click or drag it to pan, and a
+  toolbar toggle turns it off (it is hidden while a panel is fullscreen). Known
+  limitation: after a terminal panel is resized its size rounds to whole
+  character cells, so an edge snap can leave up to one cell of gap.
 - **Live cwd inheritance**: splitting a pane opens the new pane in the directory
   the parent shell is in now, not its startup directory (OSC 7 tracking).
 - **Shell auto-detection**: on Windows, `cmd.exe`, Windows PowerShell,
@@ -172,6 +178,34 @@ hook tracking (Settings → General), works for Claude Code only, and is
 runtime-only: it is off again after a restart or when the terminal closes.
 Risk: the recommended option is only Claude's suggestion and is not always the
 right one, so use it where an unattended wrong answer is cheap to undo.
+
+#### Agent links
+
+Drag from a panel's connector handle to another panel to draw an arrow: when
+the first agent finishes a turn, the receiver gets its last answer. Links are
+per workspace and need Claude Code or Codex in both panes.
+
+- **Nothing runs until you start it.** Use "Start conversation with linked
+  agents…" in the panel menu (or the command palette), or the phone. The agent
+  must end its turn with `[ymux-reply: yes]` (continue) or `[ymux-reply: no]`
+  (stop); a missing or malformed tag stops the chain.
+- **Choose the recipient.** `[ymux-reply: yes to="A, B"]` sends only to the
+  named peers (names are the panes' titles); no match stops the chain with
+  "unknown recipient".
+- **Limits.** Each link has a round limit (default 10, up to 99).
+- **Instruction.** Each link can carry an instruction (up to 500 characters),
+  sent with every delivery along that link, not with the opening prompt.
+- **Codex turn end.** It is read exactly from Codex's own session log; the
+  quiet-time guess is used only until an exact end has been seen.
+- **Conversation timeline.** The "Conversation" button in a link's popover and
+  the "Conversations" button in the toolbar (the whole workspace) list from, to,
+  round and status. It is kept in memory for this run only, the last 300
+  entries, never saved or sent.
+- **Stopping.** Use the "Stop all links" button, type in a pane that is part of
+  a chain, or stop it from the phone.
+
+Link text stays on the machine, except what the phone's conversation view
+already shows (see Remote server).
 
 #### Multiple accounts
 
@@ -390,7 +424,11 @@ opens that server's web app, which you can add to the home screen.
 **What the phone can do.** See every agent pane and its status across all
 workspaces, read a pane's screen, answer a menu or permission question, send
 Stop (Escape), and send a prompt (queued automatically while the agent is
-busy). It gets a notification when an agent is waiting or has finished.
+busy). It can also start a conversation between linked agents (an opening
+prompt, prompt level) and stop one (answer level); a pane that has links is
+marked in the list. This needs an up-to-date web app (the buttons are hidden
+by an older one). It gets a notification when an agent is waiting or has
+finished.
 There is no remote command for raw keys, new panes or files.
 
 **Conversation view.** For Claude Code and Codex, the phone shows the agent's
