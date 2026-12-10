@@ -4,6 +4,7 @@
 import type { AgentLink, LastAnswerReply, Uuid } from "../types";
 import type { PaneEventBus } from "./events";
 import { LinkLog } from "./linkLog";
+import { outgoing } from "./linkModel";
 import { LinkRouter, type LinkState } from "./linkRouter";
 
 export interface LinkHost {
@@ -73,6 +74,12 @@ export interface LinkControl {
   /** Its answer is being read: a new hop pasted in now would make the read stale, so none may be. */
   isReading(paneId: Uuid): boolean;
   start(paneId: Uuid, prompt: string): boolean;
+  /** Phone start: never replaces a running chain. "full" means the prompt queue refused (already logged). */
+  tryStart(paneId: Uuid, prompt: string): "started" | "none" | "busy" | "full";
+  /** Ends the pane's chain and chains with a hop queued to it; true when any ended. */
+  stopChainsOf(paneId: Uuid): boolean;
+  /** In a chain, or a hop of a live chain is queued to it. */
+  busy(paneId: Uuid): boolean;
   stopAll(): void;
   endChainOf(paneId: Uuid, state?: LinkState): void;
   dispose(): void;
@@ -172,24 +179,37 @@ export function wireLinks(
     }),
   ];
 
+  const start = (paneId: Uuid, prompt: string): boolean => {
+    const s = router.start(paneId, prompt, host.linksOfPane(paneId), host.titleOf);
+    sweep(s.dropped);
+    const ws = host.workspaceOf(paneId);
+    if (ws !== null) {
+      logOf.set(s.chain, { ws, startLabel: s.label });
+      log.add(ws, { chain: s.chain, kind: "start", fromTitle: s.label, text: prompt, status: "queued", tag: s.tag });
+    }
+    if (!host.enqueueTagged(paneId, s.text, s.tag)) {
+      log.setStatus(s.tag, "refused");
+      sweep(router.endChainOf(paneId, "stopped", "queue-refused"));
+      return false;
+    }
+    return true;
+  };
+
   return {
     router,
     log,
     isReading: (paneId) => reading.has(paneId),
-    start(paneId, prompt) {
-      const s = router.start(paneId, prompt, host.linksOfPane(paneId), host.titleOf);
-      sweep(s.dropped);
-      const ws = host.workspaceOf(paneId);
-      if (ws !== null) {
-        logOf.set(s.chain, { ws, startLabel: s.label });
-        log.add(ws, { chain: s.chain, kind: "start", fromTitle: s.label, text: prompt, status: "queued", tag: s.tag });
-      }
-      if (!host.enqueueTagged(paneId, s.text, s.tag)) {
-        log.setStatus(s.tag, "refused");
-        sweep(router.endChainOf(paneId, "stopped", "queue-refused"));
-        return false;
-      }
-      return true;
+    start,
+    tryStart(paneId, prompt) {
+      if (router.busy(paneId)) return "busy";
+      if (outgoing(host.linksOfPane(paneId), paneId).length === 0) return "none";
+      return start(paneId, prompt) ? "started" : "full";
+    },
+    busy: (paneId) => router.busy(paneId),
+    stopChainsOf(paneId) {
+      const was = router.busy(paneId);
+      sweep(router.stopChainsOf(paneId, "stopped"));
+      return was;
     },
     stopAll() {
       router.stopAll();

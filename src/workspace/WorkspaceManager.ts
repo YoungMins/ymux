@@ -142,13 +142,15 @@ import { mountLinkLayer } from "../canvas/LinkLayer";
 import type { LinkLog } from "../canvas/linkLog";
 import { wireLinks, type LinkControl } from "../canvas/linkWiring";
 import { LinkRouter, type LinkView } from "../canvas/linkRouter";
-import { linkRefusal, patchLink, withLink, withoutLink, type LinkRefusal } from "../canvas/linkModel";
+import { linkRefusal, outgoing, patchLink, withLink, withoutLink, type LinkRefusal } from "../canvas/linkModel";
 import { registerPanelMenu } from "../canvas/panelMenu";
 import type { AgentLink } from "../types";
 import { claudeTurnEnds, codexTurnEnded } from "../canvas/turnEnd";
 import { CodexTurnGate } from "../canvas/codexTurns";
 import { accountRestartCommand, launchableAgents, switchAccountCommand } from "./agentLaunch";
 import { handoffStep, type Handoff } from "./handoff";
+
+export type LinkStartResult = "started" | "none" | "busy" | "gone" | "full" | "empty";
 
 export type SendOriginKind = "prompt" | "review" | "commit";
 export interface SendOrigin {
@@ -2659,6 +2661,22 @@ export class WorkspaceManager {
     if (!this.linkCtl.start(paneId, text)) {
       showToast(fill(t("links.queueFull"), { pane: this.tabLabelFor(paneId) }));
     }
+  }
+
+  /// Phone start: queued even behind a busy agent, so no fit or dialog check.
+  startLinkChain(paneId: Uuid, text: string): LinkStartResult {
+    if (!this.isLinkable(paneId) || !this._agents[paneId]?.lead) return "gone";
+    if (text.trim() === "") return "empty";
+    return this.linkCtl.tryStart(paneId, text);
+  }
+
+  stopLinkChainsOf(paneId: Uuid): "stopped" | "none" | "gone" {
+    if (!this.isLinkable(paneId)) return "gone";
+    return this.linkCtl.stopChainsOf(paneId) ? "stopped" : "none";
+  }
+
+  linkSummary(paneId: Uuid): { out: number; active: boolean } {
+    return { out: outgoing(this.linksOfPane(paneId), paneId).length, active: this.linkCtl.busy(paneId) };
   }
 
   startLinkConversationFocused(): void {

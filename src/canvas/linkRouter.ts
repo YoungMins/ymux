@@ -310,8 +310,7 @@ export class LinkRouter {
 
   /** Typing runs per keystroke: false when it changes nothing. A live chain may still reach the pane later, so it must be marked left first. */
   private humanInputMatters(paneId: Uuid): boolean {
-    if (this.chainOf.has(paneId)) return true;
-    for (const p of this.pending.values()) if (p.to === paneId) return true;
+    if (this.busy(paneId)) return true;
     let inLink = false;
     for (const [id, e] of this.ends) {
       if (e.from !== paneId && e.to !== paneId) continue;
@@ -327,7 +326,10 @@ export class LinkRouter {
   /** A link stopped/deleted or a panel removed: its chain ends; links in flight take `state`. Returns the hops to drop. */
   endChainOf(paneId: Uuid, state?: LinkState, reason: ChainEndReason = "stopped"): string[] {
     const cid = this.chainOf.get(paneId);
-    if (cid === undefined) return [];
+    return cid === undefined ? [] : this.endChainById(cid, state, reason);
+  }
+
+  private endChainById(cid: string, state: LinkState | undefined, reason: ChainEndReason): string[] {
     const members = new Set(this.chains.get(cid)?.members);
     const dropped = this.endChain(cid, reason);
     if (state) {
@@ -339,6 +341,24 @@ export class LinkRouter {
       }
     }
     this.emit();
+    return dropped;
+  }
+
+  /** The pane is in a chain, or a hop of a live chain is queued to it. */
+  busy(paneId: Uuid): boolean {
+    if (this.chainOf.has(paneId)) return true;
+    for (const p of this.pending.values()) if (p.to === paneId) return true;
+    return false;
+  }
+
+  /** Ends the pane's chain and every chain with a hop queued to it, as `endChainOf(…, "stopped", reason)` does. Returns the hops to drop. */
+  stopChainsOf(paneId: Uuid, reason: ChainEndReason): string[] {
+    const cids = new Set<string>();
+    const own = this.chainOf.get(paneId);
+    if (own !== undefined) cids.add(own);
+    for (const p of this.pending.values()) if (p.to === paneId) cids.add(p.chain);
+    const dropped: string[] = [];
+    for (const cid of cids) dropped.push(...this.endChainById(cid, "stopped", reason));
     return dropped;
   }
 

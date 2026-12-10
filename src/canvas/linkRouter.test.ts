@@ -455,6 +455,30 @@ describe("LinkRouter", () => {
   });
 });
 
+describe("LinkRouter busy and stopChainsOf", () => {
+  /** A's first hop to B is queued but has not landed yet. */
+  const hopPending = (): Delivery => {
+    const s = r.start("A", "Go", links);
+    r.delivered(s.tag, true, 100);
+    r.turnEnded("A", links);
+    return deliveries(r.answer("A", ans("x\n[ymux-reply: yes]", 150), links, () => "A"))[0];
+  };
+  it("busy_covers_members_and_pending_targets", () => {
+    hopPending();
+    expect(r.inChain("B")).toBe(false);
+    expect(r.busy("A")).toBe(true);
+    expect(r.busy("B")).toBe(true);
+    expect(r.busy("C")).toBe(false);
+  });
+  it("stop_chains_of_a_pending_target_ends_the_chain", () => {
+    const d = hopPending();
+    expect(r.stopChainsOf("B", "stopped")).toEqual([d.tag]);
+    expect(r.inChain("A")).toBe(false);
+    expect(r.busy("B")).toBe(false);
+    expect(r.stopChainsOf("B", "stopped")).toEqual([]);
+  });
+});
+
 describe("LinkRouter chain ends and delivery fields", () => {
   const ends = (): { chain: string; reason: ChainEndReason }[] => {
     const got: { chain: string; reason: ChainEndReason }[] = [];

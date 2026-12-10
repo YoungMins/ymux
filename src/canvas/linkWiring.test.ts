@@ -233,6 +233,32 @@ describe("wireLinks", () => {
     expect(es.at(-1)).toMatchObject({ kind: "stop", reason: "no-answer" });
     expect(ctl.router.inChain("A")).toBe(true);
   });
+  it("try_start_reports_none_busy_full_and_started", async () => {
+    setup(async () => ANSWER_YES);
+    links = [];
+    expect(ctl.tryStart("A", "x")).toBe("none");
+    links = withLink([], "A", "B", "L1");
+    startA();
+    turnA();
+    await flush(); // the hop to B is queued, not delivered
+    expect(ctl.tryStart("A", "x")).toBe("busy");
+    expect(ctl.tryStart("B", "x")).toBe("busy");
+    expect(ctl.busy("B")).toBe(true);
+
+    setup(async () => ANSWER_YES, false);
+    expect(ctl.tryStart("A", "x")).toBe("full");
+
+    setup(async () => ANSWER_YES);
+    expect(ctl.tryStart("A", "x")).toBe("started");
+    expect(ctl.log.entries(1)[0]).toMatchObject({ kind: "start", text: "x" });
+  });
+  it("stop_chains_of_reports_and_logs", () => {
+    setup(async () => ANSWER_YES);
+    startA();
+    expect(ctl.stopChainsOf("A")).toBe(true);
+    expect(ctl.log.entries(1).at(-1)).toMatchObject({ kind: "stop", reason: "stopped" });
+    expect(ctl.stopChainsOf("A")).toBe(false);
+  });
   it("nothing_is_logged_for_a_pane_in_no_workspace", () => {
     setup(async () => ANSWER_YES);
     host.workspaceOf = () => null;
