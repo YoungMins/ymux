@@ -174,7 +174,7 @@ Update ALL of these (they must match):
 - `package.json` → `version`
 - `README.md` / `README.ko.md` / `README.ja.md` → badge URL
 - Run `cargo check` to regenerate `Cargo.lock`
-- Store MSIX version needs no manual bump: `scripts/package-msix.ps1` derives it from `tauri.conf.json` (X.Y.Z → (X+1).Y.Z.0)
+- Store MSIX version needs no manual bump: `scripts/package-msix.ps1` derives it from `tauri.conf.json` (X.Y.Z → X.Y.Z.0, the same number since 2.0.0; 0.x shipped to the Store as 1.x, so never go below 2.0.0)
 
 ### 6. xterm.js Key Handling
 

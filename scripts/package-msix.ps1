@@ -16,11 +16,12 @@ $manifestSource = Join-Path $repo 'packaging\microsoft-store\AppxManifest.xml'
 if (-not (Test-Path -LiteralPath $MakeAppx -PathType Leaf)) {
     throw "Windows SDK MakeAppx not found: $MakeAppx"
 }
-# Default Store version from tauri.conf.json: app X.Y.Z -> (X+1).Y.Z.0.
+# Default Store version from tauri.conf.json: app X.Y.Z -> X.Y.Z.0 (same number
+# since 2.0.0; 0.x releases were published to the Store as 1.x).
 if (-not $PackageVersion) {
     $appVersion = (Get-Content -LiteralPath (Join-Path $repo 'src-tauri\tauri.conf.json') -Raw | ConvertFrom-Json).version
     if ($appVersion -notmatch '^(\d+)\.(\d+)\.(\d+)$') { throw "Cannot derive Store version from app version '$appVersion'." }
-    $PackageVersion = '{0}.{1}.{2}.0' -f ([uint64]$Matches[1] + 1), $Matches[2], $Matches[3]
+    $PackageVersion = '{0}.{1}.{2}.0' -f $Matches[1], $Matches[2], $Matches[3]
 }
 if ($PackageVersion -notmatch '^\d+\.\d+\.\d+\.0$') {
     throw 'Store package version must be four numbers with the final component 0.'
