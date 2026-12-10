@@ -609,11 +609,23 @@ pub fn reply_data(op: Op, data: &Value) -> Option<Value> {
             data,
             &["sent", "queued", "waiting", "blocked", "gone", "failed"],
         ),
-        // `refused` is Rust's own answer here too, as for `Prompt`.
+        // Both actions' results; the engine uses `link_reply`, which knows
+        // the action. `refused` is Rust's own answer, as for `Prompt`.
         Op::Link => result(
             data,
             &["started", "stopped", "none", "busy", "gone", "failed"],
         ),
+    }
+}
+
+/// The reply `data` for a `link`, checked against its action: a start may
+/// be answered `started` / `none` / `busy` / `gone` / `failed`, a stop
+/// `stopped` / `none` / `gone` / `failed`.
+pub fn link_reply(stop: bool, data: &Value) -> Option<Value> {
+    if stop {
+        result(data, &["stopped", "none", "gone", "failed"])
+    } else {
+        result(data, &["started", "none", "busy", "gone", "failed"])
     }
 }
 
@@ -633,6 +645,23 @@ mod tests {
         }
         for r in ["refused", "sent", "queued", "missing"] {
             assert_eq!(reply_data(Op::Link, &json!({"result": r})), None, "{r}");
+        }
+    }
+
+    #[test]
+    fn link_replies_are_checked_by_action() {
+        let ok = |stop, r: &str| link_reply(stop, &json!({"result": r}));
+        for r in ["started", "none", "busy", "gone", "failed"] {
+            assert_eq!(ok(false, r), Some(json!({"result": r})), "start {r}");
+        }
+        for r in ["stopped", "none", "gone", "failed"] {
+            assert_eq!(ok(true, r), Some(json!({"result": r})), "stop {r}");
+        }
+        for r in ["stopped", "refused", "sent"] {
+            assert_eq!(ok(false, r), None, "start {r}");
+        }
+        for r in ["started", "busy", "refused", "sent"] {
+            assert_eq!(ok(true, r), None, "stop {r}");
         }
     }
 

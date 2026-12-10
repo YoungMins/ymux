@@ -148,6 +148,8 @@ struct InFlight {
     stage: u64,
     /// The pictures a `prompt` holds reserved; empty otherwise.
     images: Vec<String>,
+    /// A `link` that asked to stop (its page answers are checked per action).
+    link_stop: bool,
 }
 
 pub struct Engine {
@@ -1055,6 +1057,13 @@ impl Engine {
                         upload: String::new(),
                         stage: 0,
                         images,
+                        link_stop: matches!(
+                            request,
+                            Request::Link {
+                                action: LinkAction::Stop,
+                                ..
+                            }
+                        ),
                     },
                 );
                 // A conversation is read by the desktop itself; the page is
@@ -1172,6 +1181,7 @@ impl Engine {
                         upload,
                         stage,
                         images: Vec::new(),
+                        link_stop: false,
                     },
                 );
                 self.push(Out::Upload {
@@ -1375,7 +1385,12 @@ impl Engine {
         let Some(f) = self.inflight.remove(&id) else {
             return;
         };
-        let (body, code) = match clip::reply_data(f.op, data) {
+        let checked = if f.op == Op::Link {
+            clip::link_reply(f.link_stop, data)
+        } else {
+            clip::reply_data(f.op, data)
+        };
+        let (body, code) = match checked {
             Some(d) => (proto::reply_ok(f.re, d), "ok"),
             None => (proto::reply_err(f.re, Code::Internal), "internal"),
         };
@@ -3406,6 +3421,27 @@ mod tests {
         r.e.frontend_reply(id, &json!({"result":"refused"}), NOW);
         let out = r.e.drain();
         assert_eq!(r.reply(&out)["code"], "internal");
+    }
+
+    #[test]
+    fn the_page_cannot_answer_a_link_with_the_other_actions_result() {
+        let mut r = Rig::new("prompt");
+        for (cmd, wrong, right) in [
+            (json!({"action":"stop"}), "started", "stopped"),
+            (json!({"action":"start","text":"hi"}), "stopped", "started"),
+        ] {
+            let mut c = cmd.clone();
+            c["op"] = json!("link");
+            c["pane"] = json!(PANE);
+            let out = r.cmd(c.clone(), NOW);
+            r.e.frontend_reply(request_id(&out), &json!({"result": wrong}), NOW);
+            let d = r.e.drain();
+            assert_eq!(r.reply(&d)["code"], "internal", "{wrong}");
+            let out = r.cmd(c, NOW);
+            r.e.frontend_reply(request_id(&out), &json!({"result": right}), NOW);
+            let d = r.e.drain();
+            assert_eq!(r.reply(&d)["data"], json!({"result": right}));
+        }
     }
 
     #[test]
