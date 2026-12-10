@@ -145,6 +145,13 @@ xattr -dr com.apple.quarantine /Applications/ymux.app
 - **Canvas colours**: Settings -> Canvas sets the canvas background colour
   (automatic from the theme, or your own `#rrggbb`), the dot grid and its
   colour, and the panel shadow.
+- **Split layout**: a workspace can be tiled instead of free-floating. The
+  canvas toolbar's split button (or the command palette's **"Toggle split
+  layout"**) fills the window with the workspace's panes; `Ctrl+Shift+H` /
+  `Ctrl+Shift+V` split the focused tile and the dividers drag to resize. Pan,
+  zoom, the minimap and link arrows are off while tiled; switching back
+  restores the free layout exactly. Settings -> Canvas picks the default mode
+  for workspaces that have not chosen one.
 - **Git worktree panes**: the command palette's **"Open pane in new git
   worktree"** asks for a branch name, creates a worktree (default: a sibling
   `.ymux-worktrees/<branch>` directory, override with `worktree_base_dir`) and

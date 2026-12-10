@@ -43,7 +43,7 @@ export class Minimap {
   }
 
   setVisible(on: boolean): void {
-    const show = on && this.canvas.fullscreenId() === null;
+    const show = on && this.canvas.fullscreenId() === null && !this.canvas.isSplit();
     if (show === this.visible && this.box.style.display === (show ? "" : "none")) return;
     this.visible = show;
     this.box.style.display = show ? "" : "none";
@@ -57,7 +57,7 @@ export class Minimap {
   }
 
   update(): void {
-    const want = this.host.minimapEnabled() && this.canvas.fullscreenId() === null;
+    const want = this.host.minimapEnabled() && this.canvas.fullscreenId() === null && !this.canvas.isSplit();
     if (want !== this.visible) {
       this.setVisible(want);
       return;

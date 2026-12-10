@@ -175,6 +175,7 @@ body,
 
 .canvas__memo,
 .canvas__zoom,
+.canvas__layout-toggle,
 .canvas__minimap-toggle {
   background: var(--bg-alt);
   color: var(--fg);
@@ -187,9 +188,46 @@ body,
 
 .canvas__memo:hover,
 .canvas__zoom:hover,
+.canvas__layout-toggle:hover,
 .canvas__minimap-toggle:hover,
+.canvas__layout-toggle[aria-pressed="true"],
 .canvas__minimap-toggle[aria-pressed="true"] {
   background: var(--bg-hover);
+}
+
+/* Split layout mode: tiles + dividers; no pan/zoom, resize, minimap, align or link arrows. */
+.canvas--split .canvas__zoom,
+.canvas--split .canvas__minimap-toggle,
+.canvas--split .canvas-minimap,
+.canvas--split .canvas__align,
+.canvas--split .canvas-links,
+.canvas--split .canvas-link-handle,
+.canvas--split .canvas-panel__handle {
+  display: none !important;
+}
+
+.canvas--split .canvas-panel {
+  box-shadow: none;
+  border-radius: 0;
+}
+
+.canvas--split .canvas-panel__bar {
+  cursor: default;
+}
+
+.canvas__divider {
+  position: absolute;
+  z-index: 2;
+  background: var(--border);
+  transition: background-color 120ms ease;
+}
+
+.canvas__divider--h { cursor: col-resize; }
+.canvas__divider--v { cursor: row-resize; }
+
+.canvas__divider:hover,
+.canvas__divider--drag {
+  background: var(--accent);
 }
 
 .canvas-minimap {

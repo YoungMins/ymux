@@ -627,6 +627,8 @@ export class WorkspaceManager {
       minimapEnabled: () => this.config.canvas_minimap !== false,
       setMinimapEnabled: (on) => this.setCanvasMinimap(on),
       canvasSettings: () => this.config,
+      defaultLayoutMode: () => this.config.default_layout_mode ?? "",
+      focusedId: () => this.activePaneId(),
       addMemo: (at) => void this.addMemo(wsId, { center: at }),
       onCanvasContextMenu: (world, ev) =>
         showContextMenu(ev.clientX, ev.clientY, [
@@ -1598,6 +1600,9 @@ export class WorkspaceManager {
             others,
           );
     addPanel(ws, spec, rect);
+    // Split layout: the tile goes into the tree next to the anchor (right = a
+    // horizontal split, below = vertical, centre = the anchor tile's longer side).
+    canvas.splitInsert(spec.id, anchorId, place === "right" ? "h" : place === "below" ? "v" : null);
     const cache = this.paneCaches.get(ws.id)!;
     const pane = this.createPane(spec);
     cache.set(spec.id, pane);
@@ -2430,13 +2435,22 @@ export class WorkspaceManager {
   /// on the same pane.
   swapFocused(delta: 1 | -1): void {
     const ws = this.active;
-    const list = readingOrder(ws);
+    const canvas = this.canvases.get(ws.id);
+    const split = canvas?.isSplit() === true;
+    const list = split ? canvas.tileOrder().map((id) => ({ id })) : readingOrder(ws);
     if (list.length < 2) return;
     const focusId = this.focusedPaneId ?? list[0].id;
     const idx = list.findIndex((p) => p.id === focusId);
     if (idx < 0) return;
     const targetId = list[(idx + delta + list.length) % list.length].id;
     if (targetId === focusId) return;
+    if (split) {
+      // Split layout: the tiles trade places in the tree; panel rects stay.
+      canvas.swapTiles(focusId, targetId);
+      this.paneCaches.get(ws.id)?.get(focusId)?.focus();
+      this.persistDebounced();
+      return;
+    }
     if (!swapPanelRects(ws, focusId, targetId)) return;
     this.renderWorkspace(ws);
     // Each terminal must take its new rect's size, not keep its cached box.
@@ -2492,6 +2506,18 @@ export class WorkspaceManager {
     Object.assign(this.config, patch);
     this.persistDebounced();
     for (const canvas of this.canvases.values()) canvas.refreshSurface();
+  }
+
+  /// Layout mode of workspaces with no choice of their own (Settings -> Canvas).
+  setDefaultLayoutMode(mode: "canvas" | "split"): void {
+    this.config.default_layout_mode = mode;
+    this.persistDebounced();
+    for (const canvas of this.canvases.values()) canvas.refreshMode();
+  }
+
+  /// Toggle the active workspace between the free canvas and the split layout.
+  toggleSplitLayout(): void {
+    this.canvases.get(this.activeId)?.toggleMode();
   }
 
   get canvasSettings(): Readonly<Config> {
@@ -3927,7 +3953,8 @@ export class WorkspaceManager {
   /// left to right), bringing it on screen.
   cycleFocus(delta: 1 | -1): void {
     const ws = this.active;
-    const list = readingOrder(ws);
+    const canvas = this.canvases.get(ws.id);
+    const list = canvas?.isSplit() ? canvas.tileOrder().map((id) => ({ id })) : readingOrder(ws);
     if (list.length === 0) return;
     const idx = Math.max(
       0,
@@ -4179,7 +4206,7 @@ export class WorkspaceManager {
   /// Ctrl+0: reset the active canvas zoom when it is not 100%, else the font.
   resetZoomOrFont(): void {
     const canvas = this.canvases.get(this.activeId);
-    if (canvas && canvas.view().zoom !== 1) canvas.resetZoom();
+    if (canvas && !canvas.isSplit() && canvas.view().zoom !== 1) canvas.resetZoom();
     else this.resetFontSize();
   }
 

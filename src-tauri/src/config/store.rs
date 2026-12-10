@@ -313,6 +313,8 @@ mod tests {
             category: String::new(),
             favorite: false,
             archived: false,
+            layout_mode: String::new(),
+            split_layout: String::new(),
             panels: vec![],
             links: vec![],
             view: super::super::model::CanvasView::default(),

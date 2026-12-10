@@ -143,6 +143,10 @@ export interface Workspace {
   favorite?: boolean;
   /// Hidden in the archive; panes keep running.
   archived?: boolean;
+  /// "" / absent = follow `Config.default_layout_mode`; else "canvas" | "split".
+  layout_mode?: string;
+  /// Split mode's tile tree as JSON (`src/canvas/splitTree.ts`); "" = none yet.
+  split_layout?: string;
 }
 
 export interface Config {
@@ -165,6 +169,8 @@ export interface Config {
   canvas_grid_color?: string;
   /// Draw the panel drop shadow. Absent means true.
   canvas_shadow?: boolean;
+  /// Layout mode of a workspace with no choice of its own: "canvas" (also "" / absent) or "split".
+  default_layout_mode?: string;
   paste_image_retention_hours: number;
   worktree_base_dir: string;
   /// Terminal font size in CSS pixels, shared by every pane.
