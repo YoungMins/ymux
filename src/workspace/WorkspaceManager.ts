@@ -39,6 +39,7 @@ import type { Pane } from "../layout/Pane";
 import { newPane, paneNode } from "../layout/LayoutTree";
 import type { HookDirIssue } from "../types";
 import { tabLabel } from "../terminal/tabLabel";
+import { ALIGN_ACTIONS, alignMinCount, type AlignAction } from "../canvas/align";
 import { WorkspaceCanvas, type CanvasHost } from "../canvas/WorkspaceCanvas";
 import { DEFAULT_PANEL, isPanelShown, placeAtCenter, placeBeside, type Point, type Rect } from "../canvas/geometry";
 import { measureArea, migrateWorkspace } from "../canvas/migrate";
@@ -1425,9 +1426,29 @@ export class WorkspaceManager {
       { label: t("canvas.fullscreen"), onSelect: () => this.toggleFullscreenFocused() },
       { label: t("pane.rename"), onSelect: () => void this.promptRenamePane(id) },
       { label: t("canvas.close"), onSelect: () => void this.closePane(id) },
+      ...this.alignMenuEntries(),
       ...panelMenuEntries(id),
     ];
     showContextMenu(ev.clientX, ev.clientY, entries);
+  }
+
+  /// Align / arrange entries for the active canvas's selection (2+ panels).
+  private alignMenuEntries(): ContextMenuEntry[] {
+    const canvas = this.canvases.get(this.activeId);
+    const n = canvas?.selectedIds().length ?? 0;
+    if (!canvas || n < 2) return [];
+    return [
+      "separator",
+      ...ALIGN_ACTIONS.filter((a) => n >= alignMinCount(a)).map((action): ContextMenuEntry => ({
+        label: t(`canvas.align.${action}`),
+        onSelect: () => canvas.alignSelection(action),
+      })),
+    ];
+  }
+
+  /// Palette: run an align action on the active canvas's selection.
+  alignSelection(action: AlignAction): void {
+    this.canvases.get(this.activeId)?.alignSelection(action);
   }
 
   /// Rename prompt for panel `id` (its bar's menu). Writes the title into

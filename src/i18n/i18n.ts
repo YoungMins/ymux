@@ -593,6 +593,72 @@ const strings: Translations = {
     hi: "पैनल बंद करें", es: "Cerrar panel", fr: "Fermer le panneau", ar: "إغلاق اللوحة",
     pt: "Fechar painel", ru: "Закрыть панель", tr: "Paneli kapat", de: "Panel schließen", vi: "Đóng bảng",
   },
+  "canvas.align.left": {
+    en: "Align left", ko: "왼쪽 맞춤", ja: "左揃え", zh: "左对齐",
+    hi: "बाएँ संरेखित करें", es: "Alinear a la izquierda", fr: "Aligner à gauche", ar: "محاذاة لليسار",
+    pt: "Alinhar à esquerda", ru: "По левому краю", tr: "Sola hizala", de: "Links ausrichten",
+    vi: "Căn trái",
+  },
+  "canvas.align.centerX": {
+    en: "Align horizontal centres", ko: "가로 가운데 맞춤", ja: "左右中央揃え", zh: "水平居中对齐",
+    hi: "क्षैतिज केंद्र संरेखित करें", es: "Centrar horizontalmente", fr: "Centrer horizontalement", ar: "محاذاة المراكز أفقيًا",
+    pt: "Centralizar horizontalmente", ru: "По центру по горизонтали", tr: "Yatay ortala", de: "Horizontal zentrieren",
+    vi: "Căn giữa ngang",
+  },
+  "canvas.align.right": {
+    en: "Align right", ko: "오른쪽 맞춤", ja: "右揃え", zh: "右对齐",
+    hi: "दाएँ संरेखित करें", es: "Alinear a la derecha", fr: "Aligner à droite", ar: "محاذاة لليمين",
+    pt: "Alinhar à direita", ru: "По правому краю", tr: "Sağa hizala", de: "Rechts ausrichten",
+    vi: "Căn phải",
+  },
+  "canvas.align.top": {
+    en: "Align top", ko: "위쪽 맞춤", ja: "上揃え", zh: "顶端对齐",
+    hi: "ऊपर संरेखित करें", es: "Alinear arriba", fr: "Aligner en haut", ar: "محاذاة للأعلى",
+    pt: "Alinhar ao topo", ru: "По верхнему краю", tr: "Üste hizala", de: "Oben ausrichten",
+    vi: "Căn trên",
+  },
+  "canvas.align.middleY": {
+    en: "Align vertical middles", ko: "세로 가운데 맞춤", ja: "上下中央揃え", zh: "垂直居中对齐",
+    hi: "ऊर्ध्वाधर मध्य संरेखित करें", es: "Centrar verticalmente", fr: "Centrer verticalement", ar: "محاذاة المنتصف رأسيًا",
+    pt: "Centralizar verticalmente", ru: "По центру по вертикали", tr: "Dikey ortala", de: "Vertikal zentrieren",
+    vi: "Căn giữa dọc",
+  },
+  "canvas.align.bottom": {
+    en: "Align bottom", ko: "아래쪽 맞춤", ja: "下揃え", zh: "底端对齐",
+    hi: "नीचे संरेखित करें", es: "Alinear abajo", fr: "Aligner en bas", ar: "محاذاة للأسفل",
+    pt: "Alinhar à base", ru: "По нижнему краю", tr: "Alta hizala", de: "Unten ausrichten",
+    vi: "Căn dưới",
+  },
+  "canvas.align.distH": {
+    en: "Distribute horizontally", ko: "가로 간격 균등 분배", ja: "左右に等間隔で配置", zh: "水平分布",
+    hi: "क्षैतिज रूप से समान वितरित करें", es: "Distribuir horizontalmente", fr: "Répartir horizontalement", ar: "توزيع أفقي",
+    pt: "Distribuir horizontalmente", ru: "Распределить по горизонтали", tr: "Yatay dağıt", de: "Horizontal verteilen",
+    vi: "Phân bố ngang",
+  },
+  "canvas.align.distV": {
+    en: "Distribute vertically", ko: "세로 간격 균등 분배", ja: "上下に等間隔で配置", zh: "垂直分布",
+    hi: "ऊर्ध्वाधर रूप से समान वितरित करें", es: "Distribuir verticalmente", fr: "Répartir verticalement", ar: "توزيع رأسي",
+    pt: "Distribuir verticalmente", ru: "Распределить по вертикали", tr: "Dikey dağıt", de: "Vertikal verteilen",
+    vi: "Phân bố dọc",
+  },
+  "canvas.align.sameW": {
+    en: "Same width", ko: "너비 같게", ja: "幅をそろえる", zh: "宽度相同",
+    hi: "समान चौड़ाई", es: "Mismo ancho", fr: "Même largeur", ar: "نفس العرض",
+    pt: "Mesma largura", ru: "Одинаковая ширина", tr: "Aynı genişlik", de: "Gleiche Breite",
+    vi: "Cùng chiều rộng",
+  },
+  "canvas.align.sameH": {
+    en: "Same height", ko: "높이 같게", ja: "高さをそろえる", zh: "高度相同",
+    hi: "समान ऊँचाई", es: "Misma altura", fr: "Même hauteur", ar: "نفس الارتفاع",
+    pt: "Mesma altura", ru: "Одинаковая высота", tr: "Aynı yükseklik", de: "Gleiche Höhe",
+    vi: "Cùng chiều cao",
+  },
+  "canvas.align.grid": {
+    en: "Arrange in a grid", ko: "격자로 정렬", ja: "グリッドに並べる", zh: "排列为网格",
+    hi: "ग्रिड में व्यवस्थित करें", es: "Ordenar en cuadrícula", fr: "Disposer en grille", ar: "ترتيب في شبكة",
+    pt: "Organizar em grade", ru: "Расположить сеткой", tr: "Izgara olarak düzenle", de: "Im Raster anordnen",
+    vi: "Sắp xếp theo lưới",
+  },
   // ── Browser pane ────────────────────────────────────────────────
   "browser.back": {
     en: "Back", ko: "뒤로", ja: "戻る", zh: "后退",

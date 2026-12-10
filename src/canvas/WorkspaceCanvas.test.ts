@@ -489,3 +489,92 @@ describe("minimap", () => {
     }
   });
 });
+
+describe("selection", () => {
+  const down = (target: Element, init: MouseEventInit = {}): void => {
+    target.dispatchEvent(new MouseEvent("pointerdown", { button: 0, bubbles: true, cancelable: true, ...init }));
+  };
+  const barOf = (c: WorkspaceCanvas, id: string): Element => c.panelFrame(id)!.querySelector(".canvas-panel__bar")!;
+  const three = (): WorkspaceCanvas => {
+    addPanel(ws, spec("a"), { x: 0, y: 0, w: 400, h: 200 });
+    addPanel(ws, spec("b"), { x: 600, y: 0, w: 400, h: 200 });
+    addPanel(ws, spec("w"), { x: 0, y: 400, w: 400, h: 200 });
+    return make();
+  };
+
+  it("shift+click on a title bar toggles; plain click on the background clears", () => {
+    const c = three();
+    down(barOf(c, "a"), { shiftKey: true });
+    down(barOf(c, "b"), { shiftKey: true });
+    expect(c.selectedIds()).toEqual(["a", "b"]);
+    expect(c.panelFrame("a")!.classList.contains("canvas-panel--selected")).toBe(true);
+    expect(c.element.querySelector(".canvas__align")).not.toBeNull();
+    down(barOf(c, "a"), { shiftKey: true });
+    expect(c.selectedIds()).toEqual(["b"]);
+    expect(c.element.querySelector(".canvas__align")).toBeNull();
+    down(c.element);
+    expect(c.selectedIds()).toEqual([]);
+  });
+
+  it("a plain press on a panel outside the selection clears it; closed panels are dropped", () => {
+    const c = three();
+    down(barOf(c, "a"), { shiftKey: true });
+    down(barOf(c, "b"), { shiftKey: true });
+    removePanel(ws, "b");
+    c.sync();
+    expect(c.selectedIds()).toEqual(["a"]);
+    down(barOf(c, "w"));
+    expect(c.selectedIds()).toEqual([]);
+  });
+
+  it("dragging a selected bar moves the whole selection and emits geometry", () => {
+    const c = three();
+    down(barOf(c, "a"), { shiftKey: true });
+    down(barOf(c, "b"), { shiftKey: true });
+    const geo = vi.fn();
+    c.onGeometryChange(geo);
+    down(barOf(c, "a"), { clientX: 10, clientY: 10 });
+    window.dispatchEvent(new MouseEvent("pointermove", { buttons: 1, clientX: 90, clientY: 50 }));
+    window.dispatchEvent(new MouseEvent("pointerup", { clientX: 90, clientY: 50 }));
+    document.body.click(); // consumes the click swallowed after a drag
+    expect(geo).toHaveBeenCalled();
+    const a = findPanel(ws, "a")!;
+    const b = findPanel(ws, "b")!;
+    expect(b.x - a.x).toBe(600);
+    expect(a.x).toBeGreaterThan(0);
+    expect(findPanel(ws, "w")!.x).toBe(0);
+    expect(host.persist).toHaveBeenCalled();
+  });
+
+  it("align bar button applies the action with one save", () => {
+    const c = three();
+    for (const id of ["a", "b", "w"]) down(barOf(c, id), { shiftKey: true });
+    (host.persist as any).mockClear();
+    expect(c.selectedIds()).toEqual(["a", "b", "w"]);
+    const btn = c.element.querySelector<HTMLButtonElement>('[data-align="left"]')!;
+    btn.click();
+    expect(["a", "b", "w"].map((id) => findPanel(ws, id)!.x)).toEqual([0, 0, 0]);
+    expect(host.persist).toHaveBeenCalledTimes(1);
+  });
+
+  it("Escape clears the selection", () => {
+    const c = three();
+    Object.defineProperty(c.element, "getClientRects", { value: () => [{}] });
+    down(barOf(c, "a"), { shiftKey: true });
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(c.selectedIds()).toEqual([]);
+  });
+
+  it("shift+drag on the empty canvas selects the panels it touches", () => {
+    const c = three();
+    c.element.getBoundingClientRect = () => ({ left: 0, top: 0, right: 1600, bottom: 900, width: 1600, height: 900, x: 0, y: 0, toJSON() {} }) as DOMRect;
+    down(c.element, { shiftKey: true, clientX: 500, clientY: 300 });
+    window.dispatchEvent(new MouseEvent("pointermove", { buttons: 1, clientX: 100, clientY: 100 }));
+    expect(c.selectedIds()).toEqual(["a"]);
+    window.dispatchEvent(new MouseEvent("pointermove", { buttons: 1, clientX: 100, clientY: 450 }));
+    window.dispatchEvent(new MouseEvent("pointerup", { clientX: 100, clientY: 450 }));
+    expect(c.selectedIds()).toEqual(["a", "w"]);
+    expect(c.element.querySelector(".canvas__band")).toBeNull();
+    expect(c.view()).toEqual({ pan_x: 0, pan_y: 0, zoom: 1 });
+  });
+});

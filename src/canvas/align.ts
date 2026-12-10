@@ -111,3 +111,20 @@ export function moveGroup(
   const oy = s.rect.y - b.y;
   return { rects: starts.map((r) => ({ ...r, x: r.x + ox, y: r.y + oy })), guides: s.guides };
 }
+
+export type AlignAction =
+  | "left" | "centerX" | "right" | "top" | "middleY" | "bottom"
+  | "distH" | "distV" | "sameW" | "sameH" | "grid";
+
+export const ALIGN_ACTIONS: readonly AlignAction[] =
+  ["left", "centerX", "right", "top", "middleY", "bottom", "distH", "distV", "sameW", "sameH", "grid"];
+
+const FNS: Record<AlignAction, (rs: readonly Rect[]) => Rect[]> = {
+  left: alignLeft, centerX: alignCenterX, right: alignRight, top: alignTop, middleY: alignMiddleY,
+  bottom: alignBottom, distH: distributeH, distV: distributeV, sameW: sameWidth, sameH: sameHeight, grid: arrangeGrid,
+};
+
+/** Selection size an action needs (distribute wants 3+). */
+export const alignMinCount = (a: AlignAction): number => (a === "distH" || a === "distV" ? 3 : 2);
+
+export const runAlign = (a: AlignAction, rs: readonly Rect[]): Rect[] => FNS[a](rs);

@@ -7,6 +7,7 @@ import { api, errorKind, gitApi } from "../ipc/bridge";
 import { openDiffReview } from "../diff/DiffReview";
 import { openFanoutCompare } from "../fanout/FanoutCompare";
 import { toggleAutoContinue } from "../autocontinue/control";
+import { ALIGN_ACTIONS } from "../canvas/align";
 
 export interface CommandDef {
   id: string;
@@ -159,6 +160,11 @@ export function builtinCommands(manager: WorkspaceManager): CommandDef[] {
       keybinding: "Ctrl+0",
       action: () => manager.resetZoomOrFont(),
     },
+    ...ALIGN_ACTIONS.map((action): CommandDef => ({
+      id: `canvas.align.${action}`,
+      label: () => t(`canvas.align.${action}`),
+      action: () => manager.alignSelection(action),
+    })),
     {
       id: "canvas.zoomReset",
       label: () => t("canvas.zoomReset"),

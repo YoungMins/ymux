@@ -11,10 +11,11 @@ import type { Pane } from "../layout/Pane";
 import { Minimap } from "./Minimap";
 import { viewCenteredOn } from "./minimapModel";
 import { applyCanvasSurface } from "./surface";
+import { ALIGN_ACTIONS, alignMinCount, moveGroup, runAlign, type AlignAction } from "./align";
 import {
   FALLBACK_AREA, ensureVisible as ensureVisibleView, insideArea, isCard, normalizeView, panBy,
   rectToScreen, resizeRect, screenToWorld, viewportCenterWorld, worldToScreen, zoomAt,
-  snapMove, snapResize,
+  snapResize,
   type Edge, type Point, type Rect, type SnapGuide, type Size,
 } from "./geometry";
 import { findPanel, panelList, raisePanel, setPanelRect } from "./panels";
@@ -37,6 +38,10 @@ const BAR_H = 22;
 const EDGES: Edge[] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
 const WHEEL_END_MS = 150;
 const DRAG_SLOP = 3;
+const ALIGN_GLYPH: Record<AlignAction, string> = {
+  left: "\u21E4", centerX: "\u2194", right: "\u21E5", top: "\u2912", middleY: "\u2195", bottom: "\u2913",
+  distH: "\u21FF", distV: "\u21F3", sameW: "W=", sameH: "H=", grid: "\u25A6",
+};
 const RETRY_MS = 200;
 const RETRY_MAX = 20;
 const FULLSCREEN_Z = "1000000";
@@ -94,6 +99,10 @@ export class WorkspaceCanvas {
   private wheelTimer: ReturnType<typeof setTimeout> | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private spaceDown = false;
+  /** Runtime-only multi-selection (this canvas = one workspace); closed panels are dropped on sync. */
+  private readonly selected = new Set<Uuid>();
+  private alignBar: HTMLElement | null = null;
+  private band: HTMLElement | null = null;
   private disposed = false;
   /** Re-runs the active move/resize snap with the last pointer position (Alt or zoom changed). */
   private redoSnap: ((alt: boolean | null) => void) | null = null;
@@ -378,6 +387,7 @@ export class WorkspaceCanvas {
       this.frameGestures.get(id)?.();
       f.el.remove();
       this.frames.delete(id);
+      this.selected.delete(id);
       if (this.fs === id) {
         this.fs = null;
         fsClosed = true;
@@ -426,9 +436,18 @@ export class WorkspaceCanvas {
     const paused = pane?.setCanvasLive ? el("div", "canvas-panel__paused", root) : null;
     if (paused) paused.textContent = t("canvas.browserPaused");
 
-    root.addEventListener("pointerdown", () => this.focusPanel(id), true);
+    root.addEventListener("pointerdown", (ev) => {
+      this.focusPanel(id);
+      // A plain press on a panel outside the selection ends the selection.
+      if (!ev.shiftKey && !hasMod(ev) && !this.selected.has(id)) this.clearSelection();
+    }, true);
     bar.addEventListener("pointerdown", (ev) => {
       if ((ev.target as HTMLElement).closest("button")) return;
+      if (ev.button === 0 && (ev.shiftKey || hasMod(ev))) {
+        ev.preventDefault();
+        this.toggleSelection(id);
+        return;
+      }
       this.startMove(id, ev);
     });
     bar.addEventListener("contextmenu", (ev) => {
@@ -485,6 +504,7 @@ export class WorkspaceCanvas {
     }
     if (unmeasured) this.scheduleRetry();
     this.updateLive();
+    this.updateSelectionUi();
   }
 
   /** Returns true when a terminal was "unmeasured" and needs a retry. */
@@ -622,6 +642,12 @@ export class WorkspaceCanvas {
       bubble ? ev.button === 0 && onBackground
         : ev.button === 1 || (ev.button === 0 && this.spaceDown);
     if (!start) return;
+    if (bubble && ev.shiftKey) {
+      ev.preventDefault();
+      this.startBand(ev);
+      return;
+    }
+    if (bubble) this.clearSelection();
     if (!bubble || ev.button === 0) ev.preventDefault();
     if (!bubble) ev.stopPropagation();
     this.startPan(ev);
@@ -656,7 +682,13 @@ export class WorkspaceCanvas {
     const p = findPanel(this.ws, id);
     if (!p || ev.button !== 0 || this.fs === id) return;
     ev.preventDefault();
-    const start = { x: p.x, y: p.y, w: p.w, h: p.h };
+    // A selected panel drags the whole selection; anything else drags alone.
+    const ids = this.selected.has(id) && this.selected.size > 1 ? this.selectedIds() : [id];
+    const group = new Set(ids);
+    const starts = ids.map((gid) => {
+      const gp = findPanel(this.ws, gid)!;
+      return { x: gp.x, y: gp.y, w: gp.w, h: gp.h };
+    });
     const x0 = ev.clientX;
     const y0 = ev.clientY;
     let moved = false;
@@ -665,13 +697,13 @@ export class WorkspaceCanvas {
     const apply = (): void => {
       if (!moved) return;
       const z = this.view().zoom;
-      const f = this.frames.get(id);
-      const raw: Rect = {
-        x: start.x + (last.x - x0) / z, y: start.y + (last.y - y0) / z,
-        w: f ? f.drawn.w / z : start.w, h: f ? f.drawn.h / z : start.h,
-      };
-      const s = last.alt ? { rect: raw, guides: [] } : snapMove(raw, this.othersWorld(id), z);
-      setPanelRect(this.ws, id, { ...start, x: s.rect.x, y: s.rect.y });
+      // Snap on the drawn size (a pinned terminal box differs from the stored one).
+      const sized = starts.map((st, i) => {
+        const f = this.frames.get(ids[i]);
+        return f ? { ...st, w: f.drawn.w / z, h: f.drawn.h / z } : st;
+      });
+      const s = moveGroup(sized, (last.x - x0) / z, (last.y - y0) / z, this.othersWorld(group), z, last.alt);
+      ids.forEach((gid, i) => setPanelRect(this.ws, gid, { ...starts[i], x: s.rects[i].x, y: s.rects[i].y }));
       this.drawGuides(s.guides);
       this.layoutAll();
       this.emitGeometry();
@@ -730,7 +762,7 @@ export class WorkspaceCanvas {
     const apply = (): void => {
       const z = this.view().zoom;
       const raw = resizeRect(start, edge, (last.x - x0) / z, (last.y - y0) / z);
-      const s = last.alt ? { rect: raw, guides: [] } : snapResize(raw, edge, this.othersWorld(id), z);
+      const s = last.alt ? { rect: raw, guides: [] } : snapResize(raw, edge, this.othersWorld(new Set([id])), z);
       setPanelRect(this.ws, id, s.rect);
       this.drawGuides(s.guides);
       this.layoutAll();
@@ -755,13 +787,13 @@ export class WorkspaceCanvas {
   }
 
   /** Every other panel in world units, sized as drawn (empty behind a fullscreen panel). */
-  private othersWorld(excludeId: Uuid): Rect[] {
+  private othersWorld(exclude: ReadonlySet<Uuid>): Rect[] {
     if (this.fs) return [];
     const z = this.view().zoom;
     const out: Rect[] = [];
     for (const p of panelList(this.ws)) {
       const f = this.frames.get(p.spec.id);
-      if (p.spec.id === excludeId || !f) continue;
+      if (exclude.has(p.spec.id) || !f) continue;
       out.push({ x: p.x, y: p.y, w: f.drawn.w / z, h: f.drawn.h / z });
     }
     return out;
@@ -811,6 +843,9 @@ export class WorkspaceCanvas {
 
   private onKey(ev: KeyboardEvent, down: boolean): void {
     if (ev.key === "Alt") this.redoSnap?.(down);
+    if (down && ev.key === "Escape" && this.selected.size > 0 && !inTextInput() && this.element.getClientRects().length > 0) {
+      this.clearSelection();
+    }
     if (ev.code !== "Space" || hasMod(ev)) return;
     if (down) {
       if (this.spaceDown) {
@@ -838,6 +873,128 @@ export class WorkspaceCanvas {
   private setSpace(on: boolean): void {
     this.spaceDown = on;
     this.element.classList.toggle("canvas--space", on);
+  }
+
+  // ----- selection -------------------------------------------------------
+
+  /** Selected panels that still exist, in panel order. */
+  selectedIds(): Uuid[] {
+    return panelList(this.ws).map((p) => p.spec.id).filter((id) => this.selected.has(id));
+  }
+
+  setSelection(ids: Iterable<Uuid>): void {
+    this.selected.clear();
+    for (const id of ids) if (this.frames.has(id)) this.selected.add(id);
+    this.updateSelectionUi();
+  }
+
+  toggleSelection(id: Uuid): void {
+    if (!this.frames.has(id)) return;
+    if (!this.selected.delete(id)) this.selected.add(id);
+    this.updateSelectionUi();
+  }
+
+  clearSelection(): void {
+    if (this.selected.size === 0) return;
+    this.selected.clear();
+    this.updateSelectionUi();
+  }
+
+  private updateSelectionUi(): void {
+    for (const id of [...this.selected]) if (!this.frames.has(id)) this.selected.delete(id);
+    for (const [id, f] of this.frames) f.el.classList.toggle("canvas-panel--selected", this.selected.has(id));
+    this.updateAlignBar();
+  }
+
+  /** Floating bar above the selection's bounding box (screen space). */
+  private updateAlignBar(): void {
+    const ids = this.selectedIds();
+    if (ids.length < 2 || this.fs !== null) {
+      this.alignBar?.remove();
+      this.alignBar = null;
+      return;
+    }
+    if (!this.alignBar) {
+      const bar = el("div", "canvas__align", this.element);
+      bar.addEventListener("pointerdown", (e) => e.stopPropagation());
+      for (const a of ALIGN_ACTIONS) {
+        const b = el("button", "canvas__align-btn", bar);
+        b.type = "button";
+        b.dataset.align = a;
+        b.textContent = ALIGN_GLYPH[a];
+        b.title = t(`canvas.align.${a}`);
+        b.addEventListener("click", () => this.alignSelection(a));
+      }
+      this.alignBar = bar;
+    }
+    const rects = ids.map((id) => this.frames.get(id)!.drawn);
+    const x = Math.min(...rects.map((r) => r.x));
+    const y = Math.min(...rects.map((r) => r.y));
+    this.alignBar.style.left = `${Math.max(4, x)}px`;
+    this.alignBar.style.top = `${Math.max(4, y - 34)}px`;
+    for (const b of this.alignBar.querySelectorAll<HTMLButtonElement>("button")) {
+      b.disabled = ids.length < alignMinCount(b.dataset.align as AlignAction);
+    }
+  }
+
+  /** Apply one align / arrange action to the selection: one save. */
+  alignSelection(action: AlignAction): void {
+    const ids = this.selectedIds();
+    if (this.fs !== null || ids.length < alignMinCount(action)) return;
+    const z = this.view().zoom;
+    const before = ids.map((id) => {
+      const p = findPanel(this.ws, id)!;
+      const f = this.frames.get(id)!;
+      return { x: p.x, y: p.y, w: f.drawn.w / z, h: f.drawn.h / z };
+    });
+    const after = runAlign(action, before);
+    const resized: Uuid[] = [];
+    ids.forEach((id, i) => {
+      setPanelRect(this.ws, id, after[i]);
+      if (after[i].w !== before[i].w || after[i].h !== before[i].h) resized.push(id);
+    });
+    if (resized.length > 0) this.refitPanels(resized);
+    else {
+      this.layoutAll();
+      this.emitGeometry();
+    }
+    this.host.persist();
+  }
+
+  /** Shift+drag on empty canvas: panels the rectangle touches join the selection. */
+  private startBand(ev: PointerEvent): void {
+    if (this.band) return;
+    const o = this.element.getBoundingClientRect();
+    const base = new Set(this.selected);
+    const x0 = ev.clientX - o.left;
+    const y0 = ev.clientY - o.top;
+    const band = el("div", "canvas__band", this.element);
+    this.band = band;
+    let moved = false;
+    this.follow(
+      (m) => {
+        const x1 = m.clientX - o.left;
+        const y1 = m.clientY - o.top;
+        if (Math.abs(x1 - x0) + Math.abs(y1 - y0) > DRAG_SLOP) moved = true;
+        const r: Rect = { x: Math.min(x0, x1), y: Math.min(y0, y1), w: Math.abs(x1 - x0), h: Math.abs(y1 - y0) };
+        band.style.left = `${r.x}px`;
+        band.style.top = `${r.y}px`;
+        band.style.width = `${r.w}px`;
+        band.style.height = `${r.h}px`;
+        const hit = new Set(base);
+        for (const [id, f] of this.frames) {
+          const d = f.drawn;
+          if (f.el.style.visibility === "hidden") continue;
+          if (d.x < r.x + r.w && d.x + d.w > r.x && d.y < r.y + r.h && d.y + d.h > r.y) hit.add(id);
+        }
+        this.setSelection(hit);
+      },
+      () => {
+        band.remove();
+        this.band = null;
+        if (moved) swallowNextClick();
+      },
+    );
   }
 
   dispose(): void {
