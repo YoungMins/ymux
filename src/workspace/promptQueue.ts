@@ -118,20 +118,24 @@ export class PromptQueues {
   }
 
   /// Drop the prompt at `index`. A prompt being delivered right now (index 0
-  /// while pending) can no longer be taken back.
-  remove(id: Uuid, index: number): boolean {
+  /// while pending) can no longer be taken back. Returns null when nothing
+  /// was dropped, else the dropped prompt's tags (empty when untagged).
+  remove(id: Uuid, index: number): string[] | null {
     const e = this.panes.get(id);
-    if (!e || index < 0 || index >= e.items.length) return false;
-    if (e.pending && index === 0) return false;
-    e.items.splice(index, 1);
-    return true;
+    if (!e || index < 0 || index >= e.items.length) return null;
+    if (e.pending && index === 0) return null;
+    const [it] = e.items.splice(index, 1);
+    return it.tag === undefined ? [] : [it.tag];
   }
 
-  /// Drop every prompt that is not mid-delivery.
-  clear(id: Uuid): void {
+  /// Drop every prompt that is not mid-delivery. Returns the dropped tags.
+  clear(id: Uuid): string[] {
     const e = this.panes.get(id);
-    if (!e) return;
-    e.items = e.pending ? e.items.slice(0, 1) : [];
+    if (!e) return [];
+    const keep = e.pending ? 1 : 0;
+    const gone = e.items.slice(keep);
+    e.items = e.items.slice(0, keep);
+    return gone.flatMap((i) => (i.tag === undefined ? [] : [i.tag]));
   }
 
   /// Drop every tagged prompt whose tag `pred` accepts, except one that is

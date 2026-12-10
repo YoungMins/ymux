@@ -30,6 +30,14 @@ function aToB(l: readonly AgentLink[] = links): Delivery {
 }
 
 describe("LinkRouter", () => {
+  it("start_keeps_the_rounds_of_a_link_in_another_running_chain", () => {
+    const two = withLink(withLink(withLink([], "A", "B", "L1"), "B", "A", "L2"), "C", "D", "L3");
+    aToB(two); // chain c1 runs A<->B, L1 has 1 round
+    expect(r.view("L1").rounds).toBe(1);
+    r.start("C", "Go", two);
+    expect(r.view("L1").rounds).toBe(1);
+    expect(r.view("L3")).toEqual({ rounds: 0, state: "idle" });
+  });
   it("ordinary_turn_forwards_nothing", () => {
     expect(r.turnEnded("A", links)).toEqual({ read: false });
   });

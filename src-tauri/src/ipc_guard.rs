@@ -93,14 +93,12 @@ pub fn forwarded_shortcut_key(
             "KeyN" => Some("n"),
             _ => None,
         },
-        // Ctrl+Shift+Z/P/R/E, Ctrl+Shift+[ / ], Ctrl+Shift+Tab.
+        // Ctrl+Shift+Z/P/R/E, Ctrl+Shift+Tab.
         (true, false) => match code {
             "KeyZ" => Some("Z"),
             "KeyP" => Some("P"),
             "KeyR" => Some("R"),
             "KeyE" => Some("E"),
-            "BracketLeft" => Some("{"),
-            "BracketRight" => Some("}"),
             "Tab" => Some("Tab"),
             _ => None,
         },
@@ -154,8 +152,6 @@ mod tests {
             ("KeyP", "P"),
             ("KeyR", "R"),
             ("KeyE", "E"),
-            ("BracketLeft", "{"),
-            ("BracketRight", "}"),
             ("Tab", "Tab"),
         ] {
             assert_eq!(forwarded_shortcut_key(code, true, true, false), Some(key));
@@ -163,6 +159,15 @@ mod tests {
         assert_eq!(
             forwarded_shortcut_key("Tab", true, false, false),
             Some("Tab")
+        );
+        // The tab shortcuts are gone: Ctrl+Shift+[ / ] are not forwarded.
+        assert_eq!(
+            forwarded_shortcut_key("BracketLeft", true, true, false),
+            None
+        );
+        assert_eq!(
+            forwarded_shortcut_key("BracketRight", true, true, false),
+            None
         );
     }
 

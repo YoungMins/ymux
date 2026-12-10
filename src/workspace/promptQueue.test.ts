@@ -113,15 +113,26 @@ describe("PromptQueues", () => {
     q.add("a", "one");
     q.add("a", "two");
     q.add("a", "three");
-    expect(q.remove("a", 1)).toBe(true);
+    expect(q.remove("a", 1)).toEqual([]);
     expect(q.list("a")).toEqual(["one", "three"]);
-    expect(q.remove("a", 9)).toBe(false);
+    expect(q.remove("a", 9)).toBeNull();
     q.claim("a", "ready", no, 0);
-    expect(q.remove("a", 0)).toBe(false);
+    expect(q.remove("a", 0)).toBeNull();
     q.clear("a");
     expect(q.list("a")).toEqual(["one"]);
     q.settle("a", "delivered", 1);
     expect(q.count("a")).toBe(0);
+  });
+
+  it("remove and clear return the tags of the dropped prompts", () => {
+    const q = new PromptQueues();
+    q.add("a", "one", "link:c1:L1:a");
+    q.add("a", "two");
+    q.add("a", "three", "link:c1:L2:a");
+    expect(q.remove("a", 0)).toEqual(["link:c1:L1:a"]);
+    q.add("a", "four", "link:c1:L3:a");
+    expect(q.clear("a").sort()).toEqual(["link:c1:L2:a", "link:c1:L3:a"]);
+    expect(q.clear("a")).toEqual([]);
   });
 
   it("forgetting a pane with items queued drops them and ignores a late settle", () => {

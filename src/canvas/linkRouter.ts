@@ -98,7 +98,24 @@ export class LinkRouter {
     const id = this.newId();
     this.chains.set(id, { id, members: new Set([paneId]), left: new Set() });
     this.chainOf.set(paneId, id);
-    for (const l of links) this.views.set(l.id, { rounds: 0, state: "idle" });
+    // Fresh caps only for the links this chain can reach; a link touching a
+    // pane of another running chain keeps its rounds.
+    const seen = new Set<Uuid>([paneId]);
+    const queue: Uuid[] = [paneId];
+    while (queue.length > 0) {
+      const from = queue.shift()!;
+      for (const l of outgoing(links, from)) {
+        const other = [l.from, l.to].some((p) => {
+          const c = this.chainOf.get(p);
+          return c !== undefined && c !== id;
+        });
+        if (!other) this.views.set(l.id, { rounds: 0, state: "idle" });
+        if (!seen.has(l.to)) {
+          seen.add(l.to);
+          queue.push(l.to);
+        }
+      }
+    }
     this.emit();
     return { text: withRules(prompt), tag: `link:${id}:start:${paneId}`, dropped };
   }

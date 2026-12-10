@@ -193,7 +193,18 @@ fn walk(src: &mut Src, agent: AgentKind, end: u64) -> Option<(String, u64, Strin
             usize::try_from(ls - lo).ok()?,
             usize::try_from(text_end - lo).ok()?,
         );
-        if let Some((ts, items)) = buf.get(a..z).and_then(|l| line_items(agent, l)) {
+        let line = buf.get(a..z);
+        let parsed = line.and_then(|l| line_items(agent, l));
+        // A non-blank line that does not parse could be the user turn that
+        // separates two runs: once the run has begun, stop rather than glue
+        // an older turn's text on.
+        if parsed.is_none()
+            && newest.is_some()
+            && line.is_some_and(|l| l.iter().any(|c| !c.is_ascii_whitespace()))
+        {
+            break;
+        }
+        if let Some((ts, items)) = parsed {
             let mut stop = false;
             for (idx, (role, text)) in items.into_iter().enumerate().rev() {
                 if role != "assistant" {

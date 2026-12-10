@@ -129,6 +129,21 @@ fn claude_answer_older_than_since_is_stale() {
 }
 
 #[test]
+fn an_unparseable_line_ends_the_run() {
+    let l = vec![
+        claude_user("one"),
+        claude_assistant("Old turn", T_MID),
+        "{not json".to_string(),
+        claude_assistant("New turn\n[ymux-reply: yes]", T_LAST),
+    ];
+    let (d, _) = claude_root(&l, "");
+    match run(&d, AgentKind::Claude, 0) {
+        LastAnswer::Answer { text, .. } => assert_eq!(text, "New turn\n[ymux-reply: yes]"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
 fn turn_still_running_is_stale() {
     let mut l = session();
     l.push(claude_tool_use(T_LAST));

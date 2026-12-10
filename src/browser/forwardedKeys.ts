@@ -34,8 +34,6 @@ const TABLE: Record<Mods, Record<string, string>> = {
     KeyP: "P",
     KeyR: "R",
     KeyE: "E",
-    BracketLeft: "{",
-    BracketRight: "}",
     Tab: "Tab",
   },
   "false,false": { Tab: "Tab" },

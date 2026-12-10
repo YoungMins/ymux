@@ -1062,6 +1062,7 @@ export class WorkspaceManager {
         this.forBroadcastTargets(spec.id, (p) => p.mirrorPaste(text));
         paneEvents.emit({ kind: "user-input", paneId: spec.id, at: Date.now() });
       },
+      onUserAction: () => this.emitUserInput(spec.id),
       persistScrollback: () => this.persistScrollback,
       bottomAnchor: () => this.bottomAnchor,
       onAcknowledged: () => {
@@ -1079,7 +1080,14 @@ export class WorkspaceManager {
         const prevStatus = this.paneStatus.get(spec.id) ?? "idle";
         this.paneStatus.set(spec.id, status);
         const now = Date.now();
-        if (codexTurnEnded(prevStatus, status, this._agents[spec.id]?.lead, this.rawDialog(spec.id, now))) {
+        const lead = this._agents[spec.id]?.lead;
+        // The screen is read only on a Codex process lead's running -> done transition.
+        const codexEnd =
+          lead?.kind === "codex" &&
+          lead.source === "process" &&
+          prevStatus === "running" &&
+          (status === "done" || status === "attention");
+        if (codexEnd && codexTurnEnded(prevStatus, status, lead, this.rawDialog(spec.id, now))) {
           paneEvents.emit({ kind: "agent-turn-ended", paneId: spec.id, agent: "codex", at: now });
         }
         this.statusSince.set(spec.id, Date.now());
@@ -2357,8 +2365,7 @@ export class WorkspaceManager {
 
   /// Keeps the agents' status and tool clocks (`agentClocks`) current. Called
   /// from `applyAgents` with the snapshot being replaced and the one replacing
-  /// it. `turnTransitions(prev, next)` (agentTiming) is the turn-end detector
-  /// the agent-links plan calls from here.
+  /// it. (Link turn ends come from `claudeTurnEnds`, also called in `applyAgents`.)
   private noteAgentTransitions(prev: AgentSnapshot, next: AgentSnapshot): void {
     const ids = new Set([...Object.keys(prev), ...Object.keys(next)]);
     for (const id of ids) {
@@ -2457,11 +2464,14 @@ export class WorkspaceManager {
       queued: (id) => this.promptQueues.count(id),
       enqueue: (id, text) => {
         if (this.promptQueues.add(id, text) < 0) return false;
+        this.emitUserInput(id);
         this.queueChanged(id);
         return true;
       },
-      send: (id, text, notAfterMs, images) =>
-        this.sendToPane(id, text, true, undefined, { from: null, kind: "prompt" }, false, notAfterMs, images),
+      send: (id, text, notAfterMs, images) => {
+        this.emitUserInput(id);
+        return this.sendToPane(id, text, true, undefined, { from: null, kind: "prompt" }, false, notAfterMs, images);
+      },
     };
   }
 
@@ -2497,17 +2507,22 @@ export class WorkspaceManager {
       list: () => this.promptQueues.list(paneId),
       add: (text) => {
         if (this.promptQueues.add(paneId, text) < 0) return false;
+        this.emitUserInput(paneId);
         this.queueChanged(paneId);
         // An idle agent takes it at once.
         this.pumpQueue(paneId);
         return true;
       },
       remove: (index) => {
-        if (this.promptQueues.remove(paneId, index)) this.queueChanged(paneId);
+        const tags = this.promptQueues.remove(paneId, index);
+        if (tags === null) return;
+        this.queueChanged(paneId);
+        this.announceNotSent(paneId, tags);
       },
       clear: () => {
-        this.promptQueues.clear(paneId);
+        const tags = this.promptQueues.clear(paneId);
         this.queueChanged(paneId);
+        this.announceNotSent(paneId, tags);
       },
       subscribe: (cb) => {
         this.queueListeners.add(cb);
@@ -2516,6 +2531,14 @@ export class WorkspaceManager {
         };
       },
     });
+  }
+
+  /// Tagged prompts the user took out of the queue were never delivered: tell
+  /// the router, which ends their chain (the same path as a dead head).
+  private announceNotSent(paneId: Uuid, tags: readonly string[]): void {
+    for (const tag of tags) {
+      paneEvents.emit({ kind: "tagged-prompt-delivered", paneId, tag, sent: false, at: Date.now() });
+    }
   }
 
   /// Queue a tagged prompt (an agent link's delivery). False when `paneId` is
@@ -2672,8 +2695,9 @@ export class WorkspaceManager {
     const pane = this.findPaneById(paneId);
     if (!(pane instanceof TerminalPane)) return;
     // A link hop whose chain ended (or whose pane the human took over) is never pasted.
-    const head = this.promptQueues.headTag(paneId);
-    if (head !== undefined && LinkRouter.isLinkTag(head) && !this.linkCtl.router.liveTag(head)) {
+    for (;;) {
+      const head = this.promptQueues.headTag(paneId);
+      if (head === undefined || !LinkRouter.isLinkTag(head) || this.linkCtl.router.liveTag(head)) break;
       this.dropTaggedPrompts((t) => t === head);
       paneEvents.emit({ kind: "tagged-prompt-delivered", paneId, tag: head, sent: false, at: Date.now() });
     }
@@ -2777,8 +2801,17 @@ export class WorkspaceManager {
     if (wsId === null || !this.broadcast.isOn(wsId)) return;
     for (const id of broadcastTargets(sourceId, this.broadcastPanes(wsId))) {
       const pane = this.findPaneById(id);
-      if (pane instanceof TerminalPane) fn(pane);
+      if (pane instanceof TerminalPane) {
+        fn(pane);
+        this.emitUserInput(id);
+      }
     }
+  }
+
+  /// A human drove `paneId` (typing, phone prompt/answer, broadcast, hot key,
+  /// drop, the queue dialog): it leaves any agent-link chain.
+  private emitUserInput(paneId: Uuid): void {
+    paneEvents.emit({ kind: "user-input", paneId, at: Date.now() });
   }
 
   // ── Pane badges (queued count, broadcast) ─────────────────────────────────
@@ -3359,7 +3392,7 @@ export class WorkspaceManager {
   /// re-checked against the same conditions right before it is written.
   ///
   /// `origin` says who the work came from and what kind it is. Nothing reads
-  /// it yet; the agent-links plan consumes it.
+  /// it; it is reserved for link deliveries.
   async sendToPane(
     paneId: Uuid,
     text: string,

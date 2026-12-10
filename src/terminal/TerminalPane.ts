@@ -115,6 +115,10 @@ export interface TerminalPaneOptions {
   onUserInput?: (data: string) => void;
   /// Text the user pasted into this pane (Ctrl+V, the menu's Paste).
   onUserPaste?: (text: string) => void;
+  /// A human action that writes to the PTY without passing xterm's onData and
+  /// is not mirrored by broadcast: a hot-key press, dropped paths, a menu key
+  /// typed from the phone.
+  onUserAction?: () => void;
 }
 
 /// Encodes a JS string into UTF-8 bytes for the PTY write pipe. ConPTY expects
@@ -1561,7 +1565,10 @@ export class TerminalPane implements Pane {
       initial: this.spec.hotkeys ?? [],
       initialBgColor: this.spec.bg_color ?? null,
       initialAccount: this.spec.account ?? "",
-      onSubmit: () => this.markSubmit(),
+      onSubmit: () => {
+        this.markSubmit();
+        this.opts.onUserAction?.();
+      },
       onChange: (next) => {
         this.spec = { ...this.spec, hotkeys: next };
         this.opts.onHotKeysChange?.(next);
@@ -1584,6 +1591,7 @@ export class TerminalPane implements Pane {
   typeText(text: string): void {
     if (!this.spawned || !text) return;
     void api.writePane(this.id, ENCODER.encode(text));
+    this.opts.onUserAction?.();
     // Text with its Enter is a prompt (a remote send); a menu key is not.
     if (text.length > 1 && text.endsWith("\r") && !text.startsWith("\x1b")) this.lastSentText = text.slice(0, -1);
   }

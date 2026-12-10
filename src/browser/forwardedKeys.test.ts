@@ -21,7 +21,8 @@ describe("forwardedKeyInit", () => {
     expect(forwardedKeyInit(p("Tab", true, false, false, "F"))?.key).toBe("Tab");
     expect(forwardedKeyInit(p("Digit3", true, false, true))?.key).toBe("3");
     expect(forwardedKeyInit(p("KeyN", true, false, true))?.key).toBe("n");
-    expect(forwardedKeyInit(p("BracketRight", true, true, false))?.key).toBe("}");
+    expect(forwardedKeyInit(p("BracketRight", true, true, false))).toBeNull();
+    expect(forwardedKeyInit(p("BracketLeft", true, true, false))).toBeNull();
     expect(forwardedKeyInit(p("Tab", true, true, false))?.key).toBe("Tab");
   });
 
