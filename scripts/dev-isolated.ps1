@@ -30,6 +30,9 @@ foreach ($name in @('NO_COLOR', 'FORCE_COLOR', 'CLAUDECODE', 'AI_AGENT', 'CLAUDE
     Remove-Item "Env:$name" -ErrorAction SilentlyContinue
 }
 Get-ChildItem Env: | Where-Object { $_.Name -like 'CLAUDE_CODE_*' } | ForEach-Object { Remove-Item "Env:$($_.Name)" }
+# A ymux pane's own identity (YMUX_PANE_ID, YMUX_HOOK_TOKEN, ...) must not leak into
+# the dev build's panes either: their hooks would reach the installed ymux with its token.
+Get-ChildItem Env: | Where-Object { $_.Name -like 'YMUX_*' -and $_.Name -notlike 'YMUX_DEV_*' } | ForEach-Object { Remove-Item "Env:$($_.Name)" }
 
 Set-Location $root
 pnpm tauri dev -c src-tauri/tauri.devbuild.conf.json
