@@ -17,8 +17,8 @@ pub const MAX_BYTES: u64 = 1024 * 1024;
 pub struct Entry {
     pub ts_ms: u64,
     pub device: String,
-    /// A fixed word: `list`, `peek`, `answer`, `interrupt`, `prompt`, `pair`,
-    /// `unpair`, `cap`, or `?`.
+    /// A fixed word: `list`, `peek`, `answer`, `interrupt`, `prompt`, `link`,
+    /// `pair`, `unpair`, `cap`, or `?`.
     pub op: &'static str,
     pub pane: String,
     /// `ok`, a protocol code (`bad_sig`, ...), or a short fixed reason.

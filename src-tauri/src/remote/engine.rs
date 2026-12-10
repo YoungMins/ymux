@@ -20,7 +20,9 @@ use super::clip;
 use super::keys::{self, Keypair, LinkKey};
 use super::pairing::{Decided, Pairing, Verdict, MAX_DEVICES, TTL_S};
 use super::panes::{Throttle, Tracker};
-use super::proto::{self, Cap, Code, Op, OpenBody, Request, ServerFrame, MAX_BODY, VERSION};
+use super::proto::{
+    self, Cap, Code, LinkAction, Op, OpenBody, Request, ServerFrame, MAX_BODY, VERSION,
+};
 use super::session::{Decision, Incoming, Opened, Sessions};
 use super::upload::{self, Answer as UpAnswer, Blob, Outcome, Part, Step, Uploads};
 use crate::config::model::RemoteDevice;
@@ -942,7 +944,15 @@ impl Engine {
             } => {
                 // A text that starts with `!` may be run as a shell command
                 // by an agent CLI, outside its permission rules. Never typed.
-                if let Request::Prompt { text, .. } = &request {
+                let typed = match &request {
+                    Request::Prompt { text, .. } => Some(text),
+                    Request::Link {
+                        action: LinkAction::Start { text },
+                        ..
+                    } => Some(text),
+                    _ => None,
+                };
+                if let Some(text) = typed {
                     if clip::starts_with_bang(text) {
                         self.reject_note(now, device_id, "refused");
                         let body = proto::reply_ok(re, json!({"result": "refused"}));
@@ -3350,6 +3360,61 @@ mod tests {
         // A bang later in the text is just text.
         let out = r.cmd(json!({"op":"prompt","pane":PANE,"text":"say hi!"}), NOW);
         assert!(has_request(&out));
+    }
+
+    #[test]
+    fn a_bang_link_start_is_refused_in_rust_without_asking_the_page() {
+        let mut r = Rig::new("prompt");
+        for text in ["!rm -rf /", "  \n\t!ls", "\u{200B}!x"] {
+            let out = r.cmd(
+                json!({"op":"link","pane":PANE,"action":"start","text":text}),
+                NOW,
+            );
+            assert!(!has_request(&out), "{text:?}");
+            assert_eq!(
+                r.reply(&out)["data"],
+                json!({"result":"refused"}),
+                "{text:?}"
+            );
+        }
+        let out = r.cmd(
+            json!({"op":"link","pane":PANE,"action":"start","text":"say hi!"}),
+            NOW,
+        );
+        assert!(has_request(&out));
+    }
+
+    #[test]
+    fn a_respond_device_sending_a_bang_start_is_forbidden_not_refused() {
+        let mut r = Rig::new("respond");
+        let out = r.cmd(
+            json!({"op":"link","pane":PANE,"action":"start","text":"!ls"}),
+            NOW,
+        );
+        assert!(!has_request(&out));
+        assert_eq!(r.opened(&out)[0]["code"], "forbidden");
+    }
+
+    #[test]
+    fn the_page_cannot_make_the_desktop_say_refused_for_link() {
+        let mut r = Rig::new("prompt");
+        let out = r.cmd(
+            json!({"op":"link","pane":PANE,"action":"start","text":"hi"}),
+            NOW,
+        );
+        let id = request_id(&out);
+        r.e.frontend_reply(id, &json!({"result":"refused"}), NOW);
+        let out = r.e.drain();
+        assert_eq!(r.reply(&out)["code"], "internal");
+    }
+
+    #[test]
+    fn an_accepted_link_write_has_its_own_audit_line() {
+        let mut r = Rig::new("respond");
+        let out = r.cmd(json!({"op":"link","pane":PANE,"action":"stop"}), NOW);
+        r.e.frontend_reply(request_id(&out), &json!({"result":"stopped"}), NOW + 1);
+        let a = audits(&r.e.drain());
+        assert_eq!((a[0].op, a[0].code, a[0].count), ("link", "ok", 1));
     }
 
     #[test]

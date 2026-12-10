@@ -289,12 +289,16 @@ impl Sessions {
                 _ => fail(Code::BadRequest),
             };
         };
-        match Cap::parse(&inc.device.cap) {
-            Some(cap) if cap >= op_known.needs() => {}
+        let cap = match Cap::parse(&inc.device.cap) {
+            Some(cap) if cap >= op_known.needs() => cap,
             _ => return fail(Code::Forbidden),
-        }
+        };
         // 6. The op's own fields.
         match proto::parse_request(&body.cmd) {
+            // `link` is the one op whose capability depends on its fields
+            // (start types a prompt, stop only interrupts), so the op's floor
+            // above is checked again against the parsed request.
+            Ok(request) if cap < request.needs() => fail(Code::Forbidden),
             Ok(request) => Decision::Allow {
                 re,
                 session,
@@ -552,12 +556,14 @@ mod tests {
                 json!({"op":"answer","pane":pane,"n":1,"label":"Yes","menu_id":"m1"}),
                 json!({"op":"interrupt","pane":pane}),
                 json!({"op":"prompt","pane":pane,"text":"hi","queue":false}),
+                json!({"op":"link","pane":pane,"action":"stop"}),
+                json!({"op":"link","pane":pane,"action":"start","text":"go"}),
             ]
         };
         for (cap, allowed) in [
-            ("view", [true, true, false, false, false]),
-            ("respond", [true, true, true, true, false]),
-            ("prompt", [true, true, true, true, true]),
+            ("view", [true, true, false, false, false, false, false]),
+            ("respond", [true, true, true, true, false, true, false]),
+            ("prompt", [true, true, true, true, true, true, true]),
         ] {
             for (i, cmd) in all(PANE).into_iter().enumerate() {
                 let mut r = rig(cap);
@@ -570,6 +576,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn link_capability_depends_on_the_action() {
+        let bad = json!({"op":"link","pane":PANE,"action":"start","text":""});
+        let mut r = rig("respond");
+        let b = r.body(1, bad.clone());
+        assert_eq!(code(&r.run(&b)), Some(Code::BadRequest));
+        let mut r = rig("view");
+        let b = r.body(1, bad);
+        assert_eq!(code(&r.run(&b)), Some(Code::Forbidden));
     }
 
     #[test]
