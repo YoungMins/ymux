@@ -360,6 +360,22 @@ fn agy_last_answer_is_the_final_planner_response() {
 }
 
 #[test]
+fn agy_answer_stamped_with_its_turn_start_counts_for_a_prompt_sent_that_second() {
+    // agy stamps the whole turn with the second it took the prompt.
+    let l = vec![agy_user("go", A_USER), agy_answer("Done", A_USER)];
+    let (d, _) = agy_root(&l, None);
+    match run(&d, AgentKind::Agy, ms(A_USER) + 700) {
+        LastAnswer::Answer { text, .. } => assert_eq!(text, "Done"),
+        other => panic!("{other:?}"),
+    }
+    // An answer from a turn that began seconds before the prompt is old.
+    assert_eq!(
+        run(&d, AgentKind::Agy, ms(A_USER) + 3000),
+        LastAnswer::Stale
+    );
+}
+
+#[test]
 fn agy_long_answer_keeps_its_tag_from_the_full_transcript() {
     let long = format!("{}\n[ymux-reply: yes]", "x".repeat(5000));
     let cut: String = long.chars().take(2600).collect();
@@ -430,13 +446,15 @@ fn agy_unfinished_step_is_stale() {
 }
 
 #[test]
+// agy stamps a whole turn with its start second: the same second (and the
+// one before, as slack) still counts; two seconds later does not.
 fn agy_whole_second_timestamps_against_since() {
     let (d, _) = agy_root(&agy_session(), None);
     assert!(matches!(
         run(&d, AgentKind::Agy, ms(A_LAST)),
         LastAnswer::Answer { .. }
     ));
-    assert_eq!(run(&d, AgentKind::Agy, ms(A_LAST) + 1), LastAnswer::Stale);
+    assert_eq!(run(&d, AgentKind::Agy, ms(A_LAST) + 2001), LastAnswer::Stale);
     let (d, _) = agy_root(
         &[
             agy_user("one", A_USER),

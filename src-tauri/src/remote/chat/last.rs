@@ -171,7 +171,9 @@ pub fn last_answer(
         return LastAnswer::Stale;
     };
     match walk(&mut src, b.agent, end) {
-        Some((run, at_ms, id)) if at_ms != 0 && at_ms >= since_ms && !run.is_empty() => {
+        Some((run, at_ms, id))
+            if at_ms != 0 && at_ms >= answer_floor(b.agent, since_ms) && !run.is_empty() =>
+        {
             let (text, truncated) = cap_answer(&run);
             LastAnswer::Answer {
                 text,
@@ -181,6 +183,19 @@ pub fn last_answer(
             }
         }
         _ => LastAnswer::Stale,
+    }
+}
+
+/// The oldest answer stamp that still counts as newer than `since_ms`.
+/// agy stamps every step of a turn with the turn's start (the moment it took
+/// the prompt), in whole seconds, so its answer to a prompt pasted at
+/// `since_ms` carries a stamp at or just below it: compare against the
+/// whole second, less one second of slack. An answer of an earlier turn is
+/// stamped at that turn's start and stays below.
+fn answer_floor(agent: AgentKind, since_ms: u64) -> u64 {
+    match agent {
+        AgentKind::Agy => (since_ms - since_ms % 1000).saturating_sub(1000),
+        _ => since_ms,
     }
 }
 
