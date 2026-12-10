@@ -18,7 +18,7 @@
 // Pure (the random source is injectable): `remoteOps.ts` / `remoteWiring.ts`
 // and `WorkspaceManager` call it.
 
-import { menuOptions } from "../office/peekKeys";
+import { menuOptions } from "../terminal/menuDetect";
 import type { Agent, AgentSnapshot } from "../types";
 
 /// 22 chars of `[A-Za-z0-9_-]`, from the OS random source. Fits the

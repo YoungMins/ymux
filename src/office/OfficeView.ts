@@ -39,7 +39,7 @@ import { petErrand, petsFor, type PetLobby, type PetSpot } from "./petModel";
 import type { PetSpecies } from "./hiPets";
 import type { LogEntry } from "./officeLog";
 import { getLang } from "../i18n/i18n";
-import { menuQuestion } from "./peekKeys";
+import { menuQuestion } from "../terminal/menuDetect";
 import { kindName } from "./officeModel";
 import { onOfficeMessage, type OfficeMessage } from "./officeEvents";
 import { THEME_ICONS, THEME_IDS, loadFloorTheme, loadTheme, saveFloorTheme, type ThemeId } from "./themes";

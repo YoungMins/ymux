@@ -6,7 +6,7 @@
 // Nothing here focuses a pane, switches workspace or waits for a frame, so it
 // works for a pane of a background workspace and with the window in the tray.
 
-import { menuOptions, menuQuestion, sameOption } from "../office/peekKeys";
+import { menuOptions, menuQuestion, sameOption } from "../terminal/menuDetect";
 import type { AgentPhase } from "../workspace/promptQueue";
 import type { RemotePane, RemoteRequest, Uuid } from "../types";
 import { MenuIds, menuBlock, menuFingerprint, type Gens } from "./menuId";

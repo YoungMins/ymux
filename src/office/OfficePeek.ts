@@ -7,7 +7,8 @@
 import type { Uuid } from "../types";
 import type { PaneStatus } from "../terminal/paneStatus";
 import { t } from "../i18n/i18n";
-import { PEEK_KEYS, directKey, menuOptions, sameOption, type MenuOption, type PeekKey } from "./peekKeys";
+import { PEEK_KEYS, directKey, type PeekKey } from "./peekKeys";
+import { menuOptions, sameOption, type MenuOption } from "../terminal/menuDetect";
 
 export type PeekSendResult = "sent" | "blocked" | "multiline" | "failed" | "gone";
 

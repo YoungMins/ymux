@@ -5,7 +5,7 @@
 
 import type { Uuid } from "../types";
 import { remainingQuota, type ProviderUsage } from "../tokenmonitor/model";
-import { menuOptions, type MenuOption } from "./peekKeys";
+import { menuOptions, type MenuOption } from "../terminal/menuDetect";
 import type { Point, Rect } from "./officeModel";
 
 /// A pane whose agent waits for the user.

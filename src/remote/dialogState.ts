@@ -4,7 +4,7 @@
 // debounce that keeps one odd frame from flipping a pane's status.
 
 import { dropEchoRows, STRONG } from "../fanout/blockingScreen";
-import { findMenu } from "../office/peekKeys";
+import { findMenu } from "../terminal/menuDetect";
 
 /// Rows from the bottom a dialog must be in. A menu answered a while ago is
 /// still in the scrollback; only the last rows are the live screen.
