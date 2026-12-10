@@ -156,6 +156,12 @@ body,
   /* Above every panel (z < FULLSCREEN_Z 1000000), below the toolbar (2000000). */
   z-index: 1500000;
 }
+.canvas-snap-guide {
+  stroke: var(--status-attention, #f59e0b);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+  pointer-events: none;
+}
 
 .canvas__toolbar {
   position: absolute;

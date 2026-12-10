@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PaneSpec, Workspace } from "../types";
-import { addPanel, removePanel, setPanelRect } from "./panels";
+import { addPanel, findPanel, removePanel, setPanelRect } from "./panels";
 import { WorkspaceCanvas, type CanvasHost } from "./WorkspaceCanvas";
 
 type FakePane = {
@@ -259,6 +259,67 @@ describe("WorkspaceCanvas", () => {
     expect(a.scheduleFit).toHaveBeenCalledWith();
     expect(c.panelFrame("a")!.classList.contains("canvas-panel--fullscreen")).toBe(false);
     expect(c.panelFrame("a")!.style.visibility).toBe("hidden");
+  });
+
+  describe("snapping", () => {
+    const guides = (c: WorkspaceCanvas): number => c.overlay.querySelectorAll("line.canvas-snap-guide").length;
+    const down = (el: Element, x: number, y: number): void => {
+      el.dispatchEvent(new MouseEvent("pointerdown", { button: 0, bubbles: true, cancelable: true, clientX: x, clientY: y }));
+    };
+    const moveTo = (x: number, y: number, alt = false): void => {
+      window.dispatchEvent(new MouseEvent("pointermove", { buttons: 1, clientX: x, clientY: y, altKey: alt }));
+    };
+    const setup = (second = true): WorkspaceCanvas => {
+      panes.set("a", fake("a", "plain"));
+      addPanel(ws, spec("a"), { x: 0, y: 0, w: 400, h: 200 });
+      if (second) addPanel(ws, spec("b"), { x: 500, y: 0, w: 400, h: 200 });
+      return make();
+    };
+    const bar = (c: WorkspaceCanvas): Element => c.panelFrame("a")!.querySelector(".canvas-panel__bar")!;
+    const ax = (): number => findPanel(ws, "a")!.x;
+
+    it("move_snaps_to_neighbour_edge", () => {
+      const c = setup();
+      down(bar(c), 10, 10);
+      moveTo(106, 10);
+      expect(ax()).toBe(100);
+      expect(guides(c)).toBeGreaterThan(0);
+      window.dispatchEvent(new MouseEvent("pointerup", { clientX: 106, clientY: 10 }));
+      expect(guides(c)).toBe(0);
+    });
+
+    it("alt_bypasses_snapping", () => {
+      const c = setup();
+      down(bar(c), 10, 10);
+      moveTo(106, 10, true);
+      expect(ax()).toBe(96);
+      expect(guides(c)).toBe(0);
+    });
+
+    it("resize_snaps_east_edge", () => {
+      const c = setup();
+      down(c.panelFrame("a")!.querySelector(".canvas-panel__handle--e")!, 400, 100);
+      moveTo(497, 100);
+      const a = findPanel(ws, "a")!;
+      expect(a.x + a.w).toBe(500);
+    });
+
+    it("cancelled_gesture_clears_guides", () => {
+      const c = setup();
+      down(bar(c), 10, 10);
+      moveTo(106, 10);
+      expect(guides(c)).toBeGreaterThan(0);
+      window.dispatchEvent(new Event("blur"));
+      expect(guides(c)).toBe(0);
+    });
+
+    it("move_does_not_snap_to_itself", () => {
+      const c = setup(false);
+      down(bar(c), 10, 10);
+      moveTo(23, 13);
+      const a = findPanel(ws, "a")!;
+      expect([a.x, a.y]).toEqual([16, 0]);
+    });
   });
 
   it("refitAll refits shown panels, pinned at zoom != 1, skipping cards and hidden ones", () => {

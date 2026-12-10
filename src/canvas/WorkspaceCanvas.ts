@@ -11,7 +11,8 @@ import type { Pane } from "../layout/Pane";
 import {
   FALLBACK_AREA, ensureVisible as ensureVisibleView, insideArea, isCard, normalizeView, panBy,
   rectToScreen, resizeRect, screenToWorld, viewportCenterWorld, worldToScreen, zoomAt,
-  type Edge, type Point, type Rect, type Size,
+  snapMove, snapResize,
+  type Edge, type Point, type Rect, type SnapGuide, type Size,
 } from "./geometry";
 import { findPanel, panelList, raisePanel, setPanelRect } from "./panels";
 
@@ -80,6 +81,7 @@ export class WorkspaceCanvas {
   private readonly geoCbs = new Set<() => void>();
   private readonly zoomBtn: HTMLButtonElement;
   private fs: Uuid | null = null;
+  private guideLayer: SVGGElement | null = null;
   private panning = false;
   private wheeling = false;
   private wheelTimer: ReturnType<typeof setTimeout> | null = null;
@@ -616,17 +618,23 @@ export class WorkspaceCanvas {
     const x0 = ev.clientX;
     const y0 = ev.clientY;
     let moved = false;
+    const others = this.othersWorld(id);
     this.follow(
       (m) => {
         const z = this.view().zoom;
         const dx = m.clientX - x0;
         const dy = m.clientY - y0;
         if (Math.abs(dx) + Math.abs(dy) > DRAG_SLOP) moved = true;
-        setPanelRect(this.ws, id, { ...start, x: start.x + dx / z, y: start.y + dy / z });
+        const f = this.frames.get(id);
+        const raw: Rect = { x: start.x + dx / z, y: start.y + dy / z, w: f ? f.drawn.w / z : start.w, h: f ? f.drawn.h / z : start.h };
+        const s = m.altKey ? { rect: raw, guides: [] } : snapMove(raw, others, z);
+        setPanelRect(this.ws, id, { ...start, x: s.rect.x, y: s.rect.y });
+        this.drawGuides(s.guides);
         this.layoutAll();
         this.emitGeometry();
       },
       () => {
+        this.drawGuides([]);
         if (moved) {
           swallowNextClick();
           this.host.persist();
@@ -650,7 +658,9 @@ export class WorkspaceCanvas {
     const x0 = ev.clientX;
     const y0 = ev.clientY;
     let moved = false;
+    const others = this.othersWorld(id);
     const finish = (): void => {
+      this.drawGuides([]);
       if (moved) {
         swallowNextClick();
         this.host.persist();
@@ -663,13 +673,54 @@ export class WorkspaceCanvas {
     this.follow(
       (m) => {
         moved = true;
-        setPanelRect(this.ws, id, resizeRect(start, edge, (m.clientX - x0) / v.zoom, (m.clientY - y0) / v.zoom));
+        const raw = resizeRect(start, edge, (m.clientX - x0) / v.zoom, (m.clientY - y0) / v.zoom);
+        const s = m.altKey ? { rect: raw, guides: [] } : snapResize(raw, edge, others, v.zoom);
+        setPanelRect(this.ws, id, s.rect);
+        this.drawGuides(s.guides);
         this.layoutAll();
         this.emitGeometry();
       },
       finish,
       id,
     );
+  }
+
+  /** Every other panel in world units, sized as drawn (empty behind a fullscreen panel). */
+  private othersWorld(excludeId: Uuid): Rect[] {
+    if (this.fs) return [];
+    const z = this.view().zoom;
+    const out: Rect[] = [];
+    for (const p of panelList(this.ws)) {
+      const f = this.frames.get(p.spec.id);
+      if (p.spec.id === excludeId || !f) continue;
+      out.push({ x: p.x, y: p.y, w: f.drawn.w / z, h: f.drawn.h / z });
+    }
+    return out;
+  }
+
+  /** Snap guide lines in the overlay; an empty list clears them. */
+  private drawGuides(guides: readonly SnapGuide[]): void {
+    if (!this.guideLayer) {
+      if (guides.length === 0) return;
+      this.guideLayer = document.createElementNS("http://www.w3.org/2000/svg", "g");
+      this.guideLayer.setAttribute("class", "canvas-snap-guides");
+      this.overlay.appendChild(this.guideLayer);
+    }
+    this.guideLayer.replaceChildren();
+    const v = this.view();
+    for (const g of guides) {
+      const a = g.axis === "x" ? { x: g.at, y: g.from } : { x: g.from, y: g.at };
+      const b = g.axis === "x" ? { x: g.at, y: g.to } : { x: g.to, y: g.at };
+      const p = worldToScreen(v, a);
+      const q = worldToScreen(v, b);
+      const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+      line.setAttribute("class", "canvas-snap-guide");
+      line.setAttribute("x1", String(p.x));
+      line.setAttribute("y1", String(p.y));
+      line.setAttribute("x2", String(q.x));
+      line.setAttribute("y2", String(q.y));
+      this.guideLayer.appendChild(line);
+    }
   }
 
   /** followPointer whose gesture dies with the canvas (or the panel's frame). */
