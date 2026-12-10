@@ -13,21 +13,23 @@ export function boundsOf(rects: readonly Rect[]): Rect {
   return { x, y, w: x2 - x, h: y2 - y };
 }
 
+// Exact alignment wins over the grid: the shared edge / centre is snapped once,
+// every panel is placed against it (its own x / y may be off-grid).
 const mapX = (rs: readonly Rect[], f: (r: Rect, b: Rect) => number): Rect[] => {
   const b = boundsOf(rs);
-  return rs.map((r) => ({ ...r, x: snap(f(r, b)) }));
+  return rs.map((r) => ({ ...r, x: f(r, b) }));
 };
 const mapY = (rs: readonly Rect[], f: (r: Rect, b: Rect) => number): Rect[] => {
   const b = boundsOf(rs);
-  return rs.map((r) => ({ ...r, y: snap(f(r, b)) }));
+  return rs.map((r) => ({ ...r, y: f(r, b) }));
 };
 
-export const alignLeft = (rs: readonly Rect[]): Rect[] => mapX(rs, (_, b) => b.x);
-export const alignCenterX = (rs: readonly Rect[]): Rect[] => mapX(rs, (r, b) => b.x + b.w / 2 - r.w / 2);
-export const alignRight = (rs: readonly Rect[]): Rect[] => mapX(rs, (r, b) => b.x + b.w - r.w);
-export const alignTop = (rs: readonly Rect[]): Rect[] => mapY(rs, (_, b) => b.y);
-export const alignMiddleY = (rs: readonly Rect[]): Rect[] => mapY(rs, (r, b) => b.y + b.h / 2 - r.h / 2);
-export const alignBottom = (rs: readonly Rect[]): Rect[] => mapY(rs, (r, b) => b.y + b.h - r.h);
+export const alignLeft = (rs: readonly Rect[]): Rect[] => mapX(rs, (_, b) => snap(b.x));
+export const alignCenterX = (rs: readonly Rect[]): Rect[] => mapX(rs, (r, b) => snap(b.x + b.w / 2) - r.w / 2);
+export const alignRight = (rs: readonly Rect[]): Rect[] => mapX(rs, (r, b) => snap(b.x + b.w) - r.w);
+export const alignTop = (rs: readonly Rect[]): Rect[] => mapY(rs, (_, b) => snap(b.y));
+export const alignMiddleY = (rs: readonly Rect[]): Rect[] => mapY(rs, (r, b) => snap(b.y + b.h / 2) - r.h / 2);
+export const alignBottom = (rs: readonly Rect[]): Rect[] => mapY(rs, (r, b) => snap(b.y + b.h) - r.h);
 
 function distribute(rs: readonly Rect[], a: "x" | "y"): Rect[] {
   if (rs.length < 3) return rs.map((r) => ({ ...r }));
@@ -78,13 +80,13 @@ export function arrangeGrid(rs: readonly Rect[]): Rect[] {
   let x = x0;
   for (const w of colW) {
     colX.push(x);
-    x += snap(w) + GAP;
+    x += Math.ceil(w / GRID_PX) * GRID_PX + GAP;
   }
   const rowY: number[] = [];
   let y = y0;
   for (const h of rowH) {
     rowY.push(y);
-    y += snap(h) + GAP;
+    y += Math.ceil(h / GRID_PX) * GRID_PX + GAP;
   }
   const out = rs.map((r) => ({ ...r }));
   order.forEach((idx, k) => {

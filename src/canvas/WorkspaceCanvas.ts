@@ -467,6 +467,9 @@ export class WorkspaceCanvas {
       if ((ev.target as HTMLElement).closest("button")) return;
       if (ev.button === 0 && (ev.shiftKey || hasMod(ev))) {
         ev.preventDefault();
+        // preventDefault keeps DOM focus in the pane; blur it so Esc reaches the canvas.
+        const a = document.activeElement;
+        if (a instanceof HTMLElement && a.closest(".pane")) a.blur();
         this.toggleSelection(id);
         return;
       }
@@ -963,17 +966,23 @@ export class WorkspaceCanvas {
   alignSelection(action: AlignAction): void {
     const ids = this.selectedIds();
     if (this.fs !== null || ids.length < alignMinCount(action)) return;
-    const z = this.view().zoom;
     const before = ids.map((id) => {
       const p = findPanel(this.ws, id)!;
-      const f = this.frames.get(id)!;
-      return { x: p.x, y: p.y, w: f.drawn.w / z, h: f.drawn.h / z };
+      return { x: p.x, y: p.y, w: p.w, h: p.h };
     });
     const after = runAlign(action, before);
+    // Geometry runs on the stored rects; only the size actions write w/h back
+    // (a pinned terminal's drawn size at zoom != 1 never leaks into storage).
+    const sizing = action === "sameW" || action === "sameH";
     const resized: Uuid[] = [];
     ids.forEach((id, i) => {
-      setPanelRect(this.ws, id, after[i]);
-      if (after[i].w !== before[i].w || after[i].h !== before[i].h) resized.push(id);
+      const p = findPanel(this.ws, id)!;
+      if (sizing) {
+        setPanelRect(this.ws, id, after[i]);
+        if (after[i].w !== p.w || after[i].h !== p.h) resized.push(id);
+      } else {
+        setPanelRect(this.ws, id, { x: after[i].x, y: after[i].y, w: p.w, h: p.h });
+      }
     });
     if (resized.length > 0) this.refitPanels(resized);
     else {
@@ -985,7 +994,7 @@ export class WorkspaceCanvas {
 
   /** Shift+drag on empty canvas: panels the rectangle touches join the selection. */
   private startBand(ev: PointerEvent): void {
-    if (this.band) return;
+    if (this.band || this.fs !== null) return;
     const o = this.element.getBoundingClientRect();
     const base = new Set(this.selected);
     const x0 = ev.clientX - o.left;

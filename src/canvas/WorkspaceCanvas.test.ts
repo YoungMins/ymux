@@ -565,6 +565,37 @@ describe("selection", () => {
     expect(c.selectedIds()).toEqual([]);
   });
 
+  it("a modifier-click on a title bar blurs a focused pane input so Escape clears the selection", () => {
+    const c = three();
+    Object.defineProperty(c.element, "getClientRects", { value: () => [{}] });
+    const pane = document.createElement("div");
+    pane.className = "pane";
+    const input = document.createElement("textarea");
+    pane.appendChild(input);
+    document.body.appendChild(pane);
+    input.focus();
+    expect(document.activeElement).toBe(input);
+    down(barOf(c, "a"), { shiftKey: true });
+    down(barOf(c, "b"), { ctrlKey: true });
+    expect(document.activeElement).not.toBe(input);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(c.selectedIds()).toEqual([]);
+    pane.remove();
+  });
+
+  it("align at zoom != 1 moves panels but leaves stored w/h untouched", () => {
+    const c = three();
+    c.setView({ pan_x: 0, pan_y: 0, zoom: 0.5 });
+    for (const id of ["a", "b"]) down(barOf(c, id), { shiftKey: true });
+    const sizes = (): number[][] => ["a", "b"].map((id) => [findPanel(ws, id)!.w, findPanel(ws, id)!.h]);
+    const stored = sizes();
+    c.alignSelection("bottom");
+    c.alignSelection("right");
+    expect(sizes()).toEqual(stored);
+    const [a, b] = [findPanel(ws, "a")!, findPanel(ws, "b")!];
+    expect(a.x + a.w).toBe(b.x + b.w);
+  });
+
   it("shift+drag on the empty canvas selects the panels it touches", () => {
     const c = three();
     c.element.getBoundingClientRect = () => ({ left: 0, top: 0, right: 1600, bottom: 900, width: 1600, height: 900, x: 0, y: 0, toJSON() {} }) as DOMRect;
