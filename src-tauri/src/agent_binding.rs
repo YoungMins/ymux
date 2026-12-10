@@ -153,9 +153,132 @@ pub fn argv_session_id(agent: AgentKind, argv: &[String]) -> Option<String> {
     match agent {
         AgentKind::Claude => claude_argv_id(args),
         AgentKind::Codex => codex_argv_id(args),
-        // Interim: Task 3 reads agy's own argv.
-        AgentKind::Agy => None,
+        AgentKind::Agy => agy_argv_id(args),
     }
+}
+
+/// `agy` subcommands, read off `agy --help`. One as the first positional
+/// means the process runs no interactive conversation.
+pub(crate) const AGY_SUBCOMMANDS: &[&str] = &[
+    "agent",
+    "agents",
+    "changelog",
+    "help",
+    "install",
+    "mcp",
+    "mic-serve",
+    "models",
+    "plugin",
+    "plugins",
+    "remote-control",
+    "update",
+];
+
+/// agy flags that take a separate value when written without `=`.
+const AGY_VALUE_FLAGS: &[&str] = &[
+    "add-dir",
+    "agent",
+    "conversation",
+    "effort",
+    "input-format",
+    "json-schema",
+    "log-file",
+    "mode",
+    "model",
+    "output-format",
+    "print-timeout",
+    "project",
+    "i",
+    "prompt-interactive",
+];
+
+/// One argument in Go `flag` syntax: one or two leading dashes, then the name
+/// and an optional `=value`. `None` for a positional argument and for a bare
+/// `-` / `--`.
+fn agy_flag(a: &str) -> Option<(&str, Option<&str>)> {
+    let rest = a.strip_prefix("--").or_else(|| a.strip_prefix('-'))?;
+    if rest.is_empty() {
+        return None;
+    }
+    Some(match rest.split_once('=') {
+        Some((name, value)) => (name, Some(value)),
+        None => (rest, None),
+    })
+}
+
+/// Whether some argument is agy's self-update child (`--bg-updater`).
+pub fn is_agy_updater(argv: &[String]) -> bool {
+    argv.iter()
+        .any(|a| a == "--bg-updater" || a.starts_with("--bg-updater="))
+}
+
+/// Whether an agy process is something other than an interactive session: the
+/// updater, a print / help / version run, or a subcommand. Such a process is
+/// never the author of a pane's conversation.
+pub fn is_background_agy(argv: &[String]) -> bool {
+    if is_agy_updater(argv) {
+        return true;
+    }
+    let args = cli_args(argv);
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i].as_str();
+        match agy_flag(a) {
+            Some((name, value)) => {
+                if matches!(name, "p" | "print" | "prompt" | "h" | "help" | "version") {
+                    return true;
+                }
+                i += if value.is_none() && AGY_VALUE_FLAGS.contains(&name) {
+                    2
+                } else {
+                    1
+                };
+            }
+            None => return AGY_SUBCOMMANDS.contains(&a),
+        }
+    }
+    false
+}
+
+/// Whether agy was started to continue an earlier conversation (`-c`): which
+/// one is not in argv.
+pub fn agy_continues(argv: &[String]) -> bool {
+    let args = cli_args(argv);
+    let mut i = 0;
+    while i < args.len() {
+        let Some((name, value)) = agy_flag(&args[i]) else {
+            return false;
+        };
+        if matches!(name, "c" | "continue") && value != Some("false") {
+            return true;
+        }
+        i += if value.is_none() && AGY_VALUE_FLAGS.contains(&name) {
+            2
+        } else {
+            1
+        };
+    }
+    false
+}
+
+fn agy_argv_id(args: &[String]) -> Option<String> {
+    let mut i = 0;
+    while i < args.len() {
+        let (name, value) = agy_flag(&args[i])?;
+        if name == "conversation" {
+            let v = match value {
+                Some(v) => v,
+                None => args.get(i + 1)?.as_str(),
+            };
+            return is_valid_session_id(v).then(|| v.to_string());
+        }
+        i += if value.is_none() && AGY_VALUE_FLAGS.contains(&name) {
+            2
+        } else {
+            1
+        };
+    }
+    None
 }
 
 /// The CLI's own arguments: everything after the program, or after the
@@ -377,7 +500,9 @@ pub fn guess_transcript(
     // Codex writes its rollout late (seconds to hours after the TUI started),
     // so with two candidates there is no telling whose is whose: only a lone
     // one is a guess.
-    if agent == AgentKind::Codex && eligible().count() != 1 {
+    // agy's conversations carry no cwd and its sub-agents write more of
+    // them, so the same lone-candidate rule holds.
+    if matches!(agent, AgentKind::Codex | AgentKind::Agy) && eligible().count() != 1 {
         return None;
     }
     let first = eligible().min_by(|a, b| {
@@ -391,9 +516,11 @@ pub fn guess_transcript(
             && !proc.subtree.contains(&o.pid)
             && o.known_id.is_none()
             && o.start_secs <= created
-            && o.cwd
-                .as_deref()
-                .map_or(true, |c| ypath::same_path(c, pane_cwd))
+            // agy's conversations are machine-wide, so its rivals are too.
+            && (agent == AgentKind::Agy
+                || o.cwd
+                    .as_deref()
+                    .map_or(true, |c| ypath::same_path(c, pane_cwd)))
     });
     (!contested).then(|| first.clone())
 }
@@ -443,6 +570,82 @@ mod tests {
     fn guess(p: &PaneProcess, c: &[DiskSession], others: &[OtherAgent]) -> Option<String> {
         guess_transcript(AgentKind::Claude, CWD, p, c, &HashSet::new(), others)
             .map(|d| d.session_id)
+    }
+
+    #[test]
+    fn agy_argv_id_reads_go_style_flags() {
+        for a in [
+            argv(&["agy", "--conversation", ID_A]),
+            argv(&["agy", &format!("-conversation={ID_A}")]),
+            argv(&["C:\\x\\agy.exe", "--model", "m", "--conversation", ID_A]),
+        ] {
+            assert_eq!(
+                argv_session_id(AgentKind::Agy, &a).as_deref(),
+                Some(ID_A),
+                "{a:?}"
+            );
+        }
+        for a in [
+            argv(&["agy", "--conversation", "../x"]),
+            argv(&["agy", "-c"]),
+            argv(&["agy"]),
+        ] {
+            assert_eq!(argv_session_id(AgentKind::Agy, &a), None, "{a:?}");
+        }
+    }
+
+    #[test]
+    fn agy_background_and_continue() {
+        for a in [
+            argv(&["agy", "-p", "x"]),
+            argv(&["agy", "--print=x"]),
+            argv(&["agy", "models"]),
+            argv(&["agy", "--model", "m", "mcp", "list"]),
+            argv(&["agy", "--bg-updater"]),
+            argv(&["agy", "--help"]),
+        ] {
+            assert!(is_background_agy(&a), "{a:?}");
+        }
+        for a in [
+            argv(&["agy"]),
+            argv(&["agy", "--dangerously-skip-permissions"]),
+            argv(&["agy", "-i", "hello"]),
+            argv(&["agy", "--model", "models"]),
+        ] {
+            assert!(!is_background_agy(&a), "{a:?}");
+        }
+        for a in [
+            argv(&["agy", "-c"]),
+            argv(&["agy", "--continue"]),
+            argv(&["agy", "-c=true"]),
+            argv(&["agy", "--model", "m", "-c"]),
+        ] {
+            assert!(agy_continues(&a), "{a:?}");
+        }
+        for a in [argv(&["agy", "-c=false"]), argv(&["agy"])] {
+            assert!(!agy_continues(&a), "{a:?}");
+        }
+    }
+
+    #[test]
+    fn agy_guess_is_machine_wide() {
+        let p = proc(10, 1_000);
+        let guess_agy = |c: &[DiskSession], others: &[OtherAgent]| {
+            guess_transcript(AgentKind::Agy, CWD, &p, c, &HashSet::new(), others)
+                .map(|d| d.session_id)
+        };
+        let rival = OtherAgent {
+            kind: AgentKind::Agy,
+            cwd: Some("D:\\elsewhere".to_string()),
+            ..other(20, 900)
+        };
+        let one = [transcript(ID_A, 1_500)];
+        assert_eq!(guess_agy(&one, &[rival]), None);
+        assert_eq!(guess_agy(&one, &[]), Some(ID_A.to_string()));
+        assert_eq!(
+            guess_agy(&[transcript(ID_A, 1_500), transcript(ID_B, 1_600)], &[]),
+            None
+        );
     }
 
     #[test]

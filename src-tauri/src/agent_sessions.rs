@@ -24,7 +24,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::agent_binding::{
-    argv_session_id, guess_transcript, is_background_codex, OtherAgent, PaneProcess, ProcessKey,
+    agy_continues, argv_session_id, guess_transcript, is_background_agy, is_background_codex,
+    OtherAgent, PaneProcess, ProcessKey,
 };
 use crate::agents::AgentStatus;
 
@@ -47,6 +48,7 @@ impl AgentKind {
         match kind.to_ascii_lowercase().as_str() {
             "claude" => Some(Self::Claude),
             "codex" => Some(Self::Codex),
+            "agy" => Some(Self::Agy),
             _ => None,
         }
     }
@@ -863,6 +865,12 @@ pub struct SessionTracker {
     /// other one's: such a process is never bound by a disk guess. Runtime
     /// only, cleared when the pane's process ends or changes.
     codex_rivals: HashSet<Uuid>,
+    /// Like `codex_rivals`, for agy, but machine-wide: agy's conversations
+    /// carry no cwd and its sub-agents write conversations of their own, so
+    /// another interactive agy anywhere (outside this process's tree) could
+    /// have written the one left on disk. Runtime only, cleared with
+    /// `codex_rivals`.
+    agy_rivals: HashSet<Uuid>,
     /// A record changed since the last `take_dirty`.
     dirty: bool,
     /// Pane id -> when a hook-borne id was last checked against the pane's
@@ -1236,6 +1244,7 @@ impl SessionTracker {
                 // conversation (`record`).
                 self.declined.insert(pane);
                 self.codex_rivals.remove(&pane);
+                self.agy_rivals.remove(&pane);
             }
         }
 
@@ -1256,6 +1265,14 @@ impl SessionTracker {
                 self.codex_rivals.insert(pane);
             }
         }
+        // agy: any other interactive agy on the machine, wherever it runs.
+        if agent == AgentKind::Agy
+            && others
+                .iter()
+                .any(|o| o.kind == AgentKind::Agy && !process.subtree.contains(&o.pid))
+        {
+            self.agy_rivals.insert(pane);
+        }
 
         if !self.wants_disk_scan(pane, now) {
             return;
@@ -1270,6 +1287,15 @@ impl SessionTracker {
         // that is itself a background server, is never matched by a guess.
         if agent == AgentKind::Codex
             && (self.codex_rivals.contains(&pane) || is_background_codex(&process.argv))
+        {
+            return;
+        }
+        // An agy with a rival, a print run, a subcommand, or `-c` (which
+        // conversation it continues is not in argv) is never matched either.
+        if agent == AgentKind::Agy
+            && (self.agy_rivals.contains(&pane)
+                || is_background_agy(&process.argv)
+                || agy_continues(&process.argv))
         {
             return;
         }
@@ -1398,6 +1424,7 @@ impl SessionTracker {
         self.bindings.remove(&pane_id);
         self.last_disk_scan.remove(&pane_id);
         self.codex_rivals.remove(&pane_id);
+        self.agy_rivals.remove(&pane_id);
         self.dirty |= self.store.deactivate(pane_id);
     }
 
@@ -1538,6 +1565,7 @@ impl SessionTracker {
         self.last_hook_check.remove(&pane_id);
         self.bindings.remove(&pane_id);
         self.codex_rivals.remove(&pane_id);
+        self.agy_rivals.remove(&pane_id);
         self.pending.remove(&pane_id);
         self.failed.remove(&pane_id);
         self.foreign.remove(&pane_id);
@@ -2594,8 +2622,8 @@ mod tests {
         assert_eq!(AgentKind::Codex.as_str(), "codex");
         assert_eq!(AgentKind::Agy.as_str(), "agy");
         assert_eq!(serde_json::to_string(&AgentKind::Agy).unwrap(), "\"agy\"");
-        // Task 3 flips this together with the binding rules.
-        assert_eq!(AgentKind::from_kind("agy"), None);
+        assert_eq!(AgentKind::from_kind("agy"), Some(AgentKind::Agy));
+        assert_eq!(AgentKind::from_kind("AGY"), Some(AgentKind::Agy));
     }
 
     fn obs(pane: Uuid, kind: &str, cwd: Option<&str>) -> PaneObservation {
@@ -3113,6 +3141,77 @@ mod tests {
         let (a, mut t) = (Uuid::from_u128(1), SessionTracker::default());
         let a_obs = codex_obs(a, 100, 1_000, &["codex", "resume", ID_B]);
         t.observe(&a_obs, 1_100, &[codex_other(200, 900, CWD)], |_, _| {
+            Vec::new()
+        });
+        assert_eq!(codex_active(&t, a).as_deref(), Some(ID_B));
+        assert_eq!(t.get(a).map(|s| s.source), Some(IdSource::Process));
+    }
+
+    fn agy_obs(pane: Uuid, pid: u32, start: u64, argv: &[&str]) -> PaneObservation {
+        let mut o = obs(pane, "agy", Some(CWD));
+        o.process = Some(process(pid, start, argv));
+        o
+    }
+
+    fn agy_other(pid: u32, start: u64, cwd: &str) -> OtherAgent {
+        OtherAgent {
+            kind: AgentKind::Agy,
+            ..other(pid, start, cwd)
+        }
+    }
+
+    #[test]
+    fn a_lone_agy_binds_from_disk_and_stays_bound_when_subagent_conversations_appear() {
+        let (a, mut t) = (Uuid::from_u128(1), SessionTracker::default());
+        let a_obs = agy_obs(a, 100, 1_000, &["agy"]);
+        t.observe(&a_obs, 2_000, &[], |_, _| vec![disk_at(ID_A, CWD, 1_500)]);
+        assert_eq!(codex_active(&t, a).as_deref(), Some(ID_A));
+        assert_eq!(t.get(a).map(|s| s.source), Some(IdSource::Disk));
+        t.observe(&a_obs, 2_010, &[], |_, _| {
+            vec![
+                disk_at(ID_A, CWD, 1_500),
+                disk_at(ID_B, CWD, 2_005),
+                disk_at(ID_C, CWD, 2_005),
+            ]
+        });
+        assert_eq!(codex_active(&t, a).as_deref(), Some(ID_A));
+        assert!(t.servable_record(a, 2_011).is_some());
+    }
+
+    #[test]
+    fn an_agy_that_ever_saw_another_agy_anywhere_never_guesses() {
+        let (a, mut t) = (Uuid::from_u128(1), SessionTracker::default());
+        let a_obs = agy_obs(a, 100, 1_000, &["agy"]);
+        t.observe(
+            &a_obs,
+            1_100,
+            &[agy_other(200, 900, "D:\\elsewhere")],
+            |_, _| Vec::new(),
+        );
+        t.observe(&a_obs, 1_300, &[], |_, _| vec![disk_at(ID_B, CWD, 1_250)]);
+        assert_eq!(codex_active(&t, a), None);
+        t.observe(&agy_obs(a, 101, 1_400, &["agy"]), 1_500, &[], |_, _| {
+            vec![disk_at(ID_C, CWD, 1_450)]
+        });
+        assert_eq!(codex_active(&t, a).as_deref(), Some(ID_C));
+    }
+
+    #[test]
+    fn agy_continue_print_and_subcommands_never_guess() {
+        for argv in [&["agy", "-c"][..], &["agy", "-p", "x"], &["agy", "models"]] {
+            let (a, mut t) = (Uuid::from_u128(1), SessionTracker::default());
+            t.observe(&agy_obs(a, 100, 1_000, argv), 2_000, &[], |_, _| {
+                vec![disk_at(ID_A, CWD, 1_500)]
+            });
+            assert_eq!(codex_active(&t, a), None, "{argv:?}");
+        }
+    }
+
+    #[test]
+    fn agy_conversation_flag_binds_exactly_next_to_a_rival() {
+        let (a, mut t) = (Uuid::from_u128(1), SessionTracker::default());
+        let a_obs = agy_obs(a, 100, 1_000, &["agy", "--conversation", ID_B]);
+        t.observe(&a_obs, 1_100, &[agy_other(200, 900, CWD)], |_, _| {
             Vec::new()
         });
         assert_eq!(codex_active(&t, a).as_deref(), Some(ID_B));

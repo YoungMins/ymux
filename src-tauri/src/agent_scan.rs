@@ -25,6 +25,7 @@ pub struct ProcEntry {
 const AGENT_EXES: &[&str] = &[
     "claude",
     "codex",
+    "agy",
     "gemini",
     "opencode",
     "aider",
@@ -387,6 +388,11 @@ pub fn other_agents(
             if kind == AgentKind::Codex && crate::agent_binding::is_background_codex(&p.argv) {
                 return None;
             }
+            // agy's self-update child, orphaned from the agy that spawned it,
+            // writes no conversation. Print runs and subcommands may, so stay.
+            if kind == AgentKind::Agy && crate::agent_binding::is_agy_updater(&p.argv) {
+                return None;
+            }
             let known_id = crate::agent_binding::argv_session_id(kind, &p.argv).or_else(|| {
                 if kind == AgentKind::Claude {
                     pid_file_id(&tree.claude_probes(p))
@@ -488,11 +494,14 @@ pub fn start_agent_scan(app: tauri::AppHandle) {
                             .any(|(id, a)| tracker.may_disk_scan(*id, a.process.key(), now))
                     };
                     let others = if !wanted {
-                        // A Codex pane still needs to see every other
-                        // interactive Codex on each tick (one that comes and
+                        // A Codex or agy pane still needs to see every other
+                        // interactive one on each tick (one that comes and
                         // goes between two disk scans is a rival all the
                         // same); that costs no file read, unlike Claude's.
-                        if pane_agents.values().any(|a| a.kind == "codex") {
+                        if pane_agents
+                            .values()
+                            .any(|a| a.kind == "codex" || a.kind == "agy")
+                        {
                             other_agents(&procs, |_| None)
                         } else {
                             Vec::new()
@@ -912,6 +921,57 @@ mod tests {
             .map(|o| o.pid)
             .collect();
         assert_eq!(pids, vec![20, 21, 22, 23, 24, 25]);
+    }
+
+    #[test]
+    fn agy_is_matched_by_name() {
+        assert_eq!(match_agent("agy", &argv(&["agy"])), Some("agy"));
+        assert_eq!(
+            match_agent(
+                "agy",
+                &argv(&["C:\\x\\agy.exe", "--dangerously-skip-permissions"])
+            ),
+            Some("agy")
+        );
+    }
+
+    #[test]
+    fn an_agy_under_a_shell_is_one_agent_and_its_updater_child_is_not_another() {
+        let id = Uuid::new_v4();
+        let procs = vec![
+            proc(10, Some(1), "pwsh", &[]),
+            proc(11, Some(10), "agy", &["agy"]),
+            proc(
+                12,
+                Some(11),
+                "agy",
+                &["agy.exe", "--bg-updater", "--app_data_dir=antigravity-cli"],
+            ),
+        ];
+        let found = scan_pane_agents(&HashMap::from([(id, 10)]), &procs);
+        assert_eq!(found[&id].kind, "agy");
+        assert_eq!(found[&id].process.pid, 11);
+    }
+
+    #[test]
+    fn agy_other_agents_skip_the_updater_and_keep_print_runs() {
+        use crate::agent_sessions::AgentKind;
+        let procs = vec![
+            proc(20, Some(1), "agy", &["agy"]),
+            proc(21, Some(2), "agy", &["agy", "-p", "hi"]),
+            proc(
+                22,
+                None,
+                "agy",
+                &["agy.exe", "--bg-updater", "--app_data_dir=antigravity-cli"],
+            ),
+            proc(23, Some(20), "agy", &["agy"]),
+        ];
+        let others = other_agents(&procs, |_| None);
+        let mut pids: Vec<u32> = others.iter().map(|o| o.pid).collect();
+        pids.sort_unstable();
+        assert_eq!(pids, vec![20, 21]);
+        assert!(others.iter().all(|o| o.kind == AgentKind::Agy));
     }
 
     #[test]
