@@ -79,6 +79,10 @@ pub mod commands;
 #[cfg(feature = "desktop")]
 pub mod fsops;
 
+// Agent links: the canvas's `canvas_last_answer` command (rule 19).
+#[cfg(feature = "desktop")]
+pub mod links;
+
 // Update checker. Feature-gated the same way as `commands` because it emits
 // Tauri events and pulls `reqwest` — both only relevant in the desktop build.
 #[cfg(feature = "desktop")]

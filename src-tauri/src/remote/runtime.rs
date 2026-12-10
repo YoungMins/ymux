@@ -30,13 +30,12 @@ use super::backoff;
 use super::devset::{switch_server, DeviceSet, SwitchSteps};
 use super::engine::{Engine, Out, PairOutcome};
 use super::keys::{random_unit, Keypair, LinkKey};
+use super::locate::{locate_pane, Located, PathKey};
 use super::proto::{Cap, ChatPos, MAX_FRAME};
 use super::{
     chat, connection_allowed, normalize_server_url, now_ms, pair_link, server_origin, ws_url,
     DEV_ENV,
 };
-use crate::agent_scan_disk::transcript_root;
-use crate::agent_sessions::{record_matches_pane, session_config_dir, SharedSessions};
 use crate::commands::AppState;
 use crate::config::model::{RemoteConfig, RemoteDevice};
 use crate::fspath::guard_local;
@@ -137,10 +136,6 @@ trait Host: Send + Sync {
     }
 }
 
-/// What a remembered transcript path was found for: agent, session id, config
-/// directory.
-type PathKey = (crate::agent_sessions::AgentKind, String, String);
-
 struct TauriHost {
     app: AppHandle,
     /// pane -> the transcript path found for it (`chat` polls reuse it).
@@ -155,75 +150,19 @@ struct TauriHost {
     pics_gen: AtomicU64,
 }
 
-/// Where a pane's transcript is and who it belongs to: what `chat` and `image`
-/// both need before they read anything.
-struct Located {
-    id: uuid::Uuid,
-    agent: crate::agent_sessions::AgentKind,
-    session_id: String,
-    record_cwd: String,
-    source: crate::agent_sessions::IdSource,
-    root: std::path::PathBuf,
-    /// The pane's live directory, never the record's own.
-    pane_cwd: String,
-    key: PathKey,
-}
-
-impl Located {
-    fn binding(&self) -> chat::Binding<'_> {
-        chat::Binding {
-            agent: self.agent,
-            session_id: &self.session_id,
-            record_cwd: &self.record_cwd,
-            source: self.source,
-        }
-    }
-}
-
 impl TauriHost {
-    /// The transcript of the agent in `pane`, if the pane has one it may show:
-    /// a live pane with an active agent record that belongs to the pane's own
-    /// account directories. `None` = nothing to show.
+    /// See [`locate_pane`]; also forgets the remembered path of a pane that
+    /// is gone.
     fn locate(&self, pane: &str) -> Option<Located> {
-        let state = self.app.state::<AppState>();
-        let id = uuid::Uuid::parse_str(pane).ok()?;
-        if !state.pty.has(id) {
-            self.paths.lock().remove(&id);
-            return None;
+        let found = locate_pane(&self.app, pane);
+        if found.is_none() {
+            if let Ok(id) = uuid::Uuid::parse_str(pane) {
+                if !self.app.state::<AppState>().pty.has(id) {
+                    self.paths.lock().remove(&id);
+                }
+            }
         }
-        // Copy the record out: no lock is held across the disk reads that follow.
-        // Running, or an agent-vouched conversation that has just ended (the
-        // agent went back to the shell) and no new agent is unbound in the
-        // pane: see `SessionTracker::servable_record`.
-        let rec = self
-            .app
-            .state::<SharedSessions>()
-            .0
-            .lock()
-            .servable_record(id, crate::agent_sessions::now_secs())?;
-        // Only the directories this pane's own agents use: another account's
-        // conversation is not this pane's, even if the id matches.
-        let home = crate::accounts::home_dirs(dirs::home_dir().as_deref());
-        let dirs = state.pty.agent_dirs(id).unwrap_or_else(|| home.clone());
-        if !record_matches_pane(&rec, &dirs, &home) {
-            return None;
-        }
-        let config_dir = session_config_dir(&rec, &home).to_string();
-        let root = transcript_root(rec.agent, &config_dir);
-        // The pane's live directory, never the record's own: a disk-inferred
-        // binding is checked against where the pane really is.
-        let pane_cwd = state.pty.cwd_for(id).unwrap_or_default();
-        let key = (rec.agent, rec.session_id.clone(), config_dir);
-        Some(Located {
-            id,
-            agent: rec.agent,
-            session_id: rec.session_id.clone(),
-            record_cwd: rec.cwd.clone(),
-            source: rec.source,
-            root,
-            pane_cwd,
-            key,
-        })
+        found
     }
 
     /// The directory walk is remembered per pane for as long as the agent,

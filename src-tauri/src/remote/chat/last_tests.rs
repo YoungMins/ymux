@@ -216,14 +216,27 @@ fn long_last_line_is_dropped_and_answer_still_fits() {
 #[test]
 fn a_huge_line_ends_the_walk() {
     let mut l = session();
+    // Between "Part 1" and "Part 2": the walk (newest first) reaches it, cannot
+    // parse it and stops, so "Part 1" before it is not joined.
     l.insert(
-        4,
+        5,
         json!({"type":"attachment","blob":"x".repeat(MAX_LINE as usize + 10)}).to_string(),
     );
     let (d, _) = claude_root(&l, "");
-    // The answer after the huge line is still found; "Part 1" before it is not joined.
     match run(&d, AgentKind::Claude, 0) {
-        LastAnswer::Answer { text, .. } => assert!(text.ends_with("[ymux-reply: yes]")),
+        LastAnswer::Answer { text, .. } => assert_eq!(text, "Part 2\n[ymux-reply: yes]"),
         other => panic!("{other:?}"),
     }
+}
+
+#[test]
+fn debug_never_shows_the_text() {
+    let a = LastAnswer::Answer {
+        text: "top-secret-text".into(),
+        at_ms: 1,
+        id: "7.0".into(),
+        truncated: false,
+    };
+    let s = format!("{a:?}");
+    assert!(!s.contains("secret") && s.contains("text_len"));
 }

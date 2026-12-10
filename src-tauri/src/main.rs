@@ -286,6 +286,7 @@ fn main() {
             ymux_lib::commands::get_pane_cwd,
             ymux_lib::commands::open_url,
             ymux_lib::commands::resolve_paths,
+            ymux_lib::links::canvas_last_answer,
             ymux_lib::commands::open_path,
             ymux_lib::commands::notify,
             ymux_lib::commands::save_scrollback,

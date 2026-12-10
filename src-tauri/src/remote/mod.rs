@@ -37,6 +37,8 @@ mod fixture_tests;
 pub(crate) mod testpng;
 
 #[cfg(feature = "desktop")]
+pub mod locate;
+#[cfg(feature = "desktop")]
 pub mod runtime;
 
 /// Env var that lets a debug build connect (a `tauri dev` build shares the

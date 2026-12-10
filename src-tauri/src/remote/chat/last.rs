@@ -20,7 +20,7 @@ pub const TRUNCATED: &str = "\n[… answer truncated by ymux …]\n";
 /// A last line longer than this is not kept through a cut.
 const LAST_LINE_MAX: usize = 1024;
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum LastAnswer {
     Answer {
@@ -35,6 +35,29 @@ pub enum LastAnswer {
     None,
     /// The pane has no servable agent record (set by the command, never here).
     Unbound,
+}
+
+// The text is unredacted (rule 17): `Debug` shows its length, never its content.
+impl std::fmt::Debug for LastAnswer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Answer {
+                text,
+                at_ms,
+                id,
+                truncated,
+            } => f
+                .debug_struct("Answer")
+                .field("text_len", &text.len())
+                .field("at_ms", at_ms)
+                .field("id", id)
+                .field("truncated", truncated)
+                .finish(),
+            Self::Stale => f.write_str("Stale"),
+            Self::None => f.write_str("None"),
+            Self::Unbound => f.write_str("Unbound"),
+        }
+    }
 }
 
 /// Keep `text` whole when it fits; otherwise its start, the marker and its last

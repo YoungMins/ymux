@@ -39,9 +39,10 @@ ymux/
 │       ├── ipc_guard.rs        # Per-command origin/label guard (rule 16); no page can invoke a command unguarded (pure)
 │       ├── clipboard_image.rs  # Read a pasted image (or, for macOS right-click Paste, text) off the OS clipboard directly (desktop)
 │       ├── paste_images.rs     # Save + time-prune pasted clipboard images (pure)
+│       ├── links.rs            # Agent links, backend half: `canvas_last_answer` command (guarded; a pane's last agent answer for the canvas via `remote::chat::last`, independent of `share_chat`) (desktop)
 │       ├── pty/                # PTY session management
 │       ├── quit_gate.rs        # Close-to-tray / real-quit handshake state machine (pure)
-│       ├── remote/             # Remote server link (rule 19): proto (frames, signed strings), keys (P-256, pairing proof), session (the §5.1 authorisation), pairing, clip (redact + clip outgoing text), chat (the `chat` op: transcript reader + locate, answered without the page; `chat/json.rs` borrowing parser, `chat/pics.rs` pictures for the `image` op), panes (notify transitions, send throttle), engine (protocol state machine), backoff, audit (JSONL), fixtures/ (copied from yMux-Server) (all pure); runtime.rs = socket thread + commands (desktop)
+│       ├── remote/             # Remote server link (rule 19): proto (frames, signed strings), keys (P-256, pairing proof), session (the §5.1 authorisation), pairing, clip (redact + clip outgoing text), chat (the `chat` op: transcript reader + locate, answered without the page; `chat/json.rs` borrowing parser, `chat/pics.rs` pictures for the `image` op), panes (notify transitions, send throttle), engine (protocol state machine), backoff, audit (JSONL), fixtures/ (copied from yMux-Server) (all pure); runtime.rs = socket thread + commands (desktop); locate.rs = which transcript a pane's agent owns, shared by `chat`/`image` and the canvas (desktop)
 │       ├── secrets.rs          # Backend-owned secret store (webhook URL / HMAC secret / LLM API key): DPAPI on Windows, 0600 elsewhere; write-only over IPC
 │       ├── scrollback.rs       # Persist/restore per-pane terminal scrollback (pure)
 │       ├── shell/              # Shell detection (detect.rs)
@@ -122,7 +123,7 @@ npx tsc --noEmit             # TypeScript type check
 The `ymux` crate uses `#[cfg(feature = "desktop")]` for Tauri-dependent modules:
 - `commands.rs`, `updater.rs`, `sysmonitor.rs`, `webview.rs`,
   `fsops.rs`, `clipboard_image.rs`, `embedded_browser.rs`, `settings.rs`,
-  `tray.rs`
+  `tray.rs`, `links.rs`, `remote/locate.rs`
 
 `hook_http.rs` is deliberately *not* gated: it is pure `std`, so its auth
 decision and a real-socket round trip run on Linux CI.
@@ -764,6 +765,7 @@ op for raw keys, new or closed panes, or reading files (the only file op is
   `clip::reply_data` field by field, never forwarded as given. `peek` lines
   are logical lines: only xterm's soft-wrapped rows are joined (in the page);
   text an agent's own TUI wraps stays split.
+- **`chat::last` (`canvas_last_answer`) serves the local canvas the same vetted file** (same `remote::locate` + `chat::resolve` checks), cleaned but not redacted, independent of `share_chat`; its text never leaves the machine (only to the `main` page and a local PTY; never logged, `Debug` shows lengths only).
 - **`chat` is answered by the desktop, never by the page.** After
   `authorise` (capability `view`) the engine pushes `Out::Chat`;
   `Shared::handle` resolves it through `Host::chat` (no lock held) and hands the

@@ -363,6 +363,13 @@ export interface RemotePairing {
 }
 
 /// `remote_status`. The setup token never comes back: only `has_token`.
+/** Reply of `canvas_last_answer`: a pane's last agent answer (local only, unredacted). */
+export type LastAnswerReply =
+  | { kind: "answer"; text: string; at_ms: number; id: string; truncated: boolean }
+  | { kind: "stale" }
+  | { kind: "none" }
+  | { kind: "unbound" };
+
 export interface RemoteStatus {
   enabled: boolean;
   server_url: string;

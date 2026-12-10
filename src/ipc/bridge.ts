@@ -22,6 +22,7 @@ import type {
   RemotePairRequest,
   RemotePane,
   RemoteRequest,
+  LastAnswerReply,
   RemoteStatus,
   ResolvedPath,
   ShellProfile,
@@ -799,6 +800,12 @@ export function onPaneLabels(
 ): Promise<UnlistenFn> {
   return safeListen<Record<Uuid, string>>("panes:labels", handler);
 }
+
+/// Canvas agent links (src-tauri links.rs).
+export const canvasApi = {
+  lastAnswer: (paneId: Uuid, sinceMs: number): Promise<LastAnswerReply> =>
+    call("canvas_last_answer", { paneId, sinceMs }),
+};
 
 /// Remote server (src-tauri remote module). The setup token is write-only.
 export const remoteApi = {
