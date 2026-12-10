@@ -97,7 +97,7 @@ pub const CHAT_BYTES_MAX: usize = 64 * 1024;
 /// Message text as written: CR and CRLF become a newline, newline and tab
 /// stay, every other control, format, line and paragraph separator character
 /// goes (PROTOCOL.md 5.2, last paragraph).
-fn clean_chat(s: &str) -> String {
+pub(crate) fn clean_chat(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars().peekable();
     while let Some(c) = chars.next() {

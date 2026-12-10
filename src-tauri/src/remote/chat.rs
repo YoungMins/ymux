@@ -42,6 +42,7 @@
 //! is not valid JSON is simply not an item.
 
 pub mod json;
+pub mod last;
 pub mod pics;
 
 use std::fs::File;
@@ -1667,6 +1668,8 @@ impl Src {
     }
 }
 
+#[cfg(test)]
+mod last_tests;
 #[cfg(test)]
 mod pic_tests;
 #[cfg(test)]

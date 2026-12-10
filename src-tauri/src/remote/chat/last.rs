@@ -1,0 +1,194 @@
+//! The last answer of an agent's latest turn, for the local canvas.
+//!
+//! Same vetting and line parsing as the remote `chat` reader, but the text is
+//! only cleaned, NOT redacted: it never leaves the machine (the caller hands it
+//! to the `main` page and a local PTY, never to a log, webhook or remote reply).
+
+use std::path::{Path, PathBuf};
+
+use super::json::{self, J};
+use super::{
+    claude_raw, codex_raw, resolve, rfc3339_ms, Binding, Raw, Resolved, Src, MAX_LINE, MAX_READ,
+};
+use crate::agent_sessions::AgentKind;
+use crate::remote::clip::clean_chat;
+
+/// Most bytes of an answer, the truncation marker included.
+pub const ANSWER_MAX: usize = 32 * 1024;
+/// Put where the middle of an over-long answer was cut out.
+pub const TRUNCATED: &str = "\n[… answer truncated by ymux …]\n";
+/// A last line longer than this is not kept through a cut.
+const LAST_LINE_MAX: usize = 1024;
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum LastAnswer {
+    Answer {
+        text: String,
+        at_ms: u64,
+        id: String,
+        truncated: bool,
+    },
+    /// No final answer newer than `since_ms` yet (or a read error: retry).
+    Stale,
+    /// Located, but nothing may be read (no file, refused by the vetting).
+    None,
+    /// The pane has no servable agent record (set by the command, never here).
+    Unbound,
+}
+
+/// Keep `text` whole when it fits; otherwise its start, the marker and its last
+/// non-empty line (the reply tag lives there), at most [`ANSWER_MAX`] bytes.
+pub(crate) fn cap_answer(text: &str) -> (String, bool) {
+    if text.len() <= ANSWER_MAX {
+        return (text.to_string(), false);
+    }
+    let (last_start, last) = text
+        .rmatch_indices('\n')
+        .map(|(i, _)| i + 1)
+        .chain(std::iter::once(0))
+        .map(|s| (s, text.get(s..).unwrap_or("")))
+        .find(|(_, l)| !l.trim().is_empty())
+        .unwrap_or((text.len(), ""));
+    let (last_start, last) = if last.len() > LAST_LINE_MAX {
+        (text.len(), "")
+    } else {
+        (last_start, last)
+    };
+    let mut end = ANSWER_MAX
+        .saturating_sub(TRUNCATED.len())
+        .saturating_sub(last.len())
+        .min(last_start);
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let head = text.get(..end).unwrap_or("");
+    (format!("{head}{TRUNCATED}{last}"), true)
+}
+
+/// One kept item of a line: its role and cleaned text.
+fn line_items(agent: AgentKind, line: &[u8]) -> Option<(u64, Vec<(&'static str, String)>)> {
+    let end = line
+        .iter()
+        .rposition(|b| !b.is_ascii_whitespace())
+        .map_or(0, |i| i + 1);
+    let line = line.get(..end).filter(|l| !l.is_empty())?;
+    let v = json::parse_with(line, json::NODE_MAX)?;
+    let ts = v
+        .get("timestamp")
+        .and_then(J::as_str)
+        .and_then(rfc3339_ms)
+        .unwrap_or(0);
+    let raw = match agent {
+        AgentKind::Claude => claude_raw(&v, false),
+        AgentKind::Codex => codex_raw(&v, false),
+    };
+    let items = raw
+        .into_iter()
+        .filter_map(|r| match r {
+            Raw::Text(role, t, _) => {
+                let t = clean_chat(&t);
+                (!t.trim().is_empty()).then_some((role, t))
+            }
+            Raw::Tool(..) | Raw::ToolPics(..) => Some(("tool", String::new())),
+        })
+        .collect();
+    Some((ts, items))
+}
+
+/// The trailing run of assistant text of the newest turn, if it is newer than
+/// `since_ms`. Reads through the vetted handle only, newest lines first, at
+/// most [`MAX_READ`] bytes.
+pub fn last_answer(
+    b: &Binding<'_>,
+    root: &Path,
+    pane_cwd: &str,
+    since_ms: u64,
+    cached: &mut Option<PathBuf>,
+) -> LastAnswer {
+    let opened = match resolve(b, root, pane_cwd, cached) {
+        Resolved::Open(o) => o,
+        Resolved::Nothing => return LastAnswer::None,
+        Resolved::Io => return LastAnswer::Stale,
+    };
+    let mut src = Src::new(opened.file, opened.len);
+    let Ok(end) = src.last_complete_end() else {
+        return LastAnswer::Stale;
+    };
+    match walk(&mut src, b.agent, end) {
+        Some((run, at_ms, id)) if at_ms != 0 && at_ms >= since_ms && !run.is_empty() => {
+            let (text, truncated) = cap_answer(&run);
+            LastAnswer::Answer {
+                text,
+                at_ms,
+                id,
+                truncated,
+            }
+        }
+        _ => LastAnswer::Stale,
+    }
+}
+
+/// `(text, at_ms, id)` of the run, or `None` on a read error.
+fn walk(src: &mut Src, agent: AgentKind, end: u64) -> Option<(String, u64, String)> {
+    let mut buf: Vec<u8> = Vec::new(); // file bytes [lo, end_of_buf)
+    let mut lo = end;
+    let mut hi = end; // the line being looked for ends before `hi`
+    let mut read = 0u64;
+    let mut chunk = 64 * 1024u64;
+    let mut run: Vec<String> = Vec::new(); // newest first
+    let mut newest: Option<(u64, String)> = None;
+    while hi > 0 {
+        let text_end = hi - 1; // the newline closing the line
+        let ls = loop {
+            let hay = usize::try_from(text_end.saturating_sub(lo)).ok()?;
+            if text_end > lo {
+                if let Some(i) = buf.get(..hay)?.iter().rposition(|c| *c == b'\n') {
+                    break Some(lo + i as u64 + 1);
+                }
+            }
+            if lo == 0 {
+                break Some(0);
+            }
+            if text_end.saturating_sub(lo) > MAX_LINE || read >= MAX_READ {
+                break None;
+            }
+            let n = chunk.min(lo).min(MAX_READ - read);
+            let more = src.raw(lo - n, n).ok()?;
+            read += n;
+            chunk = (chunk * 2).min(1024 * 1024);
+            lo -= n;
+            let mut nb = more;
+            nb.extend_from_slice(&buf);
+            buf = nb;
+        };
+        let Some(ls) = ls else { break };
+        if text_end - ls > MAX_LINE {
+            break;
+        }
+        let (a, z) = (
+            usize::try_from(ls - lo).ok()?,
+            usize::try_from(text_end - lo).ok()?,
+        );
+        if let Some((ts, items)) = buf.get(a..z).and_then(|l| line_items(agent, l)) {
+            let mut stop = false;
+            for (idx, (role, text)) in items.into_iter().enumerate().rev() {
+                if role != "assistant" {
+                    stop = true;
+                    break;
+                }
+                if newest.is_none() {
+                    newest = Some((ts, format!("{ls}.{idx}")));
+                }
+                run.push(text);
+            }
+            if stop {
+                break;
+            }
+        }
+        hi = ls;
+    }
+    let (at_ms, id) = newest.unwrap_or((0, String::new()));
+    run.reverse();
+    Some((run.join("\n\n"), at_ms, id))
+}
