@@ -21,11 +21,11 @@
 </p>
 
 <p align="center">
-  <a href="./docs/media/ymux-promo.mp4">
-    <img src="./docs/media/ymux-promo-preview.gif" width="800" alt="yMux 데모: 한 캔버스 위의 Claude Code, Codex, Antigravity CLI" />
+  <a href="./docs/media/ymux-tutorial.mp4">
+    <img src="./docs/media/ymux-tutorial-preview.gif" width="800" alt="yMux 튜토리얼: Claude Code 둘이 Neon(Antigravity CLI)에 보고하고, Codex가 목업을 그리고, Claude가 페이지를 만듭니다" />
   </a>
   <br />
-  <a href="./docs/media/ymux-promo.mp4">전체 데모 영상 보기 (77초)</a>
+  <a href="./docs/media/ymux-tutorial.mp4">전체 튜토리얼 영상 보기 (108초)</a>
 </p>
 
 ---

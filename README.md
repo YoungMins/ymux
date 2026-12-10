@@ -21,11 +21,11 @@
 </p>
 
 <p align="center">
-  <a href="./docs/media/ymux-promo.mp4">
-    <img src="./docs/media/ymux-promo-preview.gif" width="800" alt="yMux demo: Claude Code, Codex and Antigravity CLI on one canvas" />
+  <a href="./docs/media/ymux-tutorial.mp4">
+    <img src="./docs/media/ymux-tutorial-preview.gif" width="800" alt="yMux tutorial: two Claude Code agents report to Neon (Antigravity CLI), Codex draws a mockup, Claude builds the page" />
   </a>
   <br />
-  <a href="./docs/media/ymux-promo.mp4">Watch the full demo (77 s)</a>
+  <a href="./docs/media/ymux-tutorial.mp4">Watch the full tutorial (108 s)</a>
 </p>
 
 ---
