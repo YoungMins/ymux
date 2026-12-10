@@ -9,7 +9,7 @@ export interface BroadcastPane {
   id: Uuid;
   /// A terminal pane (editor, files, git, browser, ... never receive).
   terminal: boolean;
-  /// On screen: every panel counts, except while another one is fullscreen.
+  /// On screen: inside the canvas view and not a card, and not hidden behind a fullscreen panel.
   shown: boolean;
 }
 

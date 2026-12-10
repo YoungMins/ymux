@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   CHUNK_SIZE,
   DIRECT_LIMIT,
@@ -368,6 +368,26 @@ describe("runPaste", () => {
     await runPaste(run);
     expect(writes).toEqual(["'/tmp/clip-1.png'"]);
     expect(textRead).toBe(false);
+  });
+
+  it("reports an image paste as user input, before the path is written", async () => {
+    const order: string[] = [];
+    const { run } = fakeRun({
+      readImage: async () => "/tmp/clip-1.png",
+      onImage: () => order.push("image"),
+      write: async () => {
+        order.push("write");
+      },
+    });
+    await runPaste(run);
+    expect(order).toEqual(["image", "write"]);
+  });
+
+  it("does not report input when the image cannot be written", async () => {
+    const onImage = vi.fn();
+    const { run } = fakeRun({ readImage: async () => "/tmp/clip-1.png", canWrite: () => false, onImage });
+    await runPaste(run);
+    expect(onImage).not.toHaveBeenCalled();
   });
 
   it("writes nothing when there is neither image nor text", async () => {

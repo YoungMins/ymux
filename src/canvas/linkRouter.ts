@@ -5,7 +5,8 @@ import { outgoing } from "./linkModel";
 import { parseReply, stripReplyLine, withRules, wrapDelivery } from "./linkProtocol";
 
 export type LinkState = "idle" | "in-flight" | "capped" | "no-answer" | "waiting-session" | "stopped";
-export interface LinkView { rounds: number; state: LinkState }
+/** `took-over`: a stopped link whose chain a human left by driving a pane. */
+export interface LinkView { rounds: number; state: LinkState; reason?: "took-over" }
 export interface Delivery { linkId: string; to: Uuid; text: string; tag: string }
 export type TurnPlan = { read: false } | { read: true; sinceMs: number };
 export type StopReason = "no" | "missing" | "malformed" | "capped" | "no-answer" | "unbound" | "left";
@@ -43,7 +44,7 @@ export class LinkRouter {
     for (const l of links) this.ends.set(l.id, { from: l.from, to: l.to });
   }
   private setView(id: string, patch: Partial<LinkView>): void {
-    this.views.set(id, { ...this.view(id), ...patch });
+    this.views.set(id, { ...this.view(id), reason: undefined, ...patch });
   }
 
   private forgetPaneClocks(p: Uuid): void {
@@ -242,7 +243,11 @@ export class LinkRouter {
     if (!this.humanInputMatters(paneId)) return [];
     const dropped = this.markLeft(paneId);
     for (const [id, e] of this.ends) {
-      if (e.from === paneId || e.to === paneId) this.views.set(id, { rounds: 0, state: "idle" });
+      if (e.from !== paneId && e.to !== paneId) continue;
+      const v = this.view(id);
+      // A link that was doing something shows why it stopped; an idle one has nothing to show.
+      const active = v.rounds !== 0 || (v.state !== "idle" && v.reason !== "took-over");
+      this.views.set(id, active ? { rounds: 0, state: "stopped", reason: "took-over" } : { rounds: 0, state: "idle" });
     }
     this.emit();
     return dropped;
@@ -257,7 +262,7 @@ export class LinkRouter {
       if (e.from !== paneId && e.to !== paneId) continue;
       inLink = true;
       const v = this.view(id);
-      if (v.rounds !== 0 || v.state !== "idle") return true;
+      if (v.rounds !== 0 || (v.state !== "idle" && v.reason !== "took-over")) return true;
     }
     if (!inLink) return false;
     for (const c of this.chains.values()) if (!c.left.has(paneId)) return true;

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PaneSpec, Workspace } from "../types";
-import { addPanel, removePanel } from "./panels";
+import { addPanel, removePanel, setPanelRect } from "./panels";
 import { WorkspaceCanvas, type CanvasHost } from "./WorkspaceCanvas";
 
 type FakePane = {
@@ -115,6 +115,33 @@ describe("WorkspaceCanvas", () => {
     c.setFullscreen(null);
     expect(c.panelFrame("b")!.style.visibility).not.toBe("hidden");
     expect(panes.get("a")!.scheduleFit).toHaveBeenCalledWith();
+  });
+
+  it("closing the fullscreen panel refits the panels it hid", () => {
+    addPanel(ws, spec("a"), { x: 0, y: 0, w: 400, h: 200 });
+    addPanel(ws, spec("b"), { x: 500, y: 0, w: 400, h: 200 });
+    const c = make();
+    c.setFullscreen("a");
+    const b = panes.get("b")!;
+    b.scheduleFit.mockClear();
+    removePanel(ws, "a");
+    c.sync();
+    expect(c.fullscreenId()).toBeNull();
+    expect(c.panelFrame("b")!.style.visibility).not.toBe("hidden");
+    expect(b.scheduleFit).toHaveBeenCalled();
+  });
+
+  it("refitPanels draws a swapped terminal at its new rect and refits it", () => {
+    addPanel(ws, spec("a"), { x: 0, y: 0, w: 400, h: 200 });
+    addPanel(ws, spec("b"), { x: 500, y: 0, w: 800, h: 600 });
+    const c = make();
+    expect(c.panelFrame("a")!.style.width).toBe("500px"); // cached box from setCanvasZoom
+    setPanelRect(ws, "a", { x: 500, y: 0, w: 800, h: 600 });
+    setPanelRect(ws, "b", { x: 0, y: 0, w: 400, h: 200 });
+    panes.get("a")!.scheduleFit.mockClear();
+    c.refitPanels(["a", "b"]);
+    expect(c.panelFrame("a")!.style.width).toBe("800px");
+    expect(panes.get("a")!.scheduleFit).toHaveBeenCalled();
   });
 
   it("native browser is live only at 100% and fully inside the area", () => {

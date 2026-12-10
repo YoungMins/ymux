@@ -12,7 +12,7 @@ const flush = async () => {
 const sleep = vi.fn(async (_ms: number) => {});
 
 let links: AgentLink[];
-let host: LinkHost & { enqueued: [string, string, string][]; dropTaggedPrompts: ReturnType<typeof vi.fn>; fetchAnswer: ReturnType<typeof vi.fn> };
+let host: LinkHost & { enqueued: [string, string, string][]; dropTaggedPrompts: ReturnType<typeof vi.fn>; fetchAnswer: ReturnType<typeof vi.fn>; readEnded: ReturnType<typeof vi.fn> };
 let bus: PaneEventBus;
 let ctl: LinkControl;
 
@@ -28,6 +28,7 @@ function setup(fetchAnswer: (p: string, s: number) => Promise<LastAnswerReply>, 
     },
     dropTaggedPrompts: vi.fn(),
     fetchAnswer: vi.fn(fetchAnswer),
+    readEnded: vi.fn(),
   };
   bus = new PaneEventBus();
   ctl = wireLinks(host, bus, new LinkRouter(() => "c1"), sleep);
@@ -101,6 +102,33 @@ describe("wireLinks", () => {
     release(ANSWER_YES);
     await flush();
     expect(host.enqueued.filter(([p]) => p === "B")).toEqual([]);
+  });
+  it("a_pane_is_reading_until_its_answer_is_in_then_the_host_is_told", async () => {
+    let release!: (r: LastAnswerReply) => void;
+    setup(() => new Promise((r) => (release = r)));
+    startA();
+    expect(ctl.isReading("A")).toBe(false);
+    turnA();
+    await flush();
+    expect(ctl.isReading("A")).toBe(true);
+    expect(host.readEnded).not.toHaveBeenCalled();
+    release(ANSWER_YES);
+    await flush();
+    expect(ctl.isReading("A")).toBe(false);
+    expect(host.readEnded).toHaveBeenCalledWith("A");
+  });
+  it("the_read_gate_is_released_when_handling_throws", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    setup(async () => ANSWER_YES);
+    startA();
+    host.linksOfPane = () => {
+      throw new Error("boom");
+    };
+    turnA();
+    await flush();
+    expect(ctl.isReading("A")).toBe(false);
+    expect(host.readEnded).toHaveBeenCalledWith("A");
+    err.mockRestore();
   });
   it("stop_all_drops_queued_link_prompts_only", () => {
     setup(async () => ANSWER_YES);

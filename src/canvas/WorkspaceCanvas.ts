@@ -305,6 +305,22 @@ export class WorkspaceCanvas {
     }
   }
 
+  /**
+   * The stored rects of `ids` changed (a swap): draw them at rect * zoom, then
+   * refit like a finished resize so a terminal's cached box does not keep the
+   * old pixel size.
+   */
+  refitPanels(ids: readonly Uuid[]): void {
+    const live = ids.filter((id) => this.frames.has(id) && this.fs !== id);
+    for (const id of live) this.holdFrame(id);
+    this.layoutAll();
+    for (const id of live) {
+      if (this.host.paneOf(id)) this.refit(id);
+      else this.releaseHold(id);
+    }
+    this.emitGeometry();
+  }
+
   refreshTitles(): void {
     for (const [id, f] of this.frames) this.fillTexts(id, f);
   }
@@ -312,12 +328,16 @@ export class WorkspaceCanvas {
   /** Reconcile frames with ws.panels; existing pane elements are not moved. */
   sync(): void {
     const ids = new Set(panelList(this.ws).map((p) => p.spec.id));
+    let fsClosed = false;
     for (const [id, f] of this.frames) {
       if (ids.has(id)) continue;
       this.frameGestures.get(id)?.();
       f.el.remove();
       this.frames.delete(id);
-      if (this.fs === id) this.fs = null;
+      if (this.fs === id) {
+        this.fs = null;
+        fsClosed = true;
+      }
     }
     for (const p of panelList(this.ws)) {
       const id = p.spec.id;
@@ -333,6 +353,9 @@ export class WorkspaceCanvas {
       this.fillTexts(id, f);
     }
     this.layoutAll();
+    // The fullscreen panel was closed: the panels it hid are shown again and
+    // need the refit `leaveFullscreen` would have given them (rule 14).
+    if (fsClosed) this.refitAll();
     this.emitGeometry();
   }
 

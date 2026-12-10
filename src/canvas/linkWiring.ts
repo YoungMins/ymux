@@ -12,6 +12,8 @@ export interface LinkHost {
   enqueueTagged(paneId: Uuid, text: string, tag: string): boolean;
   dropTaggedPrompts(pred: (tag: string) => boolean): void;
   fetchAnswer(paneId: Uuid, sinceMs: number): Promise<LastAnswerReply>;
+  /** The read of `paneId`'s answer is over: queued link prompts may be delivered to it again. */
+  readEnded(paneId: Uuid): void;
 }
 
 export const POLL_INTERVAL_MS = 300;
@@ -64,6 +66,8 @@ export function withTimeout(p: Promise<LastAnswerReply>, ms: number): Promise<La
 
 export interface LinkControl {
   readonly router: LinkRouter;
+  /** Its answer is being read: a new hop pasted in now would make the read stale, so none may be. */
+  isReading(paneId: Uuid): boolean;
   start(paneId: Uuid, prompt: string): boolean;
   stopAll(): void;
   endChainOf(paneId: Uuid, state?: LinkState): void;
@@ -119,6 +123,7 @@ export function wireLinks(
     } finally {
       reading.delete(paneId);
       again.delete(paneId);
+      host.readEnded(paneId);
     }
   };
 
@@ -132,6 +137,7 @@ export function wireLinks(
 
   return {
     router,
+    isReading: (paneId) => reading.has(paneId),
     start(paneId, prompt) {
       const s = router.start(paneId, prompt, host.linksOfPane(paneId));
       sweep(s.dropped);

@@ -133,8 +133,18 @@ describe("LinkRouter", () => {
     aToB();
     r.humanInput("B");
     expect(r.inChain("B")).toBe(false);
-    expect(r.view("L1")).toEqual({ rounds: 0, state: "idle" });
+    expect(r.view("L1")).toEqual({ rounds: 0, state: "stopped", reason: "took-over" });
     expect(r.turnEnded("B", links)).toEqual({ read: false });
+  });
+  it("a_takeover_shows_stopped_with_a_reason_and_later_typing_is_silent", () => {
+    aToB();
+    r.humanInput("B");
+    expect(r.view("L1").reason).toBe("took-over");
+    let k = 0;
+    r.onChange(() => k++);
+    r.humanInput("B");
+    expect(k).toBe(0);
+    expect(r.view("L1")).toEqual({ rounds: 0, state: "stopped", reason: "took-over" });
   });
   it("stale_and_unbound_set_a_badge_and_keep_the_chain", () => {
     const s = r.start("A", "Go", links);
@@ -258,7 +268,7 @@ describe("LinkRouter", () => {
       r.delivered(d.tag, true, 200);
       expect(r.inChain("B")).toBe(false);
       expect(r.turnEnded("B", links)).toEqual({ read: false });
-      expect(r.view("L1").state).toBe("idle");
+      expect(r.view("L1")).toEqual({ rounds: 0, state: "stopped", reason: "took-over" });
     });
     it("answer_is_not_delivered_to_a_pane_the_human_took_over", () => {
       aToB();

@@ -1776,6 +1776,10 @@ export class TerminalPane implements Pane {
       family: this.shellFamily,
       bracketed: () => this.term.modes.bracketedPasteMode,
       canWrite: () => this.spawned,
+      onImage: () => {
+        this.userInputAt = Date.now();
+        this.opts.onUserAction?.();
+      },
       wsl: isWslExecutable(this.opts.shellExecutable),
       // Through `pasteTail`, like sendToPane / fan-out pastes, so a long user
       // paste and a queued agent paste never interleave their chunks.

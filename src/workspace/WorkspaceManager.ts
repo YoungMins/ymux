@@ -291,6 +291,7 @@ export class WorkspaceManager {
         enqueueTagged: (id, text, tag) => this.enqueueTagged(id, text, tag),
         dropTaggedPrompts: (pred) => this.dropTaggedPrompts(pred),
         fetchAnswer: (id, since) => canvasApi.lastAnswer(id, since),
+        readEnded: (id) => this.pumpQueue(id),
       },
       paneEvents,
     );
@@ -1056,7 +1057,8 @@ export class WorkspaceManager {
       onContextMenu: (ev) => this.showPaneContextMenu(spec.id, ev),
       onUserInput: (data) => {
         this.forBroadcastTargets(spec.id, (p) => p.mirrorInput(data));
-        paneEvents.emit({ kind: "user-input", paneId: spec.id, at: Date.now() });
+        // Answering the agent's own permission prompt or menu is not a takeover.
+        if (!this.answeringPrompt(spec.id)) paneEvents.emit({ kind: "user-input", paneId: spec.id, at: Date.now() });
       },
       onUserPaste: (text) => {
         this.forBroadcastTargets(spec.id, (p) => p.mirrorPaste(text));
@@ -2316,6 +2318,8 @@ export class WorkspaceManager {
     if (targetId === focusId) return;
     if (!swapPanelRects(ws, focusId, targetId)) return;
     this.renderWorkspace(ws);
+    // Each terminal must take its new rect's size, not keep its cached box.
+    this.canvases.get(ws.id)?.refitPanels([focusId, targetId]);
     // Same id → element is reused with its focus state; re-assert to be safe.
     this.paneCaches.get(ws.id)?.get(focusId)?.focus();
     this.persistDebounced();
@@ -2701,6 +2705,10 @@ export class WorkspaceManager {
       this.dropTaggedPrompts((t) => t === head);
       paneEvents.emit({ kind: "tagged-prompt-delivered", paneId, tag: head, sent: false, at: Date.now() });
     }
+    // While the pane's answer is being read, a link hop pasted in would make
+    // that read stale; the queue is pumped again when the read ends.
+    const next = this.promptQueues.headTag(paneId);
+    if (next !== undefined && LinkRouter.isLinkTag(next) && this.linkCtl.isReading(paneId)) return;
     const text = this.promptQueues.claim(
       paneId,
       this.queuePhaseOf(paneId),
@@ -2782,12 +2790,27 @@ export class WorkspaceManager {
     const ws = this.config.workspaces.find((w) => w.id === wsId);
     const cache = this.paneCaches.get(wsId);
     if (!ws || !cache) return [];
-    const fs = this.canvases.get(wsId)?.fullscreenId() ?? null;
+    const canvas = this.canvases.get(wsId);
+    const fs = canvas?.fullscreenId() ?? null;
+    // On screen, like `isPaneVisible`: not off the canvas view, not a card,
+    // not behind a fullscreen panel.
+    const shown = (id: Uuid): boolean => {
+      const panel = panelList(ws).find((p) => p.spec.id === id);
+      if (!canvas || !panel) return false;
+      return isPanelShown({
+        v: canvas.view(),
+        r: { x: panel.x, y: panel.y, w: panel.w, h: panel.h },
+        area: canvas.areaSize(),
+        baseFontPx: this.fontSize,
+        fullscreenId: fs,
+        id,
+      });
+    };
     return applyZoom(
       [...cache].map(([id, pane]) => ({
         id,
         terminal: pane instanceof TerminalPane,
-        shown: true,
+        shown: shown(id),
       })),
       fs ? new Set([fs]) : null,
     );
@@ -2806,6 +2829,14 @@ export class WorkspaceManager {
         this.emitUserInput(id);
       }
     }
+  }
+
+  /// The pane's agent waits on a prompt, or its screen shows a menu/dialog:
+  /// keys typed now answer it and do not take the pane over from a link chain.
+  private answeringPrompt(paneId: Uuid): boolean {
+    const pane = this.findPaneById(paneId);
+    if (!(pane instanceof TerminalPane)) return false;
+    return this.queuePhaseOf(paneId) === "waiting" || pane.screenBlock() !== null;
   }
 
   /// A human drove `paneId` (typing, phone prompt/answer, broadcast, hot key,

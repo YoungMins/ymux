@@ -226,6 +226,9 @@ export class NativeBrowserPane implements Pane {
     if (isPopupOpen()) {
       this.onPopupBlur(true);
     }
+    // The canvas may have hidden this pane before it existed: applyVisibility
+    // returned early then, and the webview was just created visible.
+    if (this.hiddenForCanvas) this.applyVisibility();
 
     this.startPollLoop();
   }

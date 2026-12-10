@@ -216,6 +216,8 @@ export interface PasteRun {
   wsl?: boolean;
   /// An image was saved but its path cannot be typed into this shell.
   reportPathRefused?: (path: string) => void;
+  /// An image path is about to be typed: the user drove the pane, as a text paste does.
+  onImage?: () => void;
 }
 
 /// Paste the clipboard: an image as its saved file's quoted path, otherwise
@@ -233,7 +235,10 @@ export async function runPaste(r: PasteRun): Promise<void> {
   try {
     const decision = decideImagePaste(await r.readImage(), r.family, r.wsl ?? false);
     if (decision.kind === "image") {
-      if (r.canWrite()) await r.write(decision.write);
+      if (r.canWrite()) {
+        r.onImage?.();
+        await r.write(decision.write);
+      }
       return;
     }
     // Say so, then still try the clipboard's text (the old behaviour).

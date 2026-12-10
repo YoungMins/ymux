@@ -152,6 +152,9 @@ export class EmbeddedBrowserPane implements Pane {
     if (isPopupOpen()) {
       this.onPopupBlur(true);
     }
+    // The canvas may have hidden this pane before it existed: applyVisibility
+    // returned early then, and the webview was just created visible.
+    if (this.hiddenForCanvas) this.applyVisibility();
 
     // The webview is created asynchronously on the main thread, so bounds
     // sent before it exists are dropped, and the layout may have shifted in
