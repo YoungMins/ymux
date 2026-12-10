@@ -1,0 +1,635 @@
+// DOM renderer for one workspace's canvas: absolutely positioned panel frames
+// laid out from `ws.panels` + `ws.view` (screen = world * zoom + pan). Pane
+// elements are never transformed: terminals scale their font (grid pinned),
+// browsers go live only at 100%, everything below the card threshold shows a
+// card over the still-mounted pane.
+import { t } from "../i18n/i18n";
+import { hasMod } from "../platform";
+import type { CanvasView, Uuid, Workspace } from "../types";
+import { followPointer, swallowNextClick } from "../ui/pointerDrag";
+import type { Pane } from "../layout/Pane";
+import {
+  FALLBACK_AREA, ensureVisible as ensureVisibleView, insideArea, isCard, normalizeView, panBy,
+  rectToScreen, resizeRect, screenToWorld, viewportCenterWorld, worldToScreen, zoomAt,
+  type Edge, type Point, type Rect, type Size,
+} from "./geometry";
+import { findPanel, panelList, raisePanel, setPanelRect } from "./panels";
+
+export interface CanvasHost {
+  paneOf(id: Uuid): Pane | undefined;
+  titleOf(id: Uuid): string;
+  cardInfo(id: Uuid): { kind: string; status: string; cwd: string };
+  baseFontPx(): number;
+  persist(): void;
+  onFocusPanel(id: Uuid): void;
+  onClosePanel(id: Uuid): void;
+  onToggleFullscreen(id: Uuid): void;
+  onPanelContextMenu(id: Uuid, ev: MouseEvent): void;
+}
+
+const BAR_H = 22;
+const EDGES: Edge[] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
+const WHEEL_END_MS = 150;
+const REFIT_SETTLE_MS = 150;
+const DRAG_SLOP = 3;
+const RETRY_MS = 200;
+const RETRY_MAX = 20;
+const FULLSCREEN_Z = "1000000";
+
+interface Frame {
+  el: HTMLElement;
+  bar: HTMLElement;
+  title: HTMLElement;
+  body: HTMLElement;
+  card: HTMLElement;
+  paused: HTMLElement | null;
+  /** Last box the terminal reported at `boxZoom`. */
+  box: { width: number; height: number } | null;
+  boxZoom: number;
+  /** Size comes from rect * zoom while true (resize drag, post-refit settle). */
+  hold: boolean;
+  holdTimer: ReturnType<typeof setTimeout> | null;
+  wasCard: boolean;
+  live: boolean | null;
+  retries: number;
+  drawn: Rect;
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent?: HTMLElement): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  e.className = cls;
+  parent?.appendChild(e);
+  return e;
+}
+
+function inTextInput(): boolean {
+  const a = document.activeElement;
+  return !!a && !!a.closest(".pane, input, textarea, [contenteditable]");
+}
+
+export class WorkspaceCanvas {
+  readonly element: HTMLElement;
+  readonly overlay: SVGSVGElement;
+  readonly toolbar: HTMLElement;
+
+  private readonly frames = new Map<Uuid, Frame>();
+  private readonly viewCbs = new Set<(v: CanvasView) => void>();
+  private readonly geoCbs = new Set<() => void>();
+  private readonly zoomBtn: HTMLButtonElement;
+  private fs: Uuid | null = null;
+  private panning = false;
+  private wheeling = false;
+  private wheelTimer: ReturnType<typeof setTimeout> | null = null;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private spaceDown = false;
+  private ro: ResizeObserver | null = null;
+  private readonly cleanups: Array<() => void> = [];
+
+  constructor(container: HTMLElement, private readonly ws: Workspace, private readonly host: CanvasHost) {
+    this.element = el("div", "canvas");
+    this.overlay = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    this.overlay.setAttribute("class", "canvas__overlay");
+    this.element.appendChild(this.overlay);
+    this.toolbar = el("div", "canvas__toolbar", this.element);
+    this.zoomBtn = el("button", "canvas__zoom", this.toolbar);
+    this.zoomBtn.type = "button";
+    this.zoomBtn.title = t("canvas.zoomReset");
+    this.zoomBtn.addEventListener("click", () => this.resetZoom());
+    container.appendChild(this.element);
+
+    const on = <T extends Event>(target: EventTarget, type: string, fn: (e: T) => void, opts?: AddEventListenerOptions): void => {
+      target.addEventListener(type, fn as EventListener, opts);
+      this.cleanups.push(() => target.removeEventListener(type, fn as EventListener, opts));
+    };
+    on<WheelEvent>(this.element, "wheel", (e) => this.onWheel(e), { capture: true, passive: false });
+    on<PointerEvent>(this.element, "pointerdown", (e) => this.onPanDown(e, false), { capture: true });
+    on<PointerEvent>(this.element, "pointerdown", (e) => this.onPanDown(e, true));
+    on<KeyboardEvent>(window, "keydown", (e) => this.onKey(e, true), { capture: true });
+    on<KeyboardEvent>(window, "keyup", (e) => this.onKey(e, false), { capture: true });
+    on<Event>(window, "blur", () => this.setSpace(false));
+    if (typeof ResizeObserver !== "undefined") {
+      this.ro = new ResizeObserver(() => this.layoutAll());
+      this.ro.observe(this.element);
+    }
+    this.applyViewVars();
+  }
+
+  // ----- view ------------------------------------------------------------
+
+  view(): CanvasView {
+    return normalizeView(this.ws.view);
+  }
+
+  setView(v: CanvasView): void {
+    this.ws.view = normalizeView(v);
+    this.applyViewVars();
+    this.layoutAll();
+    for (const cb of [...this.viewCbs]) cb(this.view());
+    this.host.persist();
+  }
+
+  zoomTo(zoom: number, anchor?: Point): void {
+    const a = anchor ?? { x: this.areaSize().w / 2, y: this.areaSize().h / 2 };
+    this.setView(zoomAt(this.view(), a, zoom));
+  }
+
+  resetZoom(): void {
+    this.zoomTo(1);
+  }
+
+  areaSize(): Size {
+    const w = this.element.clientWidth;
+    const h = this.element.clientHeight;
+    return w > 0 && h > 0 ? { w, h } : FALLBACK_AREA;
+  }
+
+  worldToScreen(p: Point): Point {
+    return worldToScreen(this.view(), p);
+  }
+
+  screenToWorld(p: Point): Point {
+    return screenToWorld(this.view(), p);
+  }
+
+  viewportCenterWorld(): Point {
+    return viewportCenterWorld(this.view(), this.areaSize());
+  }
+
+  isPanning(): boolean {
+    return this.panning || this.wheeling;
+  }
+
+  onViewChange(cb: (v: CanvasView) => void): () => void {
+    this.viewCbs.add(cb);
+    return () => void this.viewCbs.delete(cb);
+  }
+
+  onGeometryChange(cb: () => void): () => void {
+    this.geoCbs.add(cb);
+    return () => void this.geoCbs.delete(cb);
+  }
+
+  private emitGeometry(): void {
+    for (const cb of [...this.geoCbs]) cb();
+  }
+
+  private applyViewVars(): void {
+    const v = this.view();
+    const s = this.element.style;
+    s.setProperty("--canvas-zoom", String(v.zoom));
+    s.setProperty("--canvas-pan-x", `${v.pan_x}px`);
+    s.setProperty("--canvas-pan-y", `${v.pan_y}px`);
+    this.zoomBtn.textContent = `${Math.round(v.zoom * 100)}%`;
+  }
+
+  // ----- panels ----------------------------------------------------------
+
+  panelFrame(id: Uuid): HTMLElement | null {
+    return this.frames.get(id)?.el ?? null;
+  }
+
+  panelRect(id: Uuid): Rect | null {
+    const f = this.frames.get(id);
+    return f ? { ...f.drawn } : null;
+  }
+
+  hitTestPanel(clientX: number, clientY: number): Uuid | null {
+    const o = this.element.getBoundingClientRect();
+    const x = clientX - o.left;
+    const y = clientY - o.top;
+    let best: { id: Uuid; z: number } | null = null;
+    for (const p of panelList(this.ws)) {
+      const f = this.frames.get(p.spec.id);
+      if (!f || f.el.style.visibility === "hidden") continue;
+      const r = f.drawn;
+      if (x < r.x || y < r.y || x > r.x + r.w || y > r.y + r.h) continue;
+      const z = this.fs === p.spec.id ? Infinity : p.z;
+      if (!best || z > best.z) best = { id: p.spec.id, z };
+    }
+    return best?.id ?? null;
+  }
+
+  ensureVisible(id: Uuid): void {
+    const f = this.frames.get(id);
+    if (!f) return;
+    const v = this.view();
+    const w: Rect = { x: (f.drawn.x - v.pan_x) / v.zoom, y: (f.drawn.y - v.pan_y) / v.zoom, w: f.drawn.w / v.zoom, h: f.drawn.h / v.zoom };
+    const next = ensureVisibleView(v, w, this.areaSize());
+    if (next !== v) this.setView(next);
+  }
+
+  fullscreenId(): Uuid | null {
+    return this.fs;
+  }
+
+  setFullscreen(id: Uuid | null): void {
+    if (id !== null && !this.frames.has(id)) id = null;
+    if (id === this.fs) return;
+    const prev = this.fs;
+    this.fs = id;
+    const zoom = this.view().zoom;
+    if (id !== null) {
+      const pane = this.host.paneOf(id);
+      this.holdFrame(id, 0);
+      pane?.setCanvasZoom?.(1);
+      this.layoutAll();
+      pane?.scheduleFit();
+    } else if (prev !== null) {
+      const pane = this.host.paneOf(prev);
+      const f = this.frames.get(prev);
+      if (f) f.boxZoom = NaN;
+      this.holdFrame(prev, REFIT_SETTLE_MS);
+      pane?.setCanvasZoom?.(zoom);
+      this.layoutAll();
+      pane?.scheduleFit();
+      for (const [pid, fr] of this.frames) {
+        if (pid === prev) continue;
+        const p = this.host.paneOf(pid);
+        if (p?.setCanvasZoom && !fr.wasCard) p.scheduleFit({ pinGrid: zoom !== 1 });
+      }
+    }
+    this.emitGeometry();
+  }
+
+  refreshTitles(): void {
+    for (const [id, f] of this.frames) this.fillTexts(id, f);
+  }
+
+  /** Reconcile frames with ws.panels; existing pane elements are not moved. */
+  sync(): void {
+    const ids = new Set(panelList(this.ws).map((p) => p.spec.id));
+    for (const [id, f] of this.frames) {
+      if (ids.has(id)) continue;
+      if (f.holdTimer) clearTimeout(f.holdTimer);
+      f.el.remove();
+      this.frames.delete(id);
+      if (this.fs === id) this.fs = null;
+    }
+    for (const p of panelList(this.ws)) {
+      const id = p.spec.id;
+      let f = this.frames.get(id);
+      if (!f) {
+        f = this.createFrame(id);
+        this.frames.set(id, f);
+        this.element.appendChild(f.el);
+      }
+      const pane = this.host.paneOf(id);
+      if (pane && !f.body.contains(pane.element)) f.body.appendChild(pane.element);
+      f.retries = 0;
+      this.fillTexts(id, f);
+    }
+    this.layoutAll();
+    this.emitGeometry();
+  }
+
+  private createFrame(id: Uuid): Frame {
+    const root = el("div", "canvas-panel");
+    root.dataset.panelId = id;
+    const bar = el("div", "canvas-panel__bar", root);
+    const title = el("span", "canvas-panel__title", bar);
+    const full = el("button", "canvas-panel__full", bar);
+    full.type = "button";
+    full.textContent = "\u2922";
+    full.title = t("canvas.fullscreen");
+    const close = el("button", "canvas-panel__close", bar);
+    close.type = "button";
+    close.textContent = "\u00d7";
+    close.title = t("canvas.close");
+    const body = el("div", "canvas-panel__body", root);
+    const card = el("div", "canvas-panel__card", root);
+    for (const e of EDGES) {
+      const h = el("div", `canvas-panel__handle canvas-panel__handle--${e}`, root);
+      h.addEventListener("pointerdown", (ev) => this.startResize(id, e, ev));
+    }
+    const pane = this.host.paneOf(id);
+    const paused = pane?.setCanvasLive ? el("div", "canvas-panel__paused", root) : null;
+    if (paused) paused.textContent = t("canvas.browserPaused");
+
+    root.addEventListener("pointerdown", () => this.focusPanel(id), true);
+    bar.addEventListener("pointerdown", (ev) => {
+      if ((ev.target as HTMLElement).closest("button")) return;
+      this.startMove(id, ev);
+    });
+    bar.addEventListener("contextmenu", (ev) => {
+      ev.preventDefault();
+      this.host.onPanelContextMenu(id, ev);
+    });
+    full.addEventListener("click", () => this.host.onToggleFullscreen(id));
+    close.addEventListener("click", () => this.host.onClosePanel(id));
+
+    return {
+      el: root, bar, title, body, card, paused, box: null, boxZoom: NaN, hold: false, holdTimer: null,
+      wasCard: false, live: null, retries: 0, drawn: { x: 0, y: 0, w: 0, h: 0 },
+    };
+  }
+
+  private fillTexts(id: Uuid, f: Frame): void {
+    const title = this.host.titleOf(id);
+    f.title.textContent = title;
+    const info = this.host.cardInfo(id);
+    f.card.textContent = "";
+    el("div", "canvas-panel__card-title", f.card).textContent = title;
+    el("div", "canvas-panel__card-meta", f.card).textContent = `${info.kind} \u00b7 ${info.status}`;
+    el("div", "canvas-panel__card-cwd", f.card).textContent = info.cwd;
+  }
+
+  private focusPanel(id: Uuid): void {
+    if (raisePanel(this.ws, id)) {
+      const p = findPanel(this.ws, id);
+      const f = this.frames.get(id);
+      if (p && f && this.fs !== id) f.el.style.zIndex = String(p.z);
+      this.host.persist();
+      this.emitGeometry();
+    }
+    this.host.onFocusPanel(id);
+  }
+
+  // ----- layout ----------------------------------------------------------
+
+  private holdFrame(id: Uuid, ms: number): void {
+    const f = this.frames.get(id);
+    if (!f) return;
+    f.hold = true;
+    if (f.holdTimer) clearTimeout(f.holdTimer);
+    f.holdTimer = null;
+    if (ms > 0) {
+      f.holdTimer = setTimeout(() => {
+        f.hold = false;
+        f.holdTimer = null;
+        f.boxZoom = NaN;
+        this.layoutAll();
+        this.emitGeometry();
+      }, ms);
+    }
+  }
+
+  private releaseHold(id: Uuid): void {
+    const f = this.frames.get(id);
+    if (f) f.hold = false;
+  }
+
+  private layoutAll(): void {
+    let unmeasured = false;
+    for (const p of panelList(this.ws)) {
+      const f = this.frames.get(p.spec.id);
+      if (f && this.layoutFrame(p, f)) unmeasured = true;
+    }
+    if (unmeasured) this.scheduleRetry();
+    this.updateLive();
+  }
+
+  /** Returns true when a terminal was "unmeasured" and needs a retry. */
+  private layoutFrame(p: { x: number; y: number; w: number; h: number; spec: { id: Uuid } }, f: Frame): boolean {
+    const id = p.spec.id;
+    const v = this.view();
+    const pane = this.host.paneOf(id);
+    const fs = this.fs;
+    const isFs = fs === id;
+    const card = !isFs && isCard(this.host.baseFontPx(), v.zoom);
+    const s = f.el.style;
+
+    f.el.classList.toggle("canvas-panel--fullscreen", isFs);
+    f.el.classList.toggle("canvas-panel--card", card);
+    s.visibility = fs !== null && !isFs ? "hidden" : "";
+    f.body.style.visibility = card ? "hidden" : "";
+
+    let unmeasured = false;
+    const r = rectToScreen(v, p);
+    let w = r.w;
+    let h = r.h;
+    if (isFs) {
+      s.left = "0px";
+      s.top = "0px";
+      s.width = "100%";
+      s.height = "100%";
+      s.zIndex = FULLSCREEN_Z;
+      const a = this.areaSize();
+      f.drawn = { x: 0, y: 0, w: a.w, h: a.h };
+    } else {
+      if (pane?.setCanvasZoom) {
+        if (!f.hold) {
+          if (f.boxZoom !== v.zoom || !f.box) {
+            const res = pane.setCanvasZoom(v.zoom);
+            if (res === "unmeasured") unmeasured = true;
+            else if (res) {
+              f.box = res;
+              f.boxZoom = v.zoom;
+              if (v.zoom === 1) this.refreshWorldSize(p, res.width, res.height + BAR_H);
+            }
+          }
+          if (f.box) {
+            w = f.box.width;
+            h = f.box.height + BAR_H;
+          }
+        }
+      } else if (f.boxZoom !== v.zoom) {
+        f.boxZoom = v.zoom;
+        pane?.setCanvasZoom?.(v.zoom);
+      }
+      s.left = `${r.x}px`;
+      s.top = `${r.y}px`;
+      s.width = `${w}px`;
+      s.height = `${h}px`;
+      s.zIndex = String((p as { z?: number }).z ?? 0);
+      f.drawn = { x: r.x, y: r.y, w, h };
+    }
+
+    if (f.wasCard && !card && pane) pane.scheduleFit({ pinGrid: v.zoom !== 1 });
+    f.wasCard = card;
+    return unmeasured;
+  }
+
+  private refreshWorldSize(p: { x: number; y: number; w: number; h: number; spec: { id: Uuid } }, w: number, h: number): void {
+    if (Math.abs(p.w - w) < 0.5 && Math.abs(p.h - h) < 0.5) return;
+    setPanelRect(this.ws, p.spec.id, { x: p.x, y: p.y, w, h });
+    this.host.persist();
+  }
+
+  private scheduleRetry(): void {
+    if (this.retryTimer !== null) return;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      const pending = [...this.frames.values()].some((f) => !f.box && f.retries < RETRY_MAX);
+      for (const f of this.frames.values()) if (!f.box) f.retries++;
+      if (pending) {
+        this.layoutAll();
+        this.emitGeometry();
+      }
+    }, RETRY_MS);
+  }
+
+  private updateLive(): void {
+    const v = this.view();
+    const area = this.areaSize();
+    const busy = this.isPanning();
+    for (const p of panelList(this.ws)) {
+      const id = p.spec.id;
+      const f = this.frames.get(id);
+      const pane = this.host.paneOf(id);
+      if (!f || !pane?.setCanvasLive) continue;
+      const card = isCard(this.host.baseFontPx(), v.zoom);
+      const live =
+        v.zoom === 1 && !busy && !card &&
+        (this.fs === id || (this.fs === null && insideArea(v, p, area)));
+      f.el.classList.toggle("canvas-panel--paused", !live);
+      if (f.live !== live) {
+        f.live = live;
+        pane.setCanvasLive(live);
+      }
+    }
+  }
+
+  // ----- gestures --------------------------------------------------------
+
+  private onWheel(ev: WheelEvent): void {
+    if (!(ev.ctrlKey || ev.metaKey)) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const o = this.element.getBoundingClientRect();
+    const v = this.view();
+    this.wheeling = true;
+    if (this.wheelTimer) clearTimeout(this.wheelTimer);
+    this.wheelTimer = setTimeout(() => {
+      this.wheelTimer = null;
+      this.wheeling = false;
+      this.updateLive();
+    }, WHEEL_END_MS);
+    this.setView(zoomAt(v, { x: ev.clientX - o.left, y: ev.clientY - o.top }, v.zoom * Math.exp(-ev.deltaY * 0.0015)));
+  }
+
+  private onPanDown(ev: PointerEvent, bubble: boolean): void {
+    const target = ev.target as Node;
+    const onBackground = target === this.element || target === (this.overlay as unknown as Node);
+    const start =
+      bubble ? ev.button === 0 && onBackground
+        : ev.button === 1 || (ev.button === 0 && this.spaceDown);
+    if (!start) return;
+    if (!bubble || ev.button === 0) ev.preventDefault();
+    if (!bubble) ev.stopPropagation();
+    this.startPan(ev);
+  }
+
+  private startPan(ev: PointerEvent): void {
+    if (this.panning) return;
+    this.panning = true;
+    this.element.classList.add("canvas--panning");
+    this.updateLive();
+    const base = this.view();
+    const x0 = ev.clientX;
+    const y0 = ev.clientY;
+    let moved = false;
+    followPointer(
+      (m) => {
+        const dx = m.clientX - x0;
+        const dy = m.clientY - y0;
+        if (Math.abs(dx) + Math.abs(dy) > DRAG_SLOP) moved = true;
+        this.setView(panBy(base, dx, dy));
+      },
+      () => {
+        this.panning = false;
+        this.element.classList.remove("canvas--panning");
+        if (moved) swallowNextClick();
+        this.updateLive();
+      },
+    );
+  }
+
+  private startMove(id: Uuid, ev: PointerEvent): void {
+    const p = findPanel(this.ws, id);
+    if (!p || ev.button !== 0 || this.fs === id) return;
+    ev.preventDefault();
+    const start = { x: p.x, y: p.y, w: p.w, h: p.h };
+    const x0 = ev.clientX;
+    const y0 = ev.clientY;
+    let moved = false;
+    followPointer(
+      (m) => {
+        const z = this.view().zoom;
+        const dx = m.clientX - x0;
+        const dy = m.clientY - y0;
+        if (Math.abs(dx) + Math.abs(dy) > DRAG_SLOP) moved = true;
+        setPanelRect(this.ws, id, { ...start, x: start.x + dx / z, y: start.y + dy / z });
+        this.layoutAll();
+        this.emitGeometry();
+      },
+      () => {
+        if (moved) {
+          swallowNextClick();
+          this.host.persist();
+        }
+      },
+    );
+  }
+
+  private startResize(id: Uuid, edge: Edge, ev: PointerEvent): void {
+    const p = findPanel(this.ws, id);
+    const f = this.frames.get(id);
+    if (!p || !f || ev.button !== 0 || this.fs === id) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const v = this.view();
+    // Start from what is drawn (a pinned terminal box differs from rect * zoom).
+    const start: Rect = { x: p.x, y: p.y, w: f.drawn.w / v.zoom, h: f.drawn.h / v.zoom };
+    setPanelRect(this.ws, id, start);
+    this.holdFrame(id, 0);
+    const x0 = ev.clientX;
+    const y0 = ev.clientY;
+    let moved = false;
+    const finish = (): void => {
+      if (moved) {
+        swallowNextClick();
+        this.host.persist();
+      }
+      const pane = this.host.paneOf(id);
+      if (pane && moved) {
+        this.holdFrame(id, REFIT_SETTLE_MS);
+        pane.scheduleFit();
+      } else {
+        this.releaseHold(id);
+      }
+      this.layoutAll();
+      this.emitGeometry();
+    };
+    followPointer(
+      (m) => {
+        moved = true;
+        setPanelRect(this.ws, id, resizeRect(start, edge, (m.clientX - x0) / v.zoom, (m.clientY - y0) / v.zoom));
+        this.layoutAll();
+        this.emitGeometry();
+      },
+      finish,
+    );
+  }
+
+  private onKey(ev: KeyboardEvent, down: boolean): void {
+    if (ev.code !== "Space" || hasMod(ev)) return;
+    if (down) {
+      if (this.spaceDown) {
+        ev.preventDefault();
+        return;
+      }
+      if (inTextInput()) return;
+      this.setSpace(true);
+      ev.preventDefault();
+    } else if (this.spaceDown) {
+      this.setSpace(false);
+    }
+  }
+
+  private setSpace(on: boolean): void {
+    this.spaceDown = on;
+    this.element.classList.toggle("canvas--space", on);
+  }
+
+  dispose(): void {
+    for (const c of this.cleanups) c();
+    this.cleanups.length = 0;
+    this.ro?.disconnect();
+    for (const tm of [this.wheelTimer, this.retryTimer]) if (tm) clearTimeout(tm);
+    for (const f of this.frames.values()) if (f.holdTimer) clearTimeout(f.holdTimer);
+    this.frames.clear();
+    this.viewCbs.clear();
+    this.geoCbs.clear();
+    this.element.remove();
+  }
+}

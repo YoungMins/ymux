@@ -546,6 +546,37 @@ const strings: Translations = {
     pt: "Excluir", ru: "Удалить", tr: "Sil", de: "Löschen", vi: "Xóa",
   },
 
+  // ── Canvas ──────────────────────────────────────────────────────
+  "canvas.browserPaused": {
+    en: "Browser paused: zoom to 100% and bring it fully into view",
+    ko: "브라우저 일시 중지: 100%로 맞추고 화면 안에 완전히 들어오게 하세요",
+    ja: "ブラウザは一時停止中: 100%に戻し、完全に表示範囲へ入れてください",
+    zh: "浏览器已暂停：请缩放到 100% 并完整显示在视野内",
+    hi: "ब्राउज़र रुका है: 100% पर ज़ूम करें और पूरी तरह दृश्य में लाएँ",
+    es: "Navegador en pausa: pon el zoom al 100 % y tráelo por completo a la vista",
+    fr: "Navigateur en pause : zoomez à 100 % et amenez-le entièrement dans la vue",
+    ar: "المتصفح متوقف: اضبط التكبير على 100% وأحضره بالكامل إلى مجال الرؤية",
+    pt: "Navegador pausado: use zoom de 100% e traga-o totalmente para a vista",
+    ru: "Браузер приостановлен: установите масштаб 100% и покажите его целиком",
+    tr: "Tarayıcı duraklatıldı: yakınlaştırmayı %100 yapın ve tamamen görünüme getirin",
+    de: "Browser pausiert: auf 100 % zoomen und vollständig in den Sichtbereich holen",
+    vi: "Trình duyệt đang tạm dừng: đặt thu phóng 100% và đưa vào khung nhìn hoàn toàn",
+  },
+  "canvas.zoomReset": {
+    en: "Reset zoom to 100%", ko: "확대/축소를 100%로", ja: "ズームを100%に戻す", zh: "将缩放重置为 100%",
+    hi: "ज़ूम 100% पर रीसेट करें", es: "Restablecer zoom al 100 %", fr: "Réinitialiser le zoom à 100 %", ar: "إعادة التكبير إلى 100%",
+    pt: "Redefinir zoom para 100%", ru: "Сбросить масштаб до 100%", tr: "Yakınlaştırmayı %100'e sıfırla", de: "Zoom auf 100 % zurücksetzen", vi: "Đặt lại thu phóng về 100%",
+  },
+  "canvas.fullscreen": {
+    en: "Fullscreen", ko: "전체 화면", ja: "全画面", zh: "全屏",
+    hi: "पूर्ण स्क्रीन", es: "Pantalla completa", fr: "Plein écran", ar: "ملء الشاشة",
+    pt: "Tela cheia", ru: "На весь экран", tr: "Tam ekran", de: "Vollbild", vi: "Toàn màn hình",
+  },
+  "canvas.close": {
+    en: "Close panel", ko: "패널 닫기", ja: "パネルを閉じる", zh: "关闭面板",
+    hi: "पैनल बंद करें", es: "Cerrar panel", fr: "Fermer le panneau", ar: "إغلاق اللوحة",
+    pt: "Fechar painel", ru: "Закрыть панель", tr: "Paneli kapat", de: "Panel schließen", vi: "Đóng bảng",
+  },
   // ── Browser pane ────────────────────────────────────────────────
   "browser.back": {
     en: "Back", ko: "뒤로", ja: "戻る", zh: "后退",
