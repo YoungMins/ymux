@@ -12,6 +12,7 @@ const data: TokenUsage = {
   rows: [row("claude", "opus", "<script>unsafe</script>", 20)], hourly: [], warnings: [],
 };
 let active: TokenMonitorPane | null = null;
+const noRects = { length: 0, item: () => null, [Symbol.iterator]: () => [][Symbol.iterator]() };
 function mount(): void {
   active = new TokenMonitorPane({ id: "usage-test" });
   vi.spyOn(active.element, "getClientRects").mockReturnValue({ length: 1, item: () => null, [Symbol.iterator]: () => [new DOMRect()].values() });
@@ -135,29 +136,27 @@ describe("token monitor panel", () => {
     active?.dispose(); mount();
     expect(document.querySelector<HTMLSelectElement>(".usage-display-select")?.value).toBe("used");
   });
-  it("does not read usage when spawned as a hidden tab", async () => {
+  it("does not read usage when spawned as a hidden pane", async () => {
     const read = vi.spyOn(api, "getTokenUsage").mockResolvedValue(data);
     active = new TokenMonitorPane({ id: "hidden" });
-    document.body.append(active.element); active.element.classList.add("pane--tab-hidden");
+    document.body.append(active.element);
+    vi.spyOn(active.element, "getClientRects").mockReturnValue(noRects);
     await active.spawn();
     expect(read).not.toHaveBeenCalled();
   });
-  it("spawns once and stops polling a hidden tab", async () => {
+  it("spawns once and stops polling a hidden pane", async () => {
     vi.useFakeTimers();
     const read = vi.spyOn(api, "getTokenUsage").mockResolvedValue(data);
     mount(); await Promise.resolve();
     await active?.spawn();
-    active?.element.classList.add("pane--tab-hidden");
+    if (active) vi.spyOn(active.element, "getClientRects").mockReturnValue(noRects);
     await vi.advanceTimersByTimeAsync(120000);
     expect(read).toHaveBeenCalledTimes(1);
   });
-  it("hands its title chrome to a tab group and restores it", () => {
+  it("the dock variant hides its title row", () => {
     const pane = new TokenMonitorPane({ id: "chrome", title: "Custom", ownChrome: false });
     active = pane; document.body.append(pane.element);
     expect(pane.element.querySelector<HTMLElement>(".pane-title")?.hidden).toBe(true);
-    pane.setOwnChrome(true);
-    expect(pane.element.querySelector<HTMLElement>(".pane-title")?.textContent).toBe("Custom");
-    expect(pane.element.querySelector<HTMLElement>(".pane-title")?.hidden).toBe(false);
   });
   it("keeps a refresh error visible and translated after switching language", async () => {
     const read = vi.spyOn(api, "getTokenUsage").mockResolvedValueOnce(data).mockRejectedValueOnce(new Error("unavailable"));

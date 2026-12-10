@@ -80,7 +80,7 @@ export type LayoutNode =
   | ({ kind: "pane" } & PaneSpec)
   | { kind: "split"; direction: SplitDir; ratio: number; a: LayoutNode; b: LayoutNode }
   /// `id` mirrors `LayoutNode::Tabs.id` in src-tauri/src/config/model.rs: the
-  /// stable handle the renderer caches a `PaneGroup` under and the file dock
+  /// stable handle the file dock
   /// registers its viewer tab against.
   | { kind: "tabs"; id: Uuid; active: number; children: LayoutNode[] };
 

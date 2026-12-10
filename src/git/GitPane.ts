@@ -1,7 +1,7 @@
 // Git pane: ygit's log graph, branch list and checkout, plus the worktree
 // list / add / remove that had no GUI (spec §4). A layout pane
 // (`PaneKind::Git`) with no PTY, implementing `Pane` the way FilesPane and
-// EditorPane do, so SplitContainer and PaneGroup need nothing new.
+// EditorPane do, so the canvas needs nothing new.
 //
 // Decisions live in pure modules: lanes in `graphLanes.ts`, branch items,
 // checkout / removal plans and chips in `gitModel.ts`, keys in `keys.ts`.
@@ -61,7 +61,6 @@ export interface GitPaneOptions {
   /// followed pane to report one.
   dir: string | null;
   title?: string | null;
-  ownChrome?: boolean;
   onFocus?: () => void;
   /// The repository shown changed: its root (or the plain directory when it
   /// is not in one). Persisted as the pane's `cwd`.
@@ -262,7 +261,7 @@ export class GitPane implements Pane {
     status.append(this.statusCount, this.statusMsg);
 
     this.element.append(bar, main, status);
-    if (opts.ownChrome !== false) this.buildTitle();
+    this.buildTitle();
 
     this.wire();
     this.follow.reset(this.dir);
@@ -324,14 +323,6 @@ export class GitPane implements Pane {
     this.updateTitle();
   }
 
-  setOwnChrome(enabled: boolean): void {
-    this.element.classList.toggle("pane--tab", !enabled);
-    if (enabled && !this.titleEl) this.buildTitle();
-    if (!enabled && this.titleEl) {
-      this.titleEl.remove();
-      this.titleEl = null;
-    }
-  }
 
   /// The tab label: the repository's folder name.
   label(): string {

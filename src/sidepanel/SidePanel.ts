@@ -122,7 +122,6 @@ class SidePanel {
       id: FILES_ID,
       dir: null,
       docked: true,
-      ownChrome: false,
       openFile: (path) => this.manager.openFileInViewerTab(path),
       openTerminal: (dir) => this.manager.splitTerminalAt(null, dir),
     });

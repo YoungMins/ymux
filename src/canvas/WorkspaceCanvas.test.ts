@@ -233,4 +233,31 @@ describe("WorkspaceCanvas", () => {
     expect(c.panelFrame("a")!.classList.contains("canvas-panel--fullscreen")).toBe(false);
     expect(c.panelFrame("a")!.style.visibility).toBe("hidden");
   });
+
+  it("refitAll refits shown panels, pinned at zoom != 1, skipping cards and hidden ones", () => {
+    addPanel(ws, spec("a"), { x: 0, y: 0, w: 400, h: 200 });
+    addPanel(ws, spec("b"), { x: 500, y: 0, w: 400, h: 200 });
+    const c = make({ pan_x: 0, pan_y: 0, zoom: 0.5 });
+    for (const p of panes.values()) p.scheduleFit.mockClear();
+    c.refitAll();
+    expect(panes.get("a")!.scheduleFit).toHaveBeenCalledWith({ pinGrid: true });
+    expect(panes.get("b")!.scheduleFit).toHaveBeenCalledWith({ pinGrid: true });
+    // Behind a fullscreen panel: skipped; the fullscreen one is not pinned.
+    c.setFullscreen("a");
+    for (const p of panes.values()) p.scheduleFit.mockClear();
+    c.refitAll();
+    expect(panes.get("a")!.scheduleFit).toHaveBeenCalledWith({ pinGrid: false });
+    expect(panes.get("b")!.scheduleFit).not.toHaveBeenCalled();
+    c.setFullscreen(null);
+    // Cards are skipped.
+    c.setView({ pan_x: 0, pan_y: 0, zoom: 0.25 });
+    for (const p of panes.values()) p.scheduleFit.mockClear();
+    c.refitAll();
+    expect(panes.get("a")!.scheduleFit).not.toHaveBeenCalled();
+    // At 100% a plain fit.
+    c.setView({ pan_x: 0, pan_y: 0, zoom: 1 });
+    for (const p of panes.values()) p.scheduleFit.mockClear();
+    c.refitAll();
+    expect(panes.get("a")!.scheduleFit).toHaveBeenCalledWith({ pinGrid: false });
+  });
 });

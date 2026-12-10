@@ -152,14 +152,13 @@ export class TokenMonitorPane implements Pane {
       this.resizeObserver = new ResizeObserver(() => { if (this.data && this.data.hourly.length > 0 && heatWeeks(this.contentWidth()) !== this.heatWeeksShown && this.visible()) this.render(); });
       this.resizeObserver.observe(this.content);
     }
-    this.setOwnChrome(options.ownChrome ?? true);
+    this.titleEl.hidden = options.ownChrome === false;
     this.cleanupLang = onLangChange(() => this.translate()); this.translate();
   }
-  setOwnChrome(enabled: boolean): void { this.titleEl.hidden = !enabled; }
   setTitle(title: string | null): void { this.title = title; this.titleEl.textContent = title || t("usage.title"); }
   focus(): void { this.element.focus(); this.options.onFocus?.(); }
   scheduleFit(): void { if (this.timer !== null && this.visible()) { this.render(); void this.refreshIfOld(); } }
-  private visible(): boolean { return !document.hidden && this.element.isConnected && !this.element.closest(".pane--tab-hidden") && this.element.getClientRects().length > 0; }
+  private visible(): boolean { return !document.hidden && this.element.isConnected && this.element.getClientRects().length > 0; }
   private async refreshIfOld(): Promise<void> { if (performance.now() - this.lastRefresh >= pollIntervalMs(this.polledFast)) await this.refresh(); }
   /** Next poll: every 2 s while history is being indexed, else every 10 s. */
   private schedulePoll(): void {

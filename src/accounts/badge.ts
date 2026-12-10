@@ -1,6 +1,5 @@
 // Pane title row: the label text plus, when an account applies, a small
-// coloured dot and the account name. Shared by `TerminalPane`'s own title and
-// `PaneGroup`'s shared one so both read the same.
+// coloured dot and the account name. Shared by every pane's own title row so they all read the same.
 
 import { t } from "../i18n/i18n";
 import type { AccountBadge } from "./accountModel";

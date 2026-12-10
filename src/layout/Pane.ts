@@ -1,5 +1,5 @@
-// Shared interface for anything that renders inside a LayoutNode leaf. The
-// WorkspaceManager / SplitContainer operate on this interface so they don't
+// Shared interface for anything that renders inside a canvas panel. The
+// WorkspaceManager / WorkspaceCanvas operate on this interface so they don't
 // have to distinguish between terminal and browser panes — each implementation
 // owns its own DOM element and lifecycle.
 

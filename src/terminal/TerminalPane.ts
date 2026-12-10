@@ -101,11 +101,6 @@ export interface TerminalPaneOptions {
   /// `persistScrollback`). Absent means off, so a standalone pane renders
   /// exactly like plain xterm.
   bottomAnchor?: () => boolean;
-  /// Render this pane without its own title row and hotkey bar. Tabs use it:
-  /// a `PaneGroup` draws one shared title + hotkey bar above the strip and
-  /// binds them to the active tab (spec §4). Absent or `true` leaves every
-  /// standalone pane exactly as it is today.
-  ownChrome?: boolean;
   /// Executable of this pane's shell profile. Decides how a dropped file's
   /// or pasted image's path is quoted when typed (`shellQuote.ts`).
   shellExecutable?: string;
@@ -331,11 +326,7 @@ export class TerminalPane implements Pane {
     this.termHost.className = "pane__term";
     this.element.appendChild(this.termHost);
 
-    if (opts.ownChrome === false) {
-      this.element.classList.add("pane--tab");
-    } else {
-      this.buildChrome();
-    }
+    this.buildChrome();
 
     const bgColor = opts.spec.bg_color || "#0b0f14";
     this.term = new Terminal({
@@ -1508,13 +1499,8 @@ export class TerminalPane implements Pane {
     this.element.style.background = bg;
   }
 
-  /// Write a hotkey list edited elsewhere back into this pane. The shared
-  /// `HotKeyBar` of a `PaneGroup` edits the active tab's list, and the tab's
-  /// own `PaneSpec` copy has to follow — `buildChrome()` seeds its bar from
-  /// `this.spec` when the group unwraps and the pane gets its chrome back,
-  /// so without this the pane came back with its pre-grouping hotkeys.
-  /// Mirrors `setBgColor`. The `?.` is the grouped case: a tab has no bar of
-  /// its own, which is exactly when this is called.
+  /// Write a hotkey list edited elsewhere back into this pane's own spec
+  /// copy (and its bar). Mirrors `setBgColor`.
   setHotKeys(hotkeys: HotKeyDef[]): void {
     this.spec = { ...this.spec, hotkeys };
     this.hotkeyBar?.bind(this.id, hotkeys, this.spec.bg_color || null);
@@ -1540,8 +1526,8 @@ export class TerminalPane implements Pane {
     );
   }
 
-  /// Record a new account choice for this pane's own spec copy (the
-  /// `HotKeyBar` of a `PaneGroup` edits the active tab's, like `setBgColor`).
+  /// Record a new account choice for this pane's own spec copy (like
+  /// `setBgColor`).
   setAccount(account: string): void {
     this.spec = { ...this.spec, account };
     this.hotkeyBar?.setAccount(account);
@@ -1559,8 +1545,7 @@ export class TerminalPane implements Pane {
   }
 
   /// Build this pane's own title row and hotkey bar, in front of the terminal
-  /// host. Split out of the constructor because a pane can gain and lose its
-  /// chrome at runtime — see `setOwnChrome`.
+  /// host.
   private buildChrome(): void {
     // Title label shown above the hotkey bar. Falls back to the shell name
     // when no user title has been set (via `Ctrl+Shift+R`).
@@ -1591,27 +1576,6 @@ export class TerminalPane implements Pane {
       },
     });
     this.element.insertBefore(this.hotkeyBar.element, this.termHost);
-  }
-
-  /// Add or drop this pane's own title row and hotkey bar. A pane loses them
-  /// when it is wrapped in a tab group (the `PaneGroup` draws one shared set
-  /// for every tab) and gets them back when that group unwraps to a plain
-  /// pane — and the PTY survives both, so this has to be a live toggle rather
-  /// than a constructor-only option. Idempotent; `WorkspaceManager` calls it
-  /// for every pane on every render.
-  setOwnChrome(enabled: boolean): void {
-    if (enabled === (this.titleEl !== null)) return;
-    if (enabled) {
-      this.element.classList.remove("pane--tab");
-      this.buildChrome();
-      return;
-    }
-    this.element.classList.add("pane--tab");
-    this.titleEl?.remove();
-    this.titleEl = null;
-    this.hotkeyBar?.dispose();
-    this.hotkeyBar?.element.remove();
-    this.hotkeyBar = null;
   }
 
   /// Write literal text into the PTY as if the user had typed it — no
@@ -1688,8 +1652,8 @@ export class TerminalPane implements Pane {
     });
   }
 
-  /// Does this pane have a layout box right now? A hidden tab
-  /// (`.pane--tab-hidden`, `display: none`) has none, so `FitAddon` cannot
+  /// Does this pane have a layout box right now? A hidden pane
+  /// (`display: none`) has none, so `FitAddon` cannot
   /// measure it and xterm stays at its 80×24 default.
   private measurable(): boolean {
     return this.termHost.clientHeight > 0 && this.termHost.clientWidth > 0;

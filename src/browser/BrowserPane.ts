@@ -1,7 +1,6 @@
-// Browser pane: embeds a URL in an iframe inside the layout tree. Designed to
-// mirror `TerminalPane`'s public shape so `SplitContainer` and
-// `WorkspaceManager` can treat every leaf uniformly through the `Pane`
-// interface.
+// Browser pane: embeds a URL in an iframe inside a canvas panel. Designed to
+// mirror `TerminalPane`'s public shape so `WorkspaceManager` and the canvas
+// can treat every panel uniformly through the `Pane` interface.
 //
 // Intentionally kept to a plain iframe for the MVP: many sites reject
 // embedding via `X-Frame-Options` or CSP `frame-ancestors`, which we surface

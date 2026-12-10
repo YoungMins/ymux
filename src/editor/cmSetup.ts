@@ -153,8 +153,8 @@ export function createEditor(parent: HTMLElement, o: EditorHandleOptions): Edito
   });
   // The scroll position is remembered from the user's own scrolling. A jump
   // to the very top with no input behind it is the re-parent reset (rule 14)
-  // — the browser zeroes `scrollTop` when SplitContainer / PaneGroup move the
-  // element — and must not overwrite the real position.
+  // — the browser zeroes `scrollTop` when a panel is re-parented or hidden
+  // and shown again — and must not overwrite the real position.
   let lastInput = 0;
   const noteInput = () => {
     lastInput = Date.now();

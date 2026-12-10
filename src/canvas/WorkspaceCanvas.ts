@@ -285,6 +285,19 @@ export class WorkspaceCanvas {
     else setTimeout(done, 16);
   }
 
+  /**
+   * Refit every panel that is shown: not hidden behind a fullscreen panel, not
+   * a card. At zoom != 1 the grid stays pinned (rule 14), except for the
+   * fullscreen panel, which is always at 100%.
+   */
+  refitAll(): void {
+    const pin = this.view().zoom !== 1;
+    for (const [id, f] of this.frames) {
+      if (f.wasCard || f.el.style.visibility === "hidden") continue;
+      this.host.paneOf(id)?.scheduleFit({ pinGrid: pin && this.fs !== id });
+    }
+  }
+
   refreshTitles(): void {
     for (const [id, f] of this.frames) this.fillTexts(id, f);
   }

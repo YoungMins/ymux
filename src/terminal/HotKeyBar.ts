@@ -57,9 +57,8 @@ export class HotKeyBar {
     this.render();
   }
 
-  /// Re-point the bar at another pane. A `PaneGroup` owns one bar for a whole
-  /// tab group and calls this on every tab switch, so the bar always reads and
-  /// writes the active tab's `PaneSpec` and PTY. `opts.paneId` and
+  /// Re-point the bar at another pane. Points the bar at the pane whose
+  /// `PaneSpec` and PTY it reads and writes. `opts.paneId` and
   /// `opts.initialBgColor` / `opts.initialAccount` are the only copies (the ⚙
   /// manager already mutates them in place), so nothing else can go stale.
   bind(paneId: Uuid, hotkeys: HotKeyDef[], bgColor: string | null, account = ""): void {

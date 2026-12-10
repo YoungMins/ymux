@@ -8,10 +8,9 @@
 ///
 /// The browser silently resets `scrollTop` to 0 whenever an element's layout
 /// box is destroyed — which ymux does routinely:
-///   * `SplitContainer.render()` detaches and re-appends every pane element on
-///     each layout rebuild (split, close, move, zoom toggle, rename, …),
-///   * `WorkspaceManager` hides inactive workspaces with `display: none`,
-///   * `.workspace--zoomed` hides every non-zoomed pane the same way.
+///   * the canvas re-parents a panel's element and hides it behind another's
+///     fullscreen or a card,
+///   * `WorkspaceManager` hides inactive workspaces with `display: none`.
 ///
 /// xterm keeps its own `ydisp` across all of that and never notices the drift:
 /// `Viewport.syncScrollArea()` only runs off a buffer scroll or a resize, and

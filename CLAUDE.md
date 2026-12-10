@@ -72,10 +72,11 @@ ymux/
 │   ├── git/                # Git pane (GitPane, graphLanes, worktreeFlow)
 │   ├── diff/               # Diff review overlay (DiffReview, diffModel, reviewPrompt, targetPick): runtime-only, not a pane kind
 │   ├── fanout/             # Fan-out dialog + compare overlay (FanoutDialog, FanoutCompare, lanes, plan, layout, readyGate, blockingScreen)
-│   ├── workspace/          # WorkspaceManager + WorkspaceBar ("+" launcher) + WorkspacePanel + agentTree (workspace panel tree) + inbox.ts (attention inbox model); agentTiming (stuck rule, `AgentClocks`, `turnTransitions`); agentLaunch (launcher command line), activePane, fontSize, reorder, sections (favourites/categories/archive order, pure; INVARIANT: `config.workspaces` is in display order, archived last, the active workspace is never archived), viewerTab (reused viewer tab), workspaceLabel, zoom
-│   ├── terminal/           # TerminalPane + HotKeyBar + bottomAnchor (bottom-anchored prompt), menuDetect (menu detection for remote answer/peek and the dialog check), pathLinks (clickable paths: pathRow -> pathMatch -> pathProbe -> pathOpen); paste, ime, dropPaths, shellQuote, paneStatus, tabLabel, resumePlan (resume vs replay on spawn), restoreGuard/scrollbackPersist, viewportSync
+│   ├── workspace/          # WorkspaceManager + WorkspaceBar ("+" launcher) + WorkspacePanel + agentTree (workspace panel tree) + inbox.ts (attention inbox model); agentTiming (stuck rule, `AgentClocks`, `turnTransitions`); agentLaunch (launcher command line), activePane, fontSize, reorder, sections (favourites/categories/archive order, pure; INVARIANT: `config.workspaces` is in display order, archived last, the active workspace is never archived), viewerTab (reused viewer panel per anchor pane), workspaceLabel 
+│   ├── terminal/           # TerminalPane + HotKeyBar + bottomAnchor (bottom-anchored prompt), menuDetect (menu detection for remote answer/peek and the dialog check), pathLinks (clickable paths: pathRow -> pathMatch -> pathProbe -> pathOpen); paste, ime, dropPaths, shellQuote, paneStatus, tabLabel, resumePlan (resume vs replay on spawn), restoreGuard/scrollbackPersist, viewportSync, pinnedGrid (the FitAddon's inverse: the grid a box holds, for the canvas zoom pin)
 │   ├── browser/            # BrowserPane (iframe) + NativeBrowserPane
-│   ├── layout/             # SplitContainer + LayoutTree + PaneGroup/tabs (pane tab groups); gutterSnap (pure): a dragged divider snaps onto a neighbouring divider's line, dividers on one line meeting end to end move together, Alt+drag moves one alone
+│   ├── layout/             # LayoutTree (legacy `root` tree: read by canvas migration and written once for a new workspace's `root`) + Pane interface
+│   ├── canvas/             # Canvas workspaces: geometry (pure: transforms, zoom, placement, card threshold, visibility), panels (pure: panel list ops, links dropped with their panel), migrate (root tree → panels, once, area size), panelMenu (context-menu extension registry), WorkspaceCanvas (DOM: frames, pan/zoom, cards, fullscreen, SVG overlay)
 │   ├── palette/            # Command Palette (Ctrl+Shift+P)
 │   ├── menu/               # Terminal right-click context menu (ContextMenu.ts)
 │   ├── notes/              # Per-workspace notes overlay (NotesOverlay.ts)
@@ -130,16 +131,18 @@ decision and a real-socket round trip run on Linux CI.
 
 ### 2. PaneSpec Field Sync (THE #1 SOURCE OF BUGS)
 
-When adding a new field to `PaneSpec`, you MUST update **ALL 4 PLACES**:
+When adding a new field to `PaneSpec`, you MUST update **ALL 3 PLACES**:
 
 1. **Rust model** — `src-tauri/src/config/model.rs` → `PaneSpec` struct + all constructors
 2. **TypeScript type** — `src/types.ts` → `PaneSpec` interface
-3. **`nodeToSpec()`** and **`paneNode()`** — `src/layout/LayoutTree.ts` → manual field copies (both directions)
-4. **`findAndMutatePane()`** — `src/layout/LayoutTree.ts` → snapshot + write-back
+3. **`paneNode()`** and **`nodeToSpec()`** — `src/layout/LayoutTree.ts` → manual field copies (both directions; the canvas migration reads old `root` trees through them)
 
-Missing any of these causes the field to silently disappear during save/load.
-`LayoutTree.test.ts`'s `editor_file_path_survives_save_load` walks all three
-TS copies for `file_path`; extend it (or clone it) for a new field.
+Canvas panels store `PaneSpec` objects whole, so `mutatePanelSpec` needs no
+field list. Missing any of the places above causes the field to silently
+disappear during save/load or migration. `LayoutTree.test.ts`'s
+`editor_file_path_survives_save_load` walks `paneNode`/`nodeToSpec` for
+`file_path`; extend it, and `migrate.test.ts`'s "every PaneSpec field survives
+migration" case, for a new field.
 
 ### 3. TOML Serialization Gotcha
 
@@ -185,6 +188,8 @@ Update ALL of these (they must match):
 4. Add to Command Palette (`commands.ts` builtinCommands)
 5. Add i18n key for the description
 6. Add to README keyboard shortcut tables (3 files)
+
+Ctrl+0 is shared by canvas zoom reset and font reset (`resetZoomOrFont`: zoom ≠ 100% resets the zoom, else the font).
 
 ### 7. i18n
 
@@ -475,18 +480,20 @@ receives it. `commands::start_hook_receiver` wires accepted events into
   removes both shapes. Keep that until no supported upgrade path can still
   carry `y` entries.
 
-### 14. A tab shown after being hidden needs a refit *and* a viewport resync
+### 14. A panel shown after being hidden needs a refit *and* a viewport resync
 
-`PaneGroup` keeps every tab's `TerminalPane` mounted (`display: none` via
-`.pane--tab-hidden`) rather than destroying it, so switching tabs is instant
-and scrollback/PTY state survives. But re-parenting/un-hiding an element
-resets `.xterm-viewport`'s `scrollTop` to 0 behind xterm's back (see the
-memory note on this), and its box may have resized while hidden. `PaneGroup.update()`
-schedules `pane.scheduleFit()` on the next animation frame for exactly this
-reason — a plain `fit()` without the viewport resync leaves the next wheel
-notch jumping to the top of scrollback. Any new code path that shows a
-previously-hidden pane element (not just the tab strip) needs the same
-`scheduleFit()` call, not a raw `fit()`.
+`WorkspaceCanvas` keeps every panel's pane mounted (hidden, never destroyed:
+`visibility`/`display: none` for a card, a fullscreen switch or an inactive
+workspace), so scrollback and PTY state survive. But re-parenting/un-hiding an
+element resets `.xterm-viewport`'s `scrollTop` to 0 behind xterm's back (see the
+memory note on this), and its box may have resized while hidden. A panel shown
+after being hidden (card → live, fullscreen exit, workspace switch) needs
+`scheduleFit()`; at canvas zoom ≠ 1 use `scheduleFit({ pinGrid: true })`, which
+resyncs the viewport without a PTY resize (`WorkspaceCanvas.refitAll()` does
+this for every shown panel). A plain `fit()` without the viewport resync leaves
+the next wheel notch jumping to the top of scrollback. Any new code path that
+shows a previously-hidden pane element needs the same `scheduleFit()` call, not
+a raw `fit()`.
 
 ### 15. Never compare two paths with `==` — use `ypath`
 

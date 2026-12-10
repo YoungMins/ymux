@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fanoutCell, fanoutPanels } from "./layout";
 import { newPane } from "../layout/LayoutTree";
-import { overlaps } from "../canvas/geometry";
+import { gridRects, overlaps } from "../canvas/geometry";
 import type { CanvasPanel } from "../types";
 
 const specs = (n: number) => Array.from({ length: n }, () => newPane("pwsh", "C:/x"));
@@ -50,5 +50,23 @@ describe("fanoutCell", () => {
   it("fills the area and respects the minimum", () => {
     expect(fanoutCell(4, { w: 1600, h: 900 })).toEqual({ w: 792, h: 442 });
     expect(fanoutCell(9, { w: 300, h: 200 })).toEqual({ w: 240, h: 120 });
+  });
+
+  it("agrees with gridRects: the grid it lays out fills the area, for 1..9 lanes", () => {
+    const area = { w: 2000, h: 1200 };
+    for (let n = 1; n <= 9; n++) {
+      const rects = gridRects(n, { x: 0, y: 0 }, fanoutCell(n, area));
+      const cols = new Set(rects.map((r) => r.x)).size;
+      const rows = new Set(rects.map((r) => r.y)).size;
+      const left = Math.min(...rects.map((r) => r.x));
+      const right = Math.max(...rects.map((r) => r.x + r.w));
+      const top = Math.min(...rects.map((r) => r.y));
+      const bottom = Math.max(...rects.map((r) => r.y + r.h));
+      // floor() loses less than one pixel per column / row.
+      expect(area.w - (right - left)).toBeGreaterThanOrEqual(0);
+      expect(area.w - (right - left)).toBeLessThan(cols);
+      expect(area.h - (bottom - top)).toBeGreaterThanOrEqual(0);
+      expect(area.h - (bottom - top)).toBeLessThan(rows);
+    }
   });
 });

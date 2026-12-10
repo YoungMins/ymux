@@ -1,7 +1,7 @@
 // Files pane: a GUI file manager rendered by ymux itself (spec §2), used both
 // as a layout pane (`PaneKind::Files`) and as the body of the right-side file
-// dock. It implements `Pane` the way `BrowserPane` does, so SplitContainer
-// and PaneGroup treat it like any other leaf. There is no PTY.
+// dock. It implements `Pane` the way `BrowserPane` does, so the canvas
+// treats it like any other panel. There is no PTY.
 //
 // Every decision lives in a pure module and is tested there: ordering, the
 // selection machine and overwrite rules in `fileModel.ts`, the keymap and
@@ -14,11 +14,10 @@
 //    directory of 50,000 entries arrives whole; only the rows in view (plus
 //    a small overscan) exist as DOM, drawn from a fixed pool, so the cost of
 //    a huge directory is one array and one sort, not 50,000 nodes.
-//  - **The scroll offset is pane state, not DOM state.** SplitContainer and
-//    PaneGroup re-parent pane elements on every layout mutation, which
-//    resets a scroll container's `scrollTop` to 0 behind our back (the same
+//  - **The scroll offset is pane state, not DOM state.** Re-parenting or hiding a pane element
+//    (a card, a fullscreen switch, a workspace switch) resets a scroll container's `scrollTop` to 0 behind our back (the same
 //    hazard CLAUDE.md rule 14 documents for xterm). `scheduleFit()` — which
-//    both call — restores it on the next frame and re-measures, since a list
+//    every show path calls — restores it on the next frame and re-measures, since a list
 //    shown after `display: none` measured a height of 0.
 //  - **Nothing is listed while the pane is not on screen.** A hidden tab or
 //    a closed dock records the directory it should show and lists it when
@@ -91,9 +90,6 @@ export interface FilesPaneOptions {
   /// Directory to show first. `null` opens the home directory.
   dir: string | null;
   title?: string | null;
-  /// Draw the pane's own title row. False inside a tab group (the group
-  /// draws one) and in the dock (which has no title).
-  ownChrome?: boolean;
   /// The dock's layout: preview always below the list, never beside it.
   docked?: boolean;
   /// Focus reporting for layout panes. The dock passes none, on purpose:
@@ -345,7 +341,7 @@ export class FilesPane implements Pane {
     status.append(this.statusCount, this.statusMsg);
 
     this.element.append(bar, main, status);
-    if (opts.ownChrome !== false && !opts.docked) this.buildTitle();
+    if (!opts.docked) this.buildTitle();
 
     this.wireList();
     this.applyPrefs();
@@ -378,7 +374,7 @@ export class FilesPane implements Pane {
     this.list.focus({ preventScroll: true });
   }
 
-  /// Called by SplitContainer / PaneGroup around every re-parent and un-hide.
+  /// Called by the canvas / WorkspaceManager around every re-parent and un-hide.
   /// One frame later the box is measurable: restore the scroll offset the
   /// re-parent threw away, and list the directory if it changed off screen.
   scheduleFit(): void {
@@ -444,17 +440,6 @@ export class FilesPane implements Pane {
   setTitle(title: string | null): void {
     this.title = title && title.trim() ? title : null;
     this.updateTitle();
-  }
-
-  /// Inside a tab group the group draws the title; alone, the pane does.
-  setOwnChrome(enabled: boolean): void {
-    if (this.opts.docked) return;
-    this.element.classList.toggle("pane--tab", !enabled);
-    if (enabled && !this.titleEl) this.buildTitle();
-    if (!enabled && this.titleEl) {
-      this.titleEl.remove();
-      this.titleEl = null;
-    }
   }
 
   // ── Listing ───────────────────────────────────────────────────────────────

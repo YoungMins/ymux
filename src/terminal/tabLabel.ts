@@ -3,7 +3,7 @@
 /// default, `claude`, `codex`, `vim` etc. from the existing per-pane
 /// process scan".
 ///
-/// Pure so the precedence is pinned by tests: the DOM side (`PaneGroup`, the
+/// Pure so the precedence is pinned by tests: the DOM side (the panel title row, the
 /// workspace tree) only supplies the three inputs.
 
 export interface TabLabelInputs {

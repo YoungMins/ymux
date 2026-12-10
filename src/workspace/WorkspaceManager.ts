@@ -628,8 +628,8 @@ export class WorkspaceManager {
     }
 
     // Re-fit everything now that the container is visible.
+    this.canvases.get(id)?.refitAll();
     const cache = this.paneCaches.get(id)!;
-    for (const pane of cache.values()) pane.scheduleFit();
 
     // Move keyboard focus into the workspace now showing, so typing works
     // right after a keyboard switch. Skipped when a pane there already has it.
@@ -892,7 +892,7 @@ export class WorkspaceManager {
   /// to state changes without needing to know the pane subclass.
   private createPane(spec: PaneSpec): Pane {
     if (spec.pane_kind === "token_usage") {
-      return new TokenMonitorPane({ id: spec.id, title: spec.title, ownChrome: true, onFocus: () => { this.focusedPaneId = spec.id; } });
+      return new TokenMonitorPane({ id: spec.id, title: spec.title, onFocus: () => { this.focusedPaneId = spec.id; } });
     }
     if (spec.pane_kind === "browser") {
       return new BrowserPane({
@@ -929,7 +929,6 @@ export class WorkspaceManager {
         id: spec.id,
         dir: spec.cwd ?? null,
         title: spec.title ?? null,
-        ownChrome: true,
         onFocus: () => {
           this.focusedPaneId = spec.id;
         },
@@ -950,7 +949,6 @@ export class WorkspaceManager {
         id: spec.id,
         dir: spec.cwd ?? null,
         title: spec.title ?? null,
-        ownChrome: true,
         onFocus: () => {
           this.focusedPaneId = spec.id;
         },
@@ -979,7 +977,6 @@ export class WorkspaceManager {
         id: spec.id,
         filePath: spec.file_path ?? "",
         title: spec.title ?? null,
-        ownChrome: true,
         fontSize: this.fontSize,
         onFocus: () => {
           this.focusedPaneId = spec.id;
@@ -1001,12 +998,11 @@ export class WorkspaceManager {
     return new TerminalPane({
       spec: finalSpec,
       shellExecutable: this.shells.find((s) => s.name === resolvedShell)?.executable,
-      ownChrome: true,
       fontSize: this.fontSize,
       onFocus: () => {
         this.focusedPaneId = spec.id;
       },
-      // Badge only: `accountBadgeFor` also asks the pane `isAccountPending()`,
+      // Badge only: the full account badge also asks the pane `isAccountPending()`,
       // which calls back into this callback -- infinite recursion.
       accountBadge: () => this.accountBadgeOnly(spec.id),
       spawnAccounts: () => ({
@@ -1335,7 +1331,7 @@ export class WorkspaceManager {
     this.focusedPaneId = id;
     const entries: ContextMenuEntry[] = [
       { label: t("canvas.fullscreen"), onSelect: () => this.toggleFullscreenFocused() },
-      { label: t("tab.rename"), onSelect: () => void this.promptRenamePane(id) },
+      { label: t("pane.rename"), onSelect: () => void this.promptRenamePane(id) },
       { label: t("canvas.close"), onSelect: () => void this.closePane(id) },
       ...panelMenuEntries(id),
     ];
@@ -1346,7 +1342,7 @@ export class WorkspaceManager {
   /// that pane's own `PaneSpec`.
   private async promptRenamePane(paneId: Uuid): Promise<void> {
     const current = this.getPaneSpec(paneId)?.title ?? "";
-    const next = await askText(t("tab.rename"), current);
+    const next = await askText(t("pane.rename"), current);
     if (next === null) return;
     const trimmed = next.trim();
     const title = trimmed.length > 0 ? trimmed : null;
@@ -1436,6 +1432,9 @@ export class WorkspaceManager {
     const pane = this.createPane(spec);
     cache.set(spec.id, pane);
     this.renderWorkspace(ws);
+    // A fullscreen panel would hide the new one while focus moves to it:
+    // hand fullscreen over so what has focus is what is shown.
+    if (canvas.fullscreenId() !== null) canvas.setFullscreen(spec.id);
     canvas.ensureVisible(spec.id);
     try {
       await pane.spawn();
@@ -1475,10 +1474,6 @@ export class WorkspaceManager {
       process: this._paneLabels[paneId] ?? null,
       fallback: t("terminal.defaultTitle"),
     });
-  }
-
-  get paneLabels(): Record<Uuid, string> {
-    return this._paneLabels;
   }
 
   /// A new `panes:labels` snapshot. Only the panel titles and the tree are
@@ -3510,9 +3505,7 @@ export class WorkspaceManager {
   /// Called from the window resize listener to refit every live terminal in
   /// the active workspace.
   refitActive(): void {
-    const cache = this.paneCaches.get(this.activeId);
-    if (!cache) return;
-    for (const pane of cache.values()) pane.scheduleFit();
+    this.canvases.get(this.activeId)?.refitAll();
   }
 
   /// Subscribe to active-pane changes. Returns the unsubscribe function.
@@ -3732,8 +3725,10 @@ export class WorkspaceManager {
         if (pane instanceof TerminalPane || pane instanceof EditorPane) pane.setFontSize(next);
       }
     }
-    // Frames re-measure: a terminal's box follows its font.
-    for (const canvas of this.canvases.values()) canvas.sync();
+    // Frames re-measure: a terminal's box follows its font. Only workspaces
+    // that were opened: sync() on a never-hydrated one would build frames
+    // before their panes exist.
+    for (const [id, canvas] of this.canvases) if (this.hydrated.has(id)) canvas.sync();
     this.persistDebounced();
     this.onFontSizeChange?.(next);
   }

@@ -1,6 +1,6 @@
 // Editor pane: a text editor rendered by ymux itself (spec §3), replacing the
 // `ycode` TUI. It implements `Pane` the way FilesPane does — no PTY — so
-// SplitContainer and PaneGroup host it like any other leaf.
+// the canvas hosts it like any other panel.
 //
 // What this file is for is **not losing an edit** (spec risk 1). Three
 // mechanisms, each with its decisions in a pure, tested module:
@@ -54,7 +54,6 @@ export interface EditorPaneOptions {
   /// The file to open. Empty = untitled: the pane shows its empty state.
   filePath: string;
   title?: string | null;
-  ownChrome?: boolean;
   fontSize: number;
   onFocus?: () => void;
   /// The pane now shows another file (viewer-tab reuse, save as copy).
@@ -281,7 +280,7 @@ export class EditorPane implements Pane {
     status.append(this.statusMsg, facts);
 
     this.element.append(bar, this.bannerEl, this.body, status);
-    if (opts.ownChrome !== false) this.buildTitle();
+    this.buildTitle();
 
     this.element.addEventListener("focusin", () => {
       this.opts.onFocus?.();
@@ -481,15 +480,6 @@ export class EditorPane implements Pane {
   setTitle(title: string | null): void {
     this.title = title && title.trim() ? title : null;
     this.updateTitle();
-  }
-
-  setOwnChrome(enabled: boolean): void {
-    this.element.classList.toggle("pane--tab", !enabled);
-    if (enabled && !this.titleEl) this.buildTitle();
-    if (!enabled && this.titleEl) {
-      this.titleEl.remove();
-      this.titleEl = null;
-    }
   }
 
   // ── Save ──────────────────────────────────────────────────────────────────
