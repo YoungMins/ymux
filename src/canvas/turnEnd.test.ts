@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentSource, AgentStatus, PaneAgents } from "../types";
-import { claudeTurnEnds, codexTurnEnded } from "./turnEnd";
+import { agyTurnEnded, claudeTurnEnds, codexTurnEnded } from "./turnEnd";
 
 function lead(kind: string, status: AgentStatus, source: AgentSource): PaneAgents {
   return { lead: { kind, status, source, tool: null }, subagents: [] };
@@ -25,5 +25,16 @@ describe("turn end", () => {
     expect(codexTurnEnded("done", "attention", cx, false)).toBe(false);
     expect(codexTurnEnded("running", "done", { ...cx, kind: "gemini" }, false)).toBe(false);
     expect(codexTurnEnded("running", "done", null, false)).toBe(false);
+    expect(codexTurnEnded("running", "done", { ...cx, kind: "agy" }, false)).toBe(false);
+  });
+  it("agy_turn_end_from_pane_status", () => {
+    const ag = { kind: "agy", status: "idle", source: "process", tool: null } as const;
+    expect(agyTurnEnded("running", "done", ag, false)).toBe(true);
+    expect(agyTurnEnded("running", "attention", ag, false)).toBe(true);
+    expect(agyTurnEnded("running", "done", ag, true)).toBe(false);
+    expect(agyTurnEnded("done", "attention", ag, false)).toBe(false);
+    expect(agyTurnEnded("running", "done", { ...ag, kind: "gemini" }, false)).toBe(false);
+    expect(agyTurnEnded("running", "done", { ...ag, source: "hook" }, false)).toBe(false);
+    expect(agyTurnEnded("running", "done", null, false)).toBe(false);
   });
 });

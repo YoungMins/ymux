@@ -145,7 +145,7 @@ import { LinkRouter, type LinkView } from "../canvas/linkRouter";
 import { linkRefusal, outgoing, patchLink, withLink, withoutLink, type LinkRefusal } from "../canvas/linkModel";
 import { registerPanelMenu } from "../canvas/panelMenu";
 import type { AgentLink } from "../types";
-import { claudeTurnEnds, codexTurnEnded } from "../canvas/turnEnd";
+import { agyTurnEnded, claudeTurnEnds, codexTurnEnded } from "../canvas/turnEnd";
 import { CodexTurnGate } from "../canvas/codexTurns";
 import { accountRestartCommand, launchableAgents, switchAccountCommand } from "./agentLaunch";
 import { handoffStep, type Handoff } from "./handoff";
@@ -1100,7 +1100,9 @@ export class WorkspaceManager {
         const now = Date.now();
         const lead = this._agents[spec.id]?.lead;
         if (status === "running") this.codexTurns.working(spec.id);
-        // The screen is read only on a Codex process lead's running -> done transition.
+        // The screen is read only on a Codex or agy process lead's running -> done
+        // transition. agy has no exact turn signal, so this is its only turn end
+        // (no CodexTurnGate).
         const codexEnd =
           lead?.kind === "codex" &&
           lead.source === "process" &&
@@ -1112,6 +1114,15 @@ export class WorkspaceManager {
           this.codexTurns.fallback(spec.id)
         ) {
           paneEvents.emit({ kind: "agent-turn-ended", paneId: spec.id, agent: "codex", at: now });
+        }
+        if (
+          lead?.kind === "agy" &&
+          lead.source === "process" &&
+          prevStatus === "running" &&
+          (status === "done" || status === "attention") &&
+          agyTurnEnded(prevStatus, status, lead, this.rawDialog(spec.id, now))
+        ) {
+          paneEvents.emit({ kind: "agent-turn-ended", paneId: spec.id, agent: "agy", at: now });
         }
         this.statusSince.set(spec.id, Date.now());
         this.wakeRemote();
