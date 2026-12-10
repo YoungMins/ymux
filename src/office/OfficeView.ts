@@ -82,13 +82,12 @@ import {
   nextWaiting,
   quotaMeters,
   shortDuration,
-  stuckReason,
   waitQueue,
   wanderSpot,
   type Meter,
-  type Stuck,
   type Waiting,
 } from "./officeQueue";
+import { stuckReason, type Stuck } from "../workspace/agentTiming";
 
 /// Corridor width, in CSS pixels (wide enough for a character).
 const CORRIDOR_PX = 40;

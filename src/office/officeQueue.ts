@@ -94,22 +94,6 @@ export function approveOption(screen: readonly string[] | null): MenuOption | nu
   return first && !first.input && isPlainYes(first.label) ? first : null;
 }
 
-/// After this long without output a working agent looks stuck.
-export const SILENT_MS = 2 * 60 * 1000;
-/// After this long on one tool call a working agent looks stuck.
-export const LONG_TOOL_MS = 5 * 60 * 1000;
-
-export type Stuck = "silent" | "tool";
-
-/// Why a working agent looks stuck, or null: no terminal output for a while
-/// (`outputAt`), or one tool call running long (`toolSince`, with a tool).
-export function stuckReason(a: { working: boolean; tool: string | null; outputAt: number | null; toolSince: number | null; now: number }): Stuck | null {
-  if (!a.working) return null;
-  if (a.outputAt !== null && a.outputAt > 0 && a.now - a.outputAt >= SILENT_MS) return "silent";
-  if (a.tool && a.toolSince !== null && a.now - a.toolSince >= LONG_TOOL_MS) return "tool";
-  return null;
-}
-
 /// One provider's quota left, for the header's energy bars.
 export interface Meter {
   provider: string;

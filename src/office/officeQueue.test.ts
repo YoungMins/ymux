@@ -1,14 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-  LONG_TOOL_MS,
-  SILENT_MS,
   approveOption,
   errandIcon,
   errandSpot,
   nextWaiting,
   quotaMeters,
   shortDuration,
-  stuckReason,
   waitQueue,
   wanderSpot,
   type Waiting,
@@ -111,17 +108,6 @@ describe("approve all", () => {
     expect(approveOption(["❯ 1. Type something", "  2. Yes"])).toBeNull();
     expect(approveOption(["Steps:", "1. Yes do it", "2. More"])).toBeNull();
     expect(approveOption(null)).toBeNull();
-  });
-});
-
-describe("stuck agents", () => {
-  const now = 10_000_000;
-  it("notices silence and a long tool call while working", () => {
-    expect(stuckReason({ working: true, tool: null, outputAt: now - SILENT_MS, toolSince: null, now })).toBe("silent");
-    expect(stuckReason({ working: true, tool: "Bash", outputAt: now - 1000, toolSince: now - LONG_TOOL_MS, now })).toBe("tool");
-    expect(stuckReason({ working: true, tool: "Bash", outputAt: now - 1000, toolSince: now - 1000, now })).toBeNull();
-    expect(stuckReason({ working: false, tool: null, outputAt: 1, toolSince: null, now })).toBeNull();
-    expect(stuckReason({ working: true, tool: null, outputAt: 0, toolSince: null, now })).toBeNull();
   });
 });
 
