@@ -34,6 +34,7 @@ export class EmbeddedBrowserPane implements Pane {
   private history: string[] = [];
   private historyIndex = -1;
   private hiddenForPopup = false;
+  private hiddenForCanvas = false;
   private unregisterBlur: (() => void) | null = null;
   /// Last bounds sent, as "x,y,w,h", so the position check below only
   /// talks to the backend when something moved.
@@ -170,7 +171,7 @@ export class EmbeddedBrowserPane implements Pane {
   /// Send the placeholder's current bounds to the webview: always when
   /// `force`, otherwise only if they changed since the last send.
   private syncBounds(force: boolean): void {
-    if (!this.spawned || this.hiddenForPopup) return;
+    if (!this.spawned || this.hiddenForPopup || this.hiddenForCanvas) return;
     const b = this.getPhysicalBounds();
     const key = `${b.x},${b.y},${b.width},${b.height}`;
     if (!force && key === this.lastBounds) return;
@@ -178,10 +179,21 @@ export class EmbeddedBrowserPane implements Pane {
     void api.setEmbeddedBrowserBounds(this.id, b.x, b.y, b.width, b.height).catch(() => {});
   }
 
+  /// Canvas: false hides the OS child window, true shows it again. Hidden
+  /// while either the popup blur or the canvas says so.
+  setCanvasLive(live: boolean): void {
+    this.hiddenForCanvas = !live;
+    this.applyVisibility();
+  }
+
   private onPopupBlur(blurred: boolean): void {
-    if (!this.spawned) return;
     this.hiddenForPopup = blurred;
-    if (blurred) {
+    this.applyVisibility();
+  }
+
+  private applyVisibility(): void {
+    if (!this.spawned) return;
+    if (this.hiddenForPopup || this.hiddenForCanvas) {
       void api.setEmbeddedBrowserVisible(this.id, false).catch(() => {});
     } else {
       // Restore the real bounds — Rust's set_embedded_browser_visible(true) is

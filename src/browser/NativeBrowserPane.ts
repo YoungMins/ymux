@@ -44,6 +44,7 @@ export class NativeBrowserPane implements Pane {
   private zoomInBtn!: HTMLButtonElement;
   private zoomLabel!: HTMLSpanElement;
   private hiddenForPopup = false;
+  private hiddenForCanvas = false;
   private unregisterBlur: (() => void) | null = null;
 
   constructor(opts: NativeBrowserPaneOptions) {
@@ -229,13 +230,25 @@ export class NativeBrowserPane implements Pane {
     this.startPollLoop();
   }
 
+  /// Canvas: false hides the OS child window, true shows it again. Hidden
+  /// while either the popup blur or the canvas says so.
+  setCanvasLive(live: boolean): void {
+    this.hiddenForCanvas = !live;
+    this.applyVisibility();
+  }
+
   private onPopupBlur(blurred: boolean): void {
-    if (!this.spawned) return;
     this.hiddenForPopup = blurred;
-    void api.setWebviewVisible(this.id, !blurred).catch((e) =>
-      this.setStatus(`setWebviewVisible(${!blurred}) ERR: ${e}`),
+    this.applyVisibility();
+  }
+
+  private applyVisibility(): void {
+    if (!this.spawned) return;
+    const hidden = this.hiddenForPopup || this.hiddenForCanvas;
+    void api.setWebviewVisible(this.id, !hidden).catch((e) =>
+      this.setStatus(`setWebviewVisible(${!hidden}) ERR: ${e}`),
     );
-    if (!blurred) {
+    if (!hidden) {
       // Force one immediate resize so the child window re-attaches to the
       // current placeholder rect — otherwise the next poll tick (up to 33ms)
       // could briefly show stale position if the layout shifted while hidden.
@@ -349,7 +362,7 @@ export class NativeBrowserPane implements Pane {
     let lastKey = "";
     let pollCount = 0;
     this.posPollTimer = window.setInterval(() => {
-      if (!this.spawned || this.hiddenForPopup) return;
+      if (!this.spawned || this.hiddenForPopup || this.hiddenForCanvas) return;
       pollCount++;
       void this.getScreenRect().then((r) => {
         const key = `${r.x},${r.y},${r.width},${r.height}`;

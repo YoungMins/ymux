@@ -41,6 +41,7 @@ import { PathLinks } from "./pathLinks";
 import { pathOpenTarget } from "./pathOpen";
 import { logicalLines, type ScreenRow } from "./logicalLines";
 import { DEFAULT_FONT_SIZE } from "../workspace/fontSize";
+import { pinnedHostSize, type CellMetrics } from "./pinnedGrid";
 import { mirrorableInput } from "../workspace/broadcast";
 import { paintPaneTitle } from "../accounts/badge";
 import { isAccountPending, type AccountBadge } from "../accounts/accountModel";
@@ -157,6 +158,11 @@ export class TerminalPane implements Pane {
   readonly id: Uuid;
   readonly element: HTMLElement;
   private termHost: HTMLElement;
+  /// Canvas zoom: the font the user chose, and the factor applied on top.
+  private baseFontSize = DEFAULT_FONT_SIZE;
+  private canvasZoom = 1;
+  /// Set by `scheduleFit({pinGrid})`; a plain `scheduleFit` in the same frame clears it.
+  private pinNextFit = false;
   private hotkeyBar: HotKeyBar | null = null;
   private titleEl: HTMLElement | null = null;
   /// Effective account id the PTY was spawned with ("" = none); null before
@@ -1444,8 +1450,44 @@ export class TerminalPane implements Pane {
   /// without it the terminal keeps the old grid and the PTY is told the wrong
   /// size — long lines wrap in the wrong place until the window is resized.
   setFontSize(px: number): void {
-    this.term.options.fontSize = px;
+    this.baseFontSize = px;
+    this.term.options.fontSize = px * this.canvasZoom;
     this.scheduleFit();
+  }
+
+  /// Canvas zoom: scale the font, never refit, so cols/rows (and the PTY)
+  /// stay put. Returns the pane box that shows the current grid, or null when
+  /// the cell metrics are not measurable yet.
+  setCanvasZoom(zoom: number): { width: number; height: number } | null {
+    this.canvasZoom = zoom;
+    this.term.options.fontSize = this.baseFontSize * zoom;
+    const m = this.readCellMetrics();
+    if (!m) return null;
+    const host = pinnedHostSize(this.term.cols, this.term.rows, m);
+    const el = this.element.getBoundingClientRect();
+    const th = this.termHost.getBoundingClientRect();
+    return {
+      width: host.w + (el.width - th.width),
+      height: host.h + (el.height - th.height),
+    };
+  }
+
+  /// The same private fields FitAddon reads.
+  private readCellMetrics(): CellMetrics | null {
+    const core = (this.term as any)._core;
+    const cell = core?._renderService?.dimensions?.css?.cell;
+    const xel = this.term.element;
+    if (!cell || !cell.width || !cell.height || !xel) return null;
+    const cs = window.getComputedStyle(xel);
+    const px = (k: string) => parseInt(cs.getPropertyValue(k)) || 0;
+    return {
+      cellW: cell.width,
+      cellH: cell.height,
+      padH: px("padding-left") + px("padding-right"),
+      padV: px("padding-top") + px("padding-bottom"),
+      scrollbar:
+        this.term.options.scrollback === 0 ? 0 : core.viewport?.scrollBarWidth ?? 0,
+    };
   }
 
   setBgColor(color: string | null): void {
@@ -1613,12 +1655,17 @@ export class TerminalPane implements Pane {
 
   /// Recompute size based on the container. Debounced to one call per
   /// animation frame.
-  scheduleFit(): void {
+  scheduleFit(opts?: { pinGrid?: boolean }): void {
+    if (!opts?.pinGrid) this.pinNextFit = false;
+    else if (!this.pendingResizeRaf) this.pinNextFit = true;
     if (this.pendingResizeRaf) return;
     this.pendingResizeRaf = requestAnimationFrame(() => {
       this.pendingResizeRaf = 0;
+      // A real fit requested in the same frame wins over a pinned one.
+      const pin = this.pinNextFit;
+      this.pinNextFit = false;
       try {
-        this.fit.fit();
+        if (!pin) this.fit.fit();
         // Every caller of this method runs right after the pane became
         // visible again or was re-parented by a layout rebuild — both of
         // which reset the DOM scrollbar behind xterm's back.

@@ -161,6 +161,7 @@ export class EditorPane implements Pane {
   private path: string;
   private title: string | null;
   private fontSize: number;
+  private canvasZoom = 1;
   private handle: EditorHandle | null = null;
   private handlePromise: Promise<EditorHandle> | null = null;
   private file: Loaded | null = null;
@@ -466,7 +467,15 @@ export class EditorPane implements Pane {
 
   setFontSize(px: number): void {
     this.fontSize = px;
-    this.handle?.setFontSize(px);
+    this.handle?.setFontSize(px * this.canvasZoom);
+  }
+
+  /// Canvas zoom: editor font = base * zoom. The canvas sizes the panel as
+  /// world * zoom, so no box is returned.
+  setCanvasZoom(zoom: number): { width: number; height: number } | null {
+    this.canvasZoom = zoom;
+    this.handle?.setFontSize(this.fontSize * zoom);
+    return null;
   }
 
   setTitle(title: string | null): void {
@@ -609,7 +618,7 @@ export class EditorPane implements Pane {
         const [{ createEditor }, syntax] = await Promise.all([import("./cmSetup"), loadSyntax()]);
         const handle = createEditor(this.host, {
           isMac: IS_MAC,
-          fontSize: this.fontSize,
+          fontSize: this.fontSize * this.canvasZoom,
           syntax,
           onDocChange: () => this.onDocChange(),
           onSelection: () => this.renderPosition(),
