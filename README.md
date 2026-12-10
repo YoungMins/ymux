@@ -127,8 +127,16 @@ xattr -dr com.apple.quarantine /Applications/ymux.app
 - **Favorites, categories, archive**: right-click a workspace row to star it, file it
   under a category or archive it; drag rows between sections. Archived workspaces
   keep running and come back from the panel's footer.
-- **Per-workspace notes**: a notes button beside each workspace number, plus
-  `Ctrl+Alt+N` for the active workspace. Stored in `localStorage`.
+- **Memos**: sticky plain-text notes that sit on the canvas as panels, as many
+  as you like per workspace, in seven colours (the dot in a memo's corner).
+  `Ctrl+Alt+N` always adds a new one to the active workspace; so do the canvas
+  toolbar's **+ Memo**, the canvas right-click menu on empty space, the command
+  palette and the note button beside each workspace number. They move, resize,
+  select and align like other panels, and are saved with the canvas in
+  `config.toml`. Notes written in an older version are imported as memos once.
+- **Canvas colours**: Settings -> Canvas sets the canvas background colour
+  (automatic from the theme, or your own `#rrggbb`), the dot grid and its
+  colour, and the panel shadow.
 - **Git worktree panes**: the command palette's **"Open pane in new git
   worktree"** asks for a branch name, creates a worktree (default: a sibling
   `.ymux-worktrees/<branch>` directory, override with `worktree_base_dir`) and
@@ -608,7 +616,7 @@ the application switcher, and workspace switching drops the `Alt`.
 | `Ctrl+Shift+←/→`            | `Cmd+Shift+←/→`    | Swap panel position with previous / next |
 | `Ctrl+Shift+R`              | `Cmd+Shift+R`      | Rename focused pane                  |
 | `Ctrl+Shift+P`              | `Cmd+Shift+P`      | Open command palette                 |
-| `Ctrl+Alt+N`                | `Cmd+Opt+N`        | Toggle notes for active workspace    |
+| `Ctrl+Alt+N`                | `Cmd+Opt+N`        | New memo on the active canvas       |
 | `Ctrl+Shift+E`              | `Cmd+Shift+E`      | Toggle the side panel (Files view)   |
 | `Ctrl+V`                    | `Cmd+V`            | Paste clipboard text (image → temp-file path) |
 | `Ctrl+F`                    | `Cmd+F`            | Search terminal scrollback (find / replace in an editor pane) |
@@ -653,7 +661,7 @@ are safe to delete.
 ## Privacy
 
 ymux has no accounts, analytics or telemetry, and runs no servers of its own. Layouts,
-scrollback, notes and settings stay on your PC. The only requests ymux makes on
+scrollback, memos and settings stay on your PC. The only requests ymux makes on
 its own are the GitHub update check and, if you use the Usage view, quota
 requests to Anthropic and OpenAI that send the token those CLIs already stored
 locally to the provider that issued it. If you turn on the activity log you
