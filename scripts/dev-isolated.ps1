@@ -19,5 +19,13 @@ if (Test-Path $target) {
     Write-Host "No live config.toml to copy; the dev build starts fresh in $data"
 }
 
+# Don't hand a launching tool's environment down to the panes: an agent shell
+# (e.g. Claude Code) exports NO_COLOR, CLAUDECODE, AI_AGENT and session tokens,
+# which turn every pane's output monochrome and make nested agents misbehave.
+foreach ($name in @('NO_COLOR', 'FORCE_COLOR', 'CLAUDECODE', 'AI_AGENT', 'CLAUDE_PID', 'CLAUDE_EFFORT', 'CLAUDE_PLUGIN_DATA', 'CODEX_COMPANION_TRANSCRIPT_PATH')) {
+    Remove-Item "Env:$name" -ErrorAction SilentlyContinue
+}
+Get-ChildItem Env: | Where-Object { $_.Name -like 'CLAUDE_CODE_*' } | ForEach-Object { Remove-Item "Env:$($_.Name)" }
+
 Set-Location $root
 pnpm tauri dev -c src-tauri/tauri.devbuild.conf.json
