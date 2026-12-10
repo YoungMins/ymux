@@ -30,7 +30,7 @@ export const SHORTCUTS: ShortcutEntry[] = [
   { keys: "Ctrl+Shift+U", tKey: "shortcut.inboxNext" },
   { keys: "Ctrl+Shift+K", tKey: "shortcut.queuePrompt" },
   { keys: "Ctrl+Shift+B", tKey: "shortcut.broadcast" },
-  { keys: "Ctrl+Alt+N", tKey: "shortcut.notes" },
+  { keys: "Ctrl+Alt+N", tKey: "memo.shortcut" },
   { keys: "Ctrl+Shift+E", tKey: "filedock.toggle" },
   { keys: "Ctrl+Shift+P", tKey: "shortcut.palette" },
   { keys: "Ctrl++", tKey: "shortcut.fontIncrease" },

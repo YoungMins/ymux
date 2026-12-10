@@ -19,7 +19,6 @@ import { mountCommandPalette, toggle as togglePalette } from "./palette/CommandP
 import { builtinCommands } from "./palette/commands";
 import { listenAutoAnswers } from "./autocontinue/control";
 import { startRemote } from "./remote/remoteWiring";
-import { mountNotesOverlay, toggle as toggleNotes } from "./notes/NotesOverlay";
 import { isDiffReviewOpen, mountDiffReview } from "./diff/DiffReview";
 import { isFanoutCompareOpen, mountFanoutCompare } from "./fanout/FanoutCompare";
 import { askText } from "./ui/Dialog";
@@ -117,9 +116,6 @@ async function main(): Promise<void> {
   // Command palette (Ctrl+Shift+P)
   mountCommandPalette(document.body, builtinCommands(manager));
 
-  // Notes overlay (Ctrl+Alt+N)
-  mountNotesOverlay(document.body);
-
   // Diff review overlay (palette "Review changes", Git pane button)
   mountDiffReview(document.body, manager);
   mountFanoutCompare(document.body, manager);
@@ -173,14 +169,12 @@ async function main(): Promise<void> {
       return;
     }
 
-    // Ctrl+Alt+N (Cmd+Opt+N on macOS) toggle notes for the active workspace.
-    // Layout-independent via ev.code so non-QWERTY users still hit the same
-    // physical key.
+    // Ctrl+Alt+N (Cmd+Opt+N on macOS) adds a new memo to the active
+    // workspace's canvas. Layout-independent via ev.code so non-QWERTY users
+    // still hit the same physical key.
     if (mod && ev.altKey && !ev.shiftKey && ev.code === "KeyN") {
       ev.preventDefault();
-      const wsId = manager.activeIdValue;
-      toggleNotes(wsId, manager.getWorkspaceName(wsId), manager.workspacePosition(wsId));
-      refreshWorkspacePanel(app);
+      void manager.addMemo();
       return;
     }
 

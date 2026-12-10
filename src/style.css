@@ -173,6 +173,7 @@ body,
   align-items: center;
 }
 
+.canvas__memo,
 .canvas__zoom,
 .canvas__minimap-toggle {
   background: var(--bg-alt);
@@ -184,6 +185,7 @@ body,
   cursor: pointer;
 }
 
+.canvas__memo:hover,
 .canvas__zoom:hover,
 .canvas__minimap-toggle:hover,
 .canvas__minimap-toggle[aria-pressed="true"] {

@@ -1,5 +1,4 @@
 import type { WorkspaceManager } from "../workspace/WorkspaceManager";
-import { toggle as toggleNotes } from "../notes/NotesOverlay";
 import { t } from "../i18n/i18n";
 import { askText } from "../ui/Dialog";
 import { openTokenDock, toggleFileDock } from "../sidepanel/SidePanel";
@@ -201,13 +200,10 @@ export function builtinCommands(manager: WorkspaceManager): CommandDef[] {
       action: () => manager.swapFocused(1),
     },
     {
-      id: "notes.toggle",
-      label: () => t("shortcut.notes"),
+      id: "memo.new",
+      label: () => t("memo.new"),
       keybinding: "Ctrl+Alt+N",
-      action: () => {
-        const wsId = manager.activeIdValue;
-        toggleNotes(wsId, manager.getWorkspaceName(wsId), manager.workspacePosition(wsId));
-      },
+      action: () => void manager.addMemo(),
     },
     {
       id: "pane.splitFiles",

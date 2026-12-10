@@ -15,7 +15,6 @@ import {
   type SectionRef,
 } from "./sections";
 import {
-  toggle as toggleNotes,
   hasNotes,
   onNotesChange,
 } from "../notes/NotesOverlay";
@@ -770,12 +769,12 @@ export function mountWorkspacePanel(
     noteBtn.className = "workspace-panel__note-btn";
     noteBtn.type = "button";
     noteBtn.innerHTML = noteIconSvg;
-    noteBtn.title = `${t("notes.title")} — ${manager.workspacePosition(id)}`;
-    noteBtn.setAttribute("aria-label", `${t("notes.title")} — ${manager.workspacePosition(id)}`);
+    noteBtn.title = `${t("memo.new")} — ${manager.workspacePosition(id)}`;
+    noteBtn.setAttribute("aria-label", `${t("memo.new")} — ${manager.workspacePosition(id)}`);
     noteBtn.addEventListener("click", (ev) => {
       ev.stopPropagation();
       if (dragJustEnded) return;
-      toggleNotes(id, manager.getWorkspaceName(id), manager.workspacePosition(id));
+      void manager.addMemo(id);
     });
     row.appendChild(noteBtn);
     noteButtons.set(id, noteBtn);
@@ -1201,8 +1200,8 @@ export function mountWorkspacePanel(
     }
     for (const [id, noteBtn] of noteButtons) {
       const label = formatWorkspaceLabel(id, manager.getWorkspaceName(id), manager.workspacePosition(id));
-      noteBtn.title = `${t("notes.title")} — ${label}`;
-      noteBtn.setAttribute("aria-label", `${t("notes.title")} — ${label}`);
+      noteBtn.title = `${t("memo.new")} — ${label}`;
+      noteBtn.setAttribute("aria-label", `${t("memo.new")} — ${label}`);
       noteBtn.classList.toggle("workspace-panel__note-btn--has-notes", hasNotes(id));
     }
     for (const [id, star] of starButtons) {

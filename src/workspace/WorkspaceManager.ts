@@ -616,6 +616,11 @@ export class WorkspaceManager {
       minimapEnabled: () => this.config.canvas_minimap !== false,
       setMinimapEnabled: (on) => this.setCanvasMinimap(on),
       canvasSettings: () => this.config,
+      addMemo: (at) => void this.addMemo(wsId, { center: at }),
+      onCanvasContextMenu: (world, ev) =>
+        showContextMenu(ev.clientX, ev.clientY, [
+          { label: t("memo.newHere"), onSelect: () => void this.addMemo(wsId, { center: world }) },
+        ]),
     };
   }
 

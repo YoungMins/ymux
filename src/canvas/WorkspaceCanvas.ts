@@ -34,6 +34,10 @@ export interface CanvasHost {
   setMinimapEnabled(on: boolean): void;
   /** The user's colour settings; absent = all automatic. */
   canvasSettings?(): CanvasSettings;
+  /** Add a memo panel centred on `at` (world coordinates), else the view centre. */
+  addMemo?(at?: Point): void;
+  /** Right click on empty canvas; `world` is the clicked point. */
+  onCanvasContextMenu?(world: Point, ev: MouseEvent): void;
 }
 
 const BAR_H = 22;
@@ -120,6 +124,11 @@ export class WorkspaceCanvas {
     this.overlay.setAttribute("class", "canvas__overlay");
     this.element.appendChild(this.overlay);
     this.toolbar = el("div", "canvas__toolbar", this.element);
+    const memoBtn = el("button", "canvas__memo", this.toolbar);
+    memoBtn.type = "button";
+    memoBtn.textContent = t("memo.add");
+    memoBtn.title = t("memo.buttonTitle");
+    memoBtn.addEventListener("click", () => this.host.addMemo?.());
     this.minimapBtn = el("button", "canvas__minimap-toggle", this.toolbar);
     this.minimapBtn.type = "button";
     this.minimapBtn.textContent = "\u25A3";
@@ -139,6 +148,12 @@ export class WorkspaceCanvas {
     on<WheelEvent>(this.element, "wheel", (e) => this.onWheel(e), { capture: true, passive: false });
     on<PointerEvent>(this.element, "pointerdown", (e) => this.onPanDown(e, false), { capture: true });
     on<PointerEvent>(this.element, "pointerdown", (e) => this.onPanDown(e, true));
+    on<MouseEvent>(this.element, "contextmenu", (e) => {
+      if (e.target !== this.element && e.target !== (this.overlay as unknown as Node)) return;
+      e.preventDefault();
+      const o = this.element.getBoundingClientRect();
+      this.host.onCanvasContextMenu?.(this.screenToWorld({ x: e.clientX - o.left, y: e.clientY - o.top }), e);
+    });
     on<KeyboardEvent>(window, "keydown", (e) => this.onKey(e, true), { capture: true });
     on<KeyboardEvent>(window, "keyup", (e) => this.onKey(e, false), { capture: true });
     on<Event>(window, "blur", () => this.setSpace(false));
