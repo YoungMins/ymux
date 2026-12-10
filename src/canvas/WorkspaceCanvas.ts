@@ -8,6 +8,8 @@ import { hasMod } from "../platform";
 import type { CanvasPanel, CanvasView, Uuid, Workspace } from "../types";
 import { followPointer, swallowNextClick } from "../ui/pointerDrag";
 import type { Pane } from "../layout/Pane";
+import { Minimap } from "./Minimap";
+import { viewCenteredOn } from "./minimapModel";
 import {
   FALLBACK_AREA, ensureVisible as ensureVisibleView, insideArea, isCard, normalizeView, panBy,
   rectToScreen, resizeRect, screenToWorld, viewportCenterWorld, worldToScreen, zoomAt,
@@ -82,6 +84,8 @@ export class WorkspaceCanvas {
   private readonly viewCbs = new Set<(v: CanvasView) => void>();
   private readonly geoCbs = new Set<() => void>();
   private readonly zoomBtn: HTMLButtonElement;
+  private readonly minimapBtn: HTMLButtonElement;
+  private minimap: Minimap | null = null;
   private fs: Uuid | null = null;
   private guideLayer: SVGGElement | null = null;
   private panning = false;
@@ -102,6 +106,12 @@ export class WorkspaceCanvas {
     this.overlay.setAttribute("class", "canvas__overlay");
     this.element.appendChild(this.overlay);
     this.toolbar = el("div", "canvas__toolbar", this.element);
+    this.minimapBtn = el("button", "canvas__minimap-toggle", this.toolbar);
+    this.minimapBtn.type = "button";
+    this.minimapBtn.textContent = "\u25A3";
+    this.minimapBtn.title = t("canvas.minimap");
+    this.minimapBtn.setAttribute("aria-pressed", String(host.minimapEnabled()));
+    this.minimapBtn.addEventListener("click", () => this.host.setMinimapEnabled(!this.host.minimapEnabled()));
     this.zoomBtn = el("button", "canvas__zoom", this.toolbar);
     this.zoomBtn.type = "button";
     this.zoomBtn.title = t("canvas.zoomReset");
@@ -123,6 +133,7 @@ export class WorkspaceCanvas {
       this.ro.observe(this.element);
     }
     this.applyViewVars();
+    this.minimap = new Minimap(this, host);
   }
 
   // ----- view ------------------------------------------------------------
@@ -296,8 +307,26 @@ export class WorkspaceCanvas {
     else setTimeout(done, 16);
   }
 
-  /** Re-read the minimap setting and redraw it. Filled in by the minimap task. */
-  refreshMinimap(): void {}
+  /** Pan so `world` is the viewport centre; zoom unchanged. */
+  centerOn(world: Point): void {
+    this.setView(viewCenteredOn(this.view(), this.areaSize(), world));
+  }
+
+  /** Every panel's world rect, for the minimap. */
+  panelRects(): Array<{ id: Uuid; rect: Rect }> {
+    return panelList(this.ws).map((p) => ({ id: p.spec.id, rect: { x: p.x, y: p.y, w: p.w, h: p.h } }));
+  }
+
+  /** Re-read the minimap setting and redraw it. */
+  refreshMinimap(): void {
+    this.minimapBtn.setAttribute("aria-pressed", String(this.host.minimapEnabled()));
+    this.minimap?.setVisible(this.host.minimapEnabled());
+    this.minimap?.update();
+  }
+
+  minimapElement(): HTMLElement | null {
+    return this.minimap?.element ?? null;
+  }
 
   /**
    * Refit every panel that is shown: not hidden behind a fullscreen panel, not
@@ -777,6 +806,8 @@ export class WorkspaceCanvas {
 
   dispose(): void {
     this.disposed = true;
+    this.minimap?.dispose();
+    this.minimap = null;
     for (const cb of [...this.disposeCbs]) cb();
     this.disposeCbs.clear();
     for (const cancel of [...this.gestures]) cancel();

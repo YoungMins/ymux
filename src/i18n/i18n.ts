@@ -578,6 +578,11 @@ const strings: Translations = {
     hi: "ज़ूम 100% पर रीसेट करें", es: "Restablecer zoom al 100 %", fr: "Réinitialiser le zoom à 100 %", ar: "إعادة التكبير إلى 100%",
     pt: "Redefinir zoom para 100%", ru: "Сбросить масштаб до 100%", tr: "Yakınlaştırmayı %100'e sıfırla", de: "Zoom auf 100 % zurücksetzen", vi: "Đặt lại thu phóng về 100%",
   },
+  "canvas.minimap": {
+    en: "Toggle minimap", ko: "미니맵 표시/숨기기", ja: "ミニマップの表示/非表示", zh: "显示/隐藏小地图",
+    hi: "मिनीमैप दिखाएँ/छिपाएँ", es: "Mostrar u ocultar minimapa", fr: "Afficher ou masquer la minicarte", ar: "إظهار/إخفاء الخريطة المصغّرة",
+    pt: "Mostrar ou ocultar minimapa", ru: "Показать или скрыть миникарту", tr: "Mini haritayı göster/gizle", de: "Minikarte ein-/ausblenden", vi: "Bật/tắt bản đồ thu nhỏ",
+  },
   "canvas.fullscreen": {
     en: "Fullscreen", ko: "전체 화면", ja: "全画面", zh: "全屏",
     hi: "पूर्ण स्क्रीन", es: "Pantalla completa", fr: "Plein écran", ar: "ملء الشاشة",

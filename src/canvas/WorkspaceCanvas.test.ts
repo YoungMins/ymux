@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PaneSpec, Workspace } from "../types";
 import { addPanel, findPanel, removePanel, setPanelRect } from "./panels";
+import { MINIMAP_H, MINIMAP_W, fromMinimap, minimapBounds, minimapLayout, viewportWorld } from "./minimapModel";
 import { WorkspaceCanvas, type CanvasHost } from "./WorkspaceCanvas";
 
 type FakePane = {
@@ -349,5 +350,116 @@ describe("WorkspaceCanvas", () => {
     for (const p of panes.values()) p.scheduleFit.mockClear();
     c.refitAll();
     expect(panes.get("a")!.scheduleFit).toHaveBeenCalledWith({ pinGrid: false });
+  });
+});
+
+describe("minimap", () => {
+  let enabled: boolean;
+  let c: WorkspaceCanvas;
+  const build = (): void => {
+    host.minimapEnabled = () => enabled;
+    host.setMinimapEnabled = vi.fn((on: boolean) => {
+      enabled = on;
+      c.refreshMinimap();
+    });
+  };
+  beforeEach(() => {
+    enabled = true;
+  });
+
+  it("minimap_shows_one_rect_per_panel_and_the_viewport", () => {
+    addPanel(ws, spec("a"), { x: 0, y: 0, w: 400, h: 200 });
+    addPanel(ws, spec("b"), { x: 500, y: 0, w: 400, h: 200 });
+    build();
+    c = make();
+    const m = c.minimapElement()!;
+    expect(m.querySelectorAll(".canvas-minimap__panel").length).toBe(2);
+    expect(m.querySelectorAll(".canvas-minimap__view").length).toBe(1);
+  });
+
+  it("minimap_colours_by_agent_status", () => {
+    addPanel(ws, spec("a"), { x: 0, y: 0, w: 400, h: 200 });
+    addPanel(ws, spec("b"), { x: 500, y: 0, w: 400, h: 200 });
+    host.cardInfo = (id) => ({ kind: "claude", status: id === "a" ? "running" : "idle", cwd: "/x" });
+    build();
+    c = make();
+    const rects = c.minimapElement()!.querySelectorAll(".canvas-minimap__panel");
+    expect(rects[0].classList.contains("canvas-minimap__panel--running")).toBe(true);
+    expect(rects[1].className).toBe("canvas-minimap__panel");
+  });
+
+  it("minimap_click_pans_to_that_point", () => {
+    addPanel(ws, spec("a"), { x: 0, y: 0, w: 400, h: 200 });
+    addPanel(ws, spec("b"), { x: 2000, y: 1000, w: 400, h: 200 });
+    build();
+    c = make();
+    const m = c.minimapElement()!;
+    m.getBoundingClientRect = () => ({ left: 0, top: 0, right: 180, bottom: 120, width: 180, height: 120, x: 0, y: 0, toJSON: () => ({}) });
+    const rects = c.panelRects().map((r) => r.rect);
+    const vp = viewportWorld(c.view(), c.areaSize());
+    const bounds = minimapBounds(rects, vp);
+    const layout = minimapLayout(bounds, { w: MINIMAP_W, h: MINIMAP_H });
+    const want = fromMinimap(layout, bounds, { x: 90, y: 60 });
+    const zoom = c.view().zoom;
+    m.dispatchEvent(new MouseEvent("pointerdown", { button: 0, clientX: 90, clientY: 60, bubbles: true }));
+    window.dispatchEvent(new MouseEvent("pointerup", { bubbles: true }));
+    const centre = c.viewportCenterWorld();
+    expect(centre.x).toBeCloseTo(want.x);
+    expect(centre.y).toBeCloseTo(want.y);
+    expect(c.view().zoom).toBe(zoom);
+  });
+
+  it("minimap_hidden_when_disabled_and_in_fullscreen", () => {
+    addPanel(ws, spec("a"), { x: 0, y: 0, w: 400, h: 200 });
+    enabled = false;
+    build();
+    c = make();
+    const m = c.minimapElement()!;
+    expect(m.style.display).toBe("none");
+    enabled = true;
+    c.refreshMinimap();
+    expect(m.style.display).toBe("");
+    c.setFullscreen("a");
+    expect(m.style.display).toBe("none");
+    c.setFullscreen(null);
+    expect(m.style.display).toBe("");
+  });
+
+  it("toolbar_toggle_flips_the_setting", async () => {
+    // let an earlier test's swallowNextClick listener expire
+    await new Promise((r) => setTimeout(r, 5));
+    build();
+    c = make();
+    const btn = c.toolbar.querySelector<HTMLButtonElement>(".canvas__minimap-toggle")!;
+    btn.click();
+    expect(host.setMinimapEnabled).toHaveBeenLastCalledWith(false);
+    expect(btn.getAttribute("aria-pressed")).toBe("false");
+    btn.click();
+    expect(host.setMinimapEnabled).toHaveBeenLastCalledWith(true);
+    expect(btn.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("minimap_with_no_panels_renders_only_the_viewport", () => {
+    build();
+    c = make();
+    const m = c.minimapElement()!;
+    expect(m.querySelectorAll(".canvas-minimap__panel").length).toBe(0);
+    expect(m.querySelectorAll(".canvas-minimap__view").length).toBe(1);
+  });
+
+  it("dispose_clears_the_minimap_timer", () => {
+    vi.useFakeTimers();
+    try {
+      addPanel(ws, spec("a"), { x: 0, y: 0, w: 400, h: 200 });
+      build();
+      c = make();
+      const m = c.minimapElement()!;
+      c.dispose();
+      expect(vi.getTimerCount()).toBe(0);
+      expect(() => vi.advanceTimersByTime(10_000)).not.toThrow();
+      expect(m.isConnected).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
