@@ -530,95 +530,6 @@ body,
   gap: 16px;
 }
 
-/* ── Notes overlay ─────────────────────────────────────────────────────── */
-
-.notes-backdrop {
-  display: none;
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.55);
-  z-index: 150;
-}
-
-.notes-backdrop--visible {
-  display: block;
-}
-
-.notes-modal {
-  display: none;
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  z-index: 151;
-  background: var(--bg-alt);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 16px;
-  width: min(720px, 80vw);
-  height: min(560px, 75vh);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
-  flex-direction: column;
-  gap: 12px;
-}
-
-.notes-modal--visible {
-  display: flex;
-}
-
-.notes-modal__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.notes-modal__title {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--fg);
-}
-
-.notes-modal__close {
-  background: transparent;
-  color: var(--fg-muted);
-  border: 1px solid transparent;
-  border-radius: 4px;
-  width: 24px;
-  height: 24px;
-  font-size: 18px;
-  line-height: 1;
-  cursor: pointer;
-  padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.notes-modal__close:hover {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-
-.notes-modal__textarea {
-  flex: 1;
-  background: var(--bg);
-  color: var(--fg);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 10px;
-  font-family: var(--font-mono);
-  font-size: 13px;
-  resize: none;
-  outline: none;
-  line-height: 1.5;
-}
-
-.notes-modal__textarea:focus {
-  border-color: var(--accent);
-}
-
 /* ── Pane title label ─────────────────────────────────────────────────────── */
 
 .pane-title {
@@ -1737,8 +1648,7 @@ body,
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  /* Out of the way until the row is pointed at (a workspace with notes keeps
-     its note button lit, below). */
+  /* Out of the way until the row is pointed at. */
   opacity: 0;
   transition: opacity 0.12s, background 0.12s, color 0.12s;
 }
@@ -1760,7 +1670,6 @@ body,
   color: var(--accent);
 }
 
-.workspace-panel__note-btn--has-notes,
 .workspace-panel__row .workspace-panel__star--on {
   opacity: 1;
   color: var(--accent);
@@ -1770,7 +1679,7 @@ body,
    `display: none`: they must stay focusable (Tab, and the focus restored after
    a rebuild). */
 .workspace-panel__row:not(:hover, :focus-within, .workspace-panel__row--archived)
-  > :is(.workspace-panel__star, .workspace-panel__del, .workspace-panel__note-btn:not(.workspace-panel__note-btn--has-notes)) {
+  > :is(.workspace-panel__star, .workspace-panel__del, .workspace-panel__note-btn) {
   width: 0;
   border-width: 0;
   margin-inline-end: -1px; /* the row's gap */

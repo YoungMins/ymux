@@ -32,6 +32,7 @@ import { baseName } from "../files/fileModel";
 import { EditorPane } from "../editor/EditorPane";
 import { NotePane } from "../note/NotePane";
 import { clipNoteText, noteTitle } from "../note/noteModel";
+import { browserLegacyStore, importLegacyNotes, removeLegacyKeys } from "../note/legacyNotes";
 import { TokenMonitorPane } from "../tokenmonitor/TokenMonitor";
 import { GitPane } from "../git/GitPane";
 import { fileName } from "../editor/editorModel";
@@ -200,6 +201,8 @@ export class WorkspaceManager {
   private _focusedPaneId: Uuid | null = null;
   private saveTimer: number | null = null;
   private inflightSave: Promise<void> | null = null;
+  /// Whether the last `flush()` wrote the config (the old-notes import waits on it).
+  private lastSaveOk = true;
   /// A save failed and the user was told; cleared by the next successful save.
   private saveFailureShown = false;
   private noticeEl: HTMLElement | null = null;
@@ -492,8 +495,18 @@ export class WorkspaceManager {
       if (migrateWorkspace(ws, area)) migrated = true;
       if (sanitizePanels(ws)) migrated = true;
     }
+    // The old notes overlay's text becomes memo panels, once; its localStorage
+    // entries go only after the config holding the memos was saved.
+    const legacyStore = browserLegacyStore();
+    const legacyKeys = legacyStore ? importLegacyNotes(this.config.workspaces, legacyStore) : [];
+    if (legacyKeys.length > 0) migrated = true;
     for (const ws of this.config.workspaces) this.mountWorkspace(ws);
     if (migrated) this.persistDebounced();
+    if (legacyStore && legacyKeys.length > 0) {
+      void this.flush().then(() => {
+        if (this.lastSaveOk) removeLegacyKeys(legacyStore, legacyKeys);
+      });
+    }
 
     // Authoritative focus tracking. We listen at the host (workspace area)
     // level instead of relying on per-pane handlers because xterm.js mounts
@@ -4054,7 +4067,9 @@ export class WorkspaceManager {
       try {
         await api.saveConfig(this.config);
         this.saveFailureShown = false;
+        this.lastSaveOk = true;
       } catch (e) {
+        this.lastSaveOk = false;
         console.error("saveConfig failed", e);
         // Once per failure streak: a save that keeps failing on every
         // keystroke must not stack notices; a later success re-arms it.

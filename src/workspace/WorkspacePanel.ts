@@ -14,10 +14,6 @@ import {
   type DropTarget,
   type SectionRef,
 } from "./sections";
-import {
-  hasNotes,
-  onNotesChange,
-} from "../notes/NotesOverlay";
 import { t, onLangChange } from "../i18n/i18n";
 import { askConfirm, askText } from "../ui/Dialog";
 import { showContextMenu, type ContextMenuEntry } from "../menu/ContextMenu";
@@ -1202,7 +1198,6 @@ export function mountWorkspacePanel(
       const label = formatWorkspaceLabel(id, manager.getWorkspaceName(id), manager.workspacePosition(id));
       noteBtn.title = `${t("memo.new")} — ${label}`;
       noteBtn.setAttribute("aria-label", `${t("memo.new")} — ${label}`);
-      noteBtn.classList.toggle("workspace-panel__note-btn--has-notes", hasNotes(id));
     }
     for (const [id, star] of starButtons) {
       const fav = !!manager.workspaces.find((w) => w.id === id)?.favorite;
@@ -1241,7 +1236,6 @@ export function mountWorkspacePanel(
   });
   const cleanupInbox = manager.onInboxChange(renderBell);
   renderBell();
-  const cleanupNotesSub = onNotesChange(() => highlight());
   const cleanupLang = onLangChange(() => {
     headerTitle.textContent = t("workspace.panelTitle");
     renderBell();
@@ -1264,7 +1258,6 @@ export function mountWorkspacePanel(
     cleanupInbox();
     cleanupBroadcast();
     cleanupLang();
-    cleanupNotesSub();
     window.removeEventListener("pointermove", onDragMove);
     window.removeEventListener("pointerup", onDragEnd);
     window.removeEventListener("pointercancel", onDragEnd);

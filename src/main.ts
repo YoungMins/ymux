@@ -145,13 +145,12 @@ async function main(): Promise<void> {
     // Primary modifier: Cmd on macOS, Ctrl elsewhere. See src/platform.ts.
     const mod = hasMod(ev);
 
-    // Notes, Settings and the palette are modal too: typing in Notes must not
-    // split or close a pane behind it. Only the two shortcuts that toggle
-    // those overlays stay live (Escape is handled by each overlay itself).
+    // Settings and the palette are modal too: typing there must not split or
+    // close a pane behind it. Only the shortcut that toggles the palette
+    // stays live (Escape is handled by each overlay itself).
     if (isModalOverlayOpen()) {
       const togglesPalette = mod && ev.shiftKey && (key === "P" || key === "p");
-      const togglesNotes = mod && ev.altKey && !ev.shiftKey && ev.code === "KeyN";
-      if (!togglesPalette && !togglesNotes) return;
+      if (!togglesPalette) return;
     }
 
     // Switch workspaces: Ctrl+Alt+1..9 on Windows (Ctrl+Shift+digit is

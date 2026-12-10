@@ -1,6 +1,6 @@
 // Native browser webviews (NativeBrowserPane, EmbeddedBrowserPane) are
 // OS-level windows that paint above all HTML in the main webview. To keep
-// ymux modal popups (Command Palette, Help, Notes, HotKey manager) visible
+// ymux modal popups (Command Palette, Help, HotKey manager) visible
 // while a browser pane is on screen, we momentarily hide every active
 // browser webview whenever any popup is open.
 //

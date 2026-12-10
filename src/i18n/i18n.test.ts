@@ -100,7 +100,7 @@ describe("no hard-coded shortcuts in translations", () => {
     const src = readFileSync(fileURLToPath(new URL("./i18n.ts", import.meta.url)), "utf8");
     expect(src.match(/\b(Ctrl|Alt)\+\S+/g) ?? []).toEqual([]);
     expect(translationGaps("browser.zoom")).toEqual([]);
-    expect(translationGaps("notes.buttonTitle")).toEqual([]);
+    expect(translationGaps("memo.buttonTitle")).toEqual([]);
   });
 
   it("has every terminal exit / restart / spawn / paste message in all 13 languages", () => {

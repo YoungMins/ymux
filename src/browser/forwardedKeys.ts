@@ -16,7 +16,7 @@
 type Mods = `${boolean},${boolean}`; // shift,alt (ctrl is always required)
 
 const TABLE: Record<Mods, Record<string, string>> = {
-  // Ctrl+Alt+1..9 switch workspace, Ctrl+Alt+N notes.
+  // Ctrl+Alt+1..9 switch workspace, Ctrl+Alt+N new memo.
   "false,true": {
     Digit1: "1",
     Digit2: "2",
