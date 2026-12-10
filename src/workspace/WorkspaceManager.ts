@@ -136,6 +136,8 @@ import { BroadcastSwitch, applyZoom, broadcastTargets, broadcastParticipants, ty
 import { paintPaneFlags } from "./paneFlags";
 import { openQueueDialog } from "./queueDialog";
 import { AgentClocks, type AgentClock } from "./agentTiming";
+import { paneEvents } from "../canvas/events";
+import { claudeTurnEnds, codexTurnEnded } from "../canvas/turnEnd";
 import { accountRestartCommand, launchableAgents, switchAccountCommand } from "./agentLaunch";
 import { handoffStep, type Handoff } from "./handoff";
 
@@ -1016,8 +1018,14 @@ export class WorkspaceManager {
       openInViewer: (path) => this.openFileInViewerTab(path, spec.id),
       isVisible: () => this.isPaneVisible(spec.id),
       onContextMenu: (ev) => this.showPaneContextMenu(spec.id, ev),
-      onUserInput: (data) => this.forBroadcastTargets(spec.id, (p) => p.mirrorInput(data)),
-      onUserPaste: (text) => this.forBroadcastTargets(spec.id, (p) => p.mirrorPaste(text)),
+      onUserInput: (data) => {
+        this.forBroadcastTargets(spec.id, (p) => p.mirrorInput(data));
+        paneEvents.emit({ kind: "user-input", paneId: spec.id, at: Date.now() });
+      },
+      onUserPaste: (text) => {
+        this.forBroadcastTargets(spec.id, (p) => p.mirrorPaste(text));
+        paneEvents.emit({ kind: "user-input", paneId: spec.id, at: Date.now() });
+      },
       persistScrollback: () => this.persistScrollback,
       bottomAnchor: () => this.bottomAnchor,
       onAcknowledged: () => {
@@ -1032,7 +1040,12 @@ export class WorkspaceManager {
         }
       },
       onStatusChange: (status) => {
+        const prevStatus = this.paneStatus.get(spec.id) ?? "idle";
         this.paneStatus.set(spec.id, status);
+        const now = Date.now();
+        if (codexTurnEnded(prevStatus, status, this._agents[spec.id]?.lead, this.rawDialog(spec.id, now))) {
+          paneEvents.emit({ kind: "agent-turn-ended", paneId: spec.id, agent: "codex", at: now });
+        }
         this.statusSince.set(spec.id, Date.now());
         this.wakeRemote();
         this.scheduleInboxChange();
@@ -3092,6 +3105,9 @@ export class WorkspaceManager {
       if (pane instanceof TerminalPane) pane.markWaitingCleared();
     }
     this.noteAgentTransitions(this._agents, next);
+    for (const e of claudeTurnEnds(this._agents, next)) {
+      paneEvents.emit({ kind: "agent-turn-ended", paneId: e.paneId, agent: e.agent, at: Date.now() });
+    }
     // Arrival time says nothing about when the process list was sampled, so
     // only the scan heartbeat (`noteAgentScan`) advances `agentSnapshotAt`.
     this._agents = next;
