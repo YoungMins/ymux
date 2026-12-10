@@ -25,10 +25,16 @@ const STALE: LastAnswerReply = { kind: "stale" };
 export async function pollAnswer(
   fetch: () => Promise<LastAnswerReply>,
   sleep: (ms: number) => Promise<void>,
+  now: () => number = Date.now,
 ): Promise<LastAnswerReply> {
   const tries = POLL_TOTAL_MS / POLL_INTERVAL_MS + 1;
+  const t0 = now();
   for (let i = 0; i < tries; i++) {
-    if (i > 0) await sleep(POLL_INTERVAL_MS);
+    if (i > 0) {
+      await sleep(POLL_INTERVAL_MS);
+      // A slow fetch must not stretch the whole poll: no new fetch past the total.
+      if (now() - t0 >= POLL_TOTAL_MS) break;
+    }
     let reply: LastAnswerReply;
     try {
       reply = await fetch();

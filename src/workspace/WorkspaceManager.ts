@@ -137,6 +137,7 @@ import { paintPaneFlags } from "./paneFlags";
 import { openQueueDialog } from "./queueDialog";
 import { AgentClocks, type AgentClock } from "./agentTiming";
 import { paneEvents } from "../canvas/events";
+import { mountLinkLayer } from "../canvas/LinkLayer";
 import { wireLinks, type LinkControl } from "../canvas/linkWiring";
 import { LinkRouter, type LinkView } from "../canvas/linkRouter";
 import { linkRefusal, patchLink, withLink, withoutLink, type LinkRefusal } from "../canvas/linkModel";
@@ -294,6 +295,10 @@ export class WorkspaceManager {
       paneEvents,
     );
     this.linkCtl.router.onChange(() => this.fireLinksChange());
+    this.onCanvasCreated((wsId, canvas) => {
+      const off = mountLinkLayer(canvas, wsId, this);
+      canvas.onDispose(off);
+    });
     registerPanelMenu((id) =>
       this.findPaneById(id) instanceof TerminalPane
         ? [
@@ -2592,6 +2597,11 @@ export class WorkspaceManager {
 
   linkView(id: string): LinkView {
     return this.linkCtl.router.view(id);
+  }
+
+  /// True for a terminal panel: the only kind a link can join.
+  isLinkable(paneId: Uuid): boolean {
+    return this.findPaneById(paneId) instanceof TerminalPane;
   }
 
   canStartLinkConversation(paneId: Uuid): boolean {

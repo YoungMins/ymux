@@ -51,6 +51,15 @@ describe("pollAnswer", () => {
     expect(fetch).toHaveBeenCalledTimes(11);
     expect(sleep.mock.calls.every(([ms]) => ms === 300)).toBe(true);
   });
+  it("poll_starts_no_fetch_after_the_total_elapsed", async () => {
+    let t = 0;
+    const fetch = vi.fn(async () => {
+      t += 1500;
+      return { kind: "stale" } as const;
+    });
+    expect(await pollAnswer(fetch, sleep, () => t)).toEqual({ kind: "stale" });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
   it("poll_returns_the_first_real_answer", async () => {
     const replies: LastAnswerReply[] = [{ kind: "stale" }, { kind: "stale" }, ANSWER_YES];
     expect(await pollAnswer(async () => replies.shift()!, sleep)).toBe(ANSWER_YES);
@@ -140,8 +149,8 @@ describe("wireLinks", () => {
     setup(() => new Promise(() => {}));
     startA();
     turnA();
-    await vi.advanceTimersByTimeAsync(FETCH_TIMEOUT_MS * 12);
-    expect(host.fetchAnswer).toHaveBeenCalledTimes(11);
+    await vi.advanceTimersByTimeAsync(FETCH_TIMEOUT_MS * 2);
+    expect(host.fetchAnswer).toHaveBeenCalledTimes(1);
     expect(ctl.router.view("L1").state).toBe("no-answer");
     expect(host.enqueued.filter(([p]) => p === "B")).toEqual([]);
   });

@@ -1,0 +1,242 @@
+// DOM half of agent links: arrows + badges in the canvas SVG overlay, a
+// connector handle on each terminal panel, the link popover and the toolbar
+// "stop all" button. The geometry is pure (linkGeometry.ts); this file is
+// checked by hand in the app.
+import { t } from "../i18n/i18n";
+import { followPointer, swallowNextClick } from "../ui/pointerDrag";
+import { showToast } from "../ui/Toast";
+import type { WorkspaceManager } from "../workspace/WorkspaceManager";
+import type { AgentLink } from "../types";
+import type { LinkRefusal } from "./linkModel";
+import type { LinkState } from "./linkRouter";
+import { badgePoint, badgeText, linkAnchors, linkPath, type Pt } from "./linkGeometry";
+import type { WorkspaceCanvas } from "./WorkspaceCanvas";
+
+const SVG = "http://www.w3.org/2000/svg";
+
+function svg<K extends keyof SVGElementTagNameMap>(tag: K, cls?: string, parent?: Element): SVGElementTagNameMap[K] {
+  const e = document.createElementNS(SVG, tag);
+  if (cls) e.setAttribute("class", cls);
+  parent?.appendChild(e);
+  return e;
+}
+
+const REFUSAL_KEY: Record<LinkRefusal, string> = {
+  self: "links.refused.self",
+  duplicate: "links.refused.duplicate",
+  "not-terminal": "links.refused.notTerminal",
+};
+
+const STATE_KEY: Partial<Record<LinkState, string>> = {
+  "in-flight": "links.state.inFlight",
+  capped: "links.state.capped",
+  "no-answer": "links.state.noAnswer",
+  "waiting-session": "links.state.waitingSession",
+  stopped: "links.state.stopped",
+};
+
+export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: WorkspaceManager): () => void {
+  const markerId = `ymux-link-arrow-${wsId}`;
+  const defs = svg("defs", undefined, canvas.overlay);
+  const marker = svg("marker", undefined, defs);
+  marker.setAttribute("id", markerId);
+  marker.setAttribute("viewBox", "0 0 10 10");
+  marker.setAttribute("refX", "9");
+  marker.setAttribute("refY", "5");
+  marker.setAttribute("markerWidth", "8");
+  marker.setAttribute("markerHeight", "8");
+  marker.setAttribute("orient", "auto-start-reverse");
+  svg("path", "canvas-link__arrow", marker).setAttribute("d", "M 0 0 L 10 5 L 0 10 z");
+  const group = svg("g", "canvas-links", canvas.overlay);
+
+  const stopBtn = document.createElement("button");
+  stopBtn.type = "button";
+  stopBtn.className = "canvas-toolbar__stop-links";
+  stopBtn.textContent = t("links.stopAll");
+  stopBtn.addEventListener("click", () => manager.stopAllLinks());
+  canvas.toolbar.appendChild(stopBtn);
+
+  const handles = new Map<string, HTMLElement>();
+  let popover: { el: HTMLElement; close: () => void } | null = null;
+  let disposed = false;
+  let frame = 0;
+
+  const local = (ev: PointerEvent): Pt => {
+    const o = canvas.overlay.getBoundingClientRect();
+    return { x: ev.clientX - o.left, y: ev.clientY - o.top };
+  };
+
+  // ── connector handles ────────────────────────────────────────────────────
+  function panelIds(): string[] {
+    return [...canvas.element.querySelectorAll<HTMLElement>(".canvas-panel[data-panel-id]")].map((e) => e.dataset.panelId!);
+  }
+
+  function startConnect(from: string, handle: HTMLElement, down: PointerEvent): void {
+    down.preventDefault();
+    down.stopPropagation();
+    const temp = svg("path", "canvas-link canvas-link--drag", canvas.overlay);
+    temp.setAttribute("marker-end", `url(#${markerId})`);
+    const hr = handle.getBoundingClientRect();
+    const o = canvas.overlay.getBoundingClientRect();
+    const a: Pt = { x: hr.left + hr.width / 2 - o.left, y: hr.top + hr.height / 2 - o.top };
+    const draw = (b: Pt): void => temp.setAttribute("d", linkPath(a, b));
+    draw(local(down));
+    followPointer(
+      (ev) => draw(local(ev)),
+      (ev) => {
+        temp.remove();
+        if (!ev) return;
+        swallowNextClick();
+        const over = canvas.hitTestPanel(ev.clientX, ev.clientY);
+        if (over === null) return;
+        const refusal = manager.createLink(from, over);
+        if (refusal) showToast(t(REFUSAL_KEY[refusal]));
+      },
+    );
+  }
+
+  function syncHandles(): void {
+    const ids = new Set(panelIds().filter((id) => manager.isLinkable(id)));
+    for (const [id, h] of handles) {
+      if (!ids.has(id) || !canvas.panelFrame(id)?.contains(h)) {
+        h.remove();
+        handles.delete(id);
+      }
+    }
+    for (const id of ids) {
+      if (handles.has(id)) continue;
+      const frame = canvas.panelFrame(id);
+      if (!frame) continue;
+      const h = document.createElement("div");
+      h.className = "canvas-link-handle";
+      h.title = t("links.connect");
+      h.addEventListener("pointerdown", (ev) => startConnect(id, h, ev));
+      frame.appendChild(h);
+      handles.set(id, h);
+    }
+  }
+
+  // ── arrows ───────────────────────────────────────────────────────────────
+  function draw(): void {
+    frame = 0;
+    if (disposed) return;
+    syncHandles();
+    const links = manager.linksOf(wsId);
+    stopBtn.disabled = links.length === 0;
+    group.replaceChildren();
+    for (const l of links) {
+      const from = canvas.panelRect(l.from);
+      const to = canvas.panelRect(l.to);
+      if (!from || !to) continue;
+      const { a, b } = linkAnchors(from, to);
+      const d = linkPath(a, b);
+      const view = manager.linkView(l.id);
+      const g = svg("g", undefined, group);
+      const vis = svg("path", `canvas-link canvas-link--${l.enabled ? view.state : "disabled"}`, g);
+      vis.setAttribute("d", d);
+      vis.setAttribute("marker-end", `url(#${markerId})`);
+      const hit = svg("path", "canvas-link__hit", g);
+      hit.setAttribute("d", d);
+      hit.addEventListener("click", (ev) => openPopover(l.id, ev));
+      const p = badgePoint(a, b);
+      const badge = svg("g", "canvas-link__badge", g);
+      badge.setAttribute("transform", `translate(${p.x} ${p.y})`);
+      const text = svg("text", undefined, badge);
+      text.textContent = badgeText(view, l.max_rounds);
+      const key = STATE_KEY[view.state];
+      if (key) svg("title", undefined, badge).textContent = t(key);
+    }
+  }
+
+  function schedule(): void {
+    if (!frame && !disposed) frame = requestAnimationFrame(draw);
+  }
+
+  // ── popover ──────────────────────────────────────────────────────────────
+  function closePopover(): void {
+    popover?.close();
+    popover = null;
+  }
+
+  function openPopover(id: string, ev: MouseEvent): void {
+    closePopover();
+    const link: AgentLink | undefined = manager.linksOf(wsId).find((l) => l.id === id);
+    if (!link) return;
+    const el = document.createElement("div");
+    el.className = "link-popover";
+    const row = (label: string, control: HTMLElement): void => {
+      const r = document.createElement("label");
+      r.className = "link-popover__row";
+      const s = document.createElement("span");
+      s.textContent = label;
+      r.append(s, control);
+      el.appendChild(r);
+    };
+    const enabled = document.createElement("input");
+    enabled.type = "checkbox";
+    enabled.checked = link.enabled;
+    enabled.addEventListener("change", () => manager.updateLink(id, { enabled: enabled.checked }));
+    row(t("links.enabled"), enabled);
+    const max = document.createElement("input");
+    max.type = "number";
+    max.min = "1";
+    max.max = "99";
+    max.value = String(link.max_rounds);
+    max.addEventListener("change", () => {
+      const n = Number.parseInt(max.value, 10);
+      if (Number.isFinite(n)) manager.updateLink(id, { max_rounds: n });
+      max.value = String(manager.linksOf(wsId).find((l) => l.id === id)?.max_rounds ?? link.max_rounds);
+    });
+    row(t("links.maxRounds"), max);
+    const button = (label: string, run: () => void): void => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = label;
+      b.addEventListener("click", () => {
+        run();
+        closePopover();
+      });
+      el.appendChild(b);
+    };
+    button(t("links.reset"), () => manager.resetLinkRounds(id));
+    button(t("links.delete"), () => manager.deleteLink(id));
+    document.body.appendChild(el);
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    el.style.left = `${Math.max(4, Math.min(ev.clientX, window.innerWidth - w - 4))}px`;
+    el.style.top = `${Math.max(4, Math.min(ev.clientY, window.innerHeight - h - 4))}px`;
+    const onDown = (e: PointerEvent): void => {
+      if (!el.contains(e.target as Node)) closePopover();
+    };
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === "Escape") closePopover();
+    };
+    // After this click finishes, so the opening click does not close it.
+    const arm = setTimeout(() => window.addEventListener("pointerdown", onDown, true), 0);
+    window.addEventListener("keydown", onKey, true);
+    popover = {
+      el,
+      close: () => {
+        clearTimeout(arm);
+        window.removeEventListener("pointerdown", onDown, true);
+        window.removeEventListener("keydown", onKey, true);
+        el.remove();
+      },
+    };
+  }
+
+  const offs = [canvas.onViewChange(schedule), canvas.onGeometryChange(schedule), manager.onLinksChange(schedule)];
+  schedule();
+
+  return () => {
+    disposed = true;
+    if (frame) cancelAnimationFrame(frame);
+    for (const off of offs) off();
+    closePopover();
+    for (const h of handles.values()) h.remove();
+    handles.clear();
+    group.remove();
+    defs.remove();
+    stopBtn.remove();
+  };
+}

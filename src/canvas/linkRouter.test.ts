@@ -164,6 +164,18 @@ describe("LinkRouter", () => {
     r.humanInput("A");
     expect(r.answer("A", ans("x\n[ymux-reply: yes]", 150), links, () => "A")).toEqual({ kind: "stop", reason: "left" });
   });
+  it("typing_in_a_pane_outside_every_chain_is_a_silent_no_op", () => {
+    let k = 0;
+    r.onChange(() => k++);
+    expect(r.humanInput("A")).toEqual([]);
+    expect(k).toBe(0);
+    r.start("A", "Go", links);
+    k = 0;
+    expect(r.humanInput("Z")).toEqual([]);
+    expect(k).toBe(0);
+    r.humanInput("A");
+    expect(k).toBe(1);
+  });
   it("view_is_idle_for_unknown_and_onChange_fires", () => {
     expect(r.view("zz")).toEqual({ rounds: 0, state: "idle" });
     let k = 0;

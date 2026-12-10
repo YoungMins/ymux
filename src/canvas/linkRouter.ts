@@ -222,12 +222,26 @@ export class LinkRouter {
 
   /** The human typed in the pane. Returns the undelivered hops to it, for the caller to drop. */
   humanInput(paneId: Uuid): string[] {
+    if (!this.humanInputMatters(paneId)) return [];
     const dropped = this.markLeft(paneId);
     for (const [id, e] of this.ends) {
       if (e.from === paneId || e.to === paneId) this.views.set(id, { rounds: 0, state: "idle" });
     }
     this.emit();
     return dropped;
+  }
+
+  /** Typing runs per keystroke: false when it changes nothing (no chain, no hop to the pane, no counters to reset). */
+  private humanInputMatters(paneId: Uuid): boolean {
+    if (this.chainOf.has(paneId)) return true;
+    for (const p of this.pending.values()) if (p.to === paneId) return true;
+    for (const [id, e] of this.ends) {
+      if (e.from !== paneId && e.to !== paneId) continue;
+      if (e.to === paneId && this.chainOf.has(e.from)) return true;
+      const v = this.view(id);
+      if (v.rounds !== 0 || v.state !== "idle") return true;
+    }
+    return false;
   }
 
   /** A link stopped/deleted or a panel removed: its chain ends; links in flight take `state`. Returns the hops to drop. */

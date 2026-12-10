@@ -90,6 +90,7 @@ export class WorkspaceCanvas {
   private readonly frameGestures = new Map<Uuid, () => void>();
   private ro: ResizeObserver | null = null;
   private readonly cleanups: Array<() => void> = [];
+  private readonly disposeCbs = new Set<() => void>();
 
   constructor(container: HTMLElement, private readonly ws: Workspace, private readonly host: CanvasHost) {
     this.element = el("div", "canvas");
@@ -173,6 +174,12 @@ export class WorkspaceCanvas {
   onGeometryChange(cb: () => void): () => void {
     this.geoCbs.add(cb);
     return () => void this.geoCbs.delete(cb);
+  }
+
+  /** `cb` runs once when the canvas is disposed (mounted layers clean up here). */
+  onDispose(cb: () => void): () => void {
+    this.disposeCbs.add(cb);
+    return () => void this.disposeCbs.delete(cb);
   }
 
   private emitGeometry(): void {
@@ -691,6 +698,8 @@ export class WorkspaceCanvas {
 
   dispose(): void {
     this.disposed = true;
+    for (const cb of [...this.disposeCbs]) cb();
+    this.disposeCbs.clear();
     for (const cancel of [...this.gestures]) cancel();
     this.gestures.clear();
     this.frameGestures.clear();

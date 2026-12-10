@@ -4564,3 +4564,122 @@ button.toast:hover { border-color: var(--accent); }
 .quota-dialog__room--limit { color: var(--status-critical, #e5484d); }
 .quota-dialog__hint { margin-top: 6px; font-size: 12px; opacity: 0.75; }
 .quota-dialog__note { resize: vertical; min-height: 80px; }
+
+/* ── Agent links ── */
+.canvas-links { pointer-events: none; }
+
+.canvas-link {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.canvas-link--disabled { stroke: var(--fg-muted); stroke-dasharray: 6 4; }
+.canvas-link--drag { stroke-dasharray: 6 4; opacity: 0.8; }
+.canvas-link--capped,
+.canvas-link--no-answer,
+.canvas-link--waiting-session { stroke: var(--status-warn); }
+.canvas-link--stopped { stroke: var(--fg-muted); }
+.canvas-link--in-flight {
+  stroke-dasharray: 8 6;
+  animation: canvas-link-pulse 0.8s linear infinite;
+}
+
+@keyframes canvas-link-pulse {
+  to { stroke-dashoffset: -14; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas-link--in-flight { animation: none; }
+}
+
+.canvas-link__arrow { fill: var(--accent); }
+
+.canvas-link__hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 12;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.canvas-link__badge text {
+  fill: var(--fg);
+  font-size: 11px;
+  text-anchor: middle;
+  dominant-baseline: central;
+  paint-order: stroke;
+  stroke: var(--bg);
+  stroke-width: 4px;
+  pointer-events: none;
+}
+
+.canvas-link-handle {
+  position: absolute;
+  top: 50%;
+  right: -26px;
+  width: 14px;
+  height: 14px;
+  margin-top: -7px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  background: var(--bg);
+  cursor: crosshair;
+  opacity: 0;
+  z-index: 3;
+}
+
+.canvas-panel:hover .canvas-link-handle,
+.canvas-link-handle:hover { opacity: 1; }
+
+.canvas-panel--fullscreen .canvas-link-handle { display: none; }
+
+.canvas-toolbar__stop-links {
+  background: var(--bg-alt);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.canvas-toolbar__stop-links:hover:not(:disabled) { background: var(--bg-hover); }
+.canvas-toolbar__stop-links:disabled { opacity: 0.5; cursor: default; }
+
+.link-popover {
+  position: fixed;
+  z-index: 10000;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 180px;
+  padding: 8px;
+  background: var(--bg-alt);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  font-size: 12px;
+}
+
+.link-popover__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.link-popover input[type="number"] { width: 56px; }
+
+.link-popover button {
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 3px 8px;
+  cursor: pointer;
+}
+
+.link-popover button:hover { background: var(--bg-hover); }
