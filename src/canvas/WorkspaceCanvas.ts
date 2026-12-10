@@ -5,7 +5,7 @@
 // card over the still-mounted pane.
 import { t } from "../i18n/i18n";
 import { hasMod } from "../platform";
-import type { CanvasView, Uuid, Workspace } from "../types";
+import type { CanvasPanel, CanvasView, Uuid, Workspace } from "../types";
 import { followPointer, swallowNextClick } from "../ui/pointerDrag";
 import type { Pane } from "../layout/Pane";
 import {
@@ -30,11 +30,11 @@ export interface CanvasHost {
 const BAR_H = 22;
 const EDGES: Edge[] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
 const WHEEL_END_MS = 150;
-const REFIT_SETTLE_MS = 150;
 const DRAG_SLOP = 3;
 const RETRY_MS = 200;
 const RETRY_MAX = 20;
 const FULLSCREEN_Z = "1000000";
+const SPACE_BLOCKERS = "button, select, a, input, textarea, dialog, [role=button], [role=dialog], [contenteditable], .pane";
 
 interface Frame {
   el: HTMLElement;
@@ -48,7 +48,10 @@ interface Frame {
   boxZoom: number;
   /** Size comes from rect * zoom while true (resize drag, post-refit settle). */
   hold: boolean;
-  holdTimer: ReturnType<typeof setTimeout> | null;
+  /** The next measured box also refreshes the panel's world w/h (after a real fit). */
+  reconcile: boolean;
+  /** The last setCanvasZoom answered "unmeasured"; the retry timer relays out. */
+  unmeasured: boolean;
   wasCard: boolean;
   live: boolean | null;
   retries: number;
@@ -82,6 +85,9 @@ export class WorkspaceCanvas {
   private wheelTimer: ReturnType<typeof setTimeout> | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private spaceDown = false;
+  private disposed = false;
+  private readonly gestures = new Set<() => void>();
+  private readonly frameGestures = new Map<Uuid, () => void>();
   private ro: ResizeObserver | null = null;
   private readonly cleanups: Array<() => void> = [];
 
@@ -227,28 +233,56 @@ export class WorkspaceCanvas {
     if (id === this.fs) return;
     const prev = this.fs;
     this.fs = id;
-    const zoom = this.view().zoom;
+    if (prev !== null) this.leaveFullscreen(prev, id === null);
     if (id !== null) {
       const pane = this.host.paneOf(id);
-      this.holdFrame(id, 0);
+      this.holdFrame(id);
       pane?.setCanvasZoom?.(1);
       this.layoutAll();
       pane?.scheduleFit();
-    } else if (prev !== null) {
-      const pane = this.host.paneOf(prev);
-      const f = this.frames.get(prev);
-      if (f) f.boxZoom = NaN;
-      this.holdFrame(prev, REFIT_SETTLE_MS);
-      pane?.setCanvasZoom?.(zoom);
-      this.layoutAll();
-      pane?.scheduleFit();
-      for (const [pid, fr] of this.frames) {
-        if (pid === prev) continue;
-        const p = this.host.paneOf(pid);
-        if (p?.setCanvasZoom && !fr.wasCard) p.scheduleFit({ pinGrid: zoom !== 1 });
-      }
     }
     this.emitGeometry();
+  }
+
+  /** Restore a panel that was fullscreen; `toCanvas` = no other panel takes over. */
+  private leaveFullscreen(prev: Uuid, toCanvas: boolean): void {
+    const zoom = this.view().zoom;
+    const pane = this.host.paneOf(prev);
+    const f = this.frames.get(prev);
+    if (f) f.boxZoom = NaN;
+    pane?.setCanvasZoom?.(zoom);
+    this.refit(prev);
+    this.layoutAll();
+    if (!toCanvas) return;
+    for (const [pid, fr] of this.frames) {
+      if (pid === prev) continue;
+      const p = this.host.paneOf(pid);
+      if (p?.setCanvasZoom && !fr.wasCard) p.scheduleFit({ pinGrid: zoom !== 1 });
+    }
+  }
+
+  /**
+   * A real fit of a held frame (size = rect * zoom meanwhile). Pane rAF
+   * callbacks run in registration order, so ours, registered right after
+   * scheduleFit(), runs after the fit has landed; only then is the settled
+   * grid measured and the world size reconciled from it.
+   */
+  private refit(id: Uuid): void {
+    const f = this.frames.get(id);
+    const pane = this.host.paneOf(id);
+    if (!f || !pane) return;
+    f.hold = true;
+    pane.scheduleFit();
+    const done = (): void => {
+      if (this.disposed || this.frames.get(id) !== f) return;
+      f.hold = false;
+      f.reconcile = true;
+      f.boxZoom = NaN;
+      this.layoutAll();
+      this.emitGeometry();
+    };
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(done);
+    else setTimeout(done, 16);
   }
 
   refreshTitles(): void {
@@ -260,7 +294,7 @@ export class WorkspaceCanvas {
     const ids = new Set(panelList(this.ws).map((p) => p.spec.id));
     for (const [id, f] of this.frames) {
       if (ids.has(id)) continue;
-      if (f.holdTimer) clearTimeout(f.holdTimer);
+      this.frameGestures.get(id)?.();
       f.el.remove();
       this.frames.delete(id);
       if (this.fs === id) this.fs = null;
@@ -318,7 +352,7 @@ export class WorkspaceCanvas {
     close.addEventListener("click", () => this.host.onClosePanel(id));
 
     return {
-      el: root, bar, title, body, card, paused, box: null, boxZoom: NaN, hold: false, holdTimer: null,
+      el: root, bar, title, body, card, paused, box: null, boxZoom: NaN, hold: false, reconcile: false, unmeasured: false,
       wasCard: false, live: null, retries: 0, drawn: { x: 0, y: 0, w: 0, h: 0 },
     };
   }
@@ -346,21 +380,9 @@ export class WorkspaceCanvas {
 
   // ----- layout ----------------------------------------------------------
 
-  private holdFrame(id: Uuid, ms: number): void {
+  private holdFrame(id: Uuid): void {
     const f = this.frames.get(id);
-    if (!f) return;
-    f.hold = true;
-    if (f.holdTimer) clearTimeout(f.holdTimer);
-    f.holdTimer = null;
-    if (ms > 0) {
-      f.holdTimer = setTimeout(() => {
-        f.hold = false;
-        f.holdTimer = null;
-        f.boxZoom = NaN;
-        this.layoutAll();
-        this.emitGeometry();
-      }, ms);
-    }
+    if (f) f.hold = true;
   }
 
   private releaseHold(id: Uuid): void {
@@ -379,7 +401,7 @@ export class WorkspaceCanvas {
   }
 
   /** Returns true when a terminal was "unmeasured" and needs a retry. */
-  private layoutFrame(p: { x: number; y: number; w: number; h: number; spec: { id: Uuid } }, f: Frame): boolean {
+  private layoutFrame(p: CanvasPanel, f: Frame): boolean {
     const id = p.spec.id;
     const v = this.view();
     const pane = this.host.paneOf(id);
@@ -410,11 +432,20 @@ export class WorkspaceCanvas {
         if (!f.hold) {
           if (f.boxZoom !== v.zoom || !f.box) {
             const res = pane.setCanvasZoom(v.zoom);
-            if (res === "unmeasured") unmeasured = true;
-            else if (res) {
+            if (res === "unmeasured") {
+              f.unmeasured = true;
+              unmeasured = true;
+            } else if (res) {
+              f.unmeasured = false;
               f.box = res;
               f.boxZoom = v.zoom;
-              if (v.zoom === 1) this.refreshWorldSize(p, res.width, res.height + BAR_H);
+              f.retries = 0;
+              if (v.zoom === 1 || f.reconcile) {
+                this.refreshWorldSize(p, res.width / v.zoom, (res.height + BAR_H) / v.zoom);
+              }
+              f.reconcile = false;
+            } else {
+              f.unmeasured = false;
             }
           }
           if (f.box) {
@@ -430,7 +461,7 @@ export class WorkspaceCanvas {
       s.top = `${r.y}px`;
       s.width = `${w}px`;
       s.height = `${h}px`;
-      s.zIndex = String((p as { z?: number }).z ?? 0);
+      s.zIndex = String(p.z);
       f.drawn = { x: r.x, y: r.y, w, h };
     }
 
@@ -439,7 +470,7 @@ export class WorkspaceCanvas {
     return unmeasured;
   }
 
-  private refreshWorldSize(p: { x: number; y: number; w: number; h: number; spec: { id: Uuid } }, w: number, h: number): void {
+  private refreshWorldSize(p: CanvasPanel, w: number, h: number): void {
     if (Math.abs(p.w - w) < 0.5 && Math.abs(p.h - h) < 0.5) return;
     setPanelRect(this.ws, p.spec.id, { x: p.x, y: p.y, w, h });
     this.host.persist();
@@ -449,9 +480,9 @@ export class WorkspaceCanvas {
     if (this.retryTimer !== null) return;
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
-      const pending = [...this.frames.values()].some((f) => !f.box && f.retries < RETRY_MAX);
-      for (const f of this.frames.values()) if (!f.box) f.retries++;
-      if (pending) {
+      const pending = [...this.frames.values()].filter((f) => f.unmeasured && f.retries < RETRY_MAX);
+      for (const f of pending) f.retries++;
+      if (pending.length > 0) {
         this.layoutAll();
         this.emitGeometry();
       }
@@ -518,7 +549,7 @@ export class WorkspaceCanvas {
     const x0 = ev.clientX;
     const y0 = ev.clientY;
     let moved = false;
-    followPointer(
+    this.follow(
       (m) => {
         const dx = m.clientX - x0;
         const dy = m.clientY - y0;
@@ -542,7 +573,7 @@ export class WorkspaceCanvas {
     const x0 = ev.clientX;
     const y0 = ev.clientY;
     let moved = false;
-    followPointer(
+    this.follow(
       (m) => {
         const z = this.view().zoom;
         const dx = m.clientX - x0;
@@ -558,6 +589,7 @@ export class WorkspaceCanvas {
           this.host.persist();
         }
       },
+      id,
     );
   }
 
@@ -571,7 +603,7 @@ export class WorkspaceCanvas {
     // Start from what is drawn (a pinned terminal box differs from rect * zoom).
     const start: Rect = { x: p.x, y: p.y, w: f.drawn.w / v.zoom, h: f.drawn.h / v.zoom };
     setPanelRect(this.ws, id, start);
-    this.holdFrame(id, 0);
+    this.holdFrame(id);
     const x0 = ev.clientX;
     const y0 = ev.clientY;
     let moved = false;
@@ -580,17 +612,12 @@ export class WorkspaceCanvas {
         swallowNextClick();
         this.host.persist();
       }
-      const pane = this.host.paneOf(id);
-      if (pane && moved) {
-        this.holdFrame(id, REFIT_SETTLE_MS);
-        pane.scheduleFit();
-      } else {
-        this.releaseHold(id);
-      }
+      if (moved && this.host.paneOf(id)) this.refit(id);
+      else this.releaseHold(id);
       this.layoutAll();
       this.emitGeometry();
     };
-    followPointer(
+    this.follow(
       (m) => {
         moved = true;
         setPanelRect(this.ws, id, resizeRect(start, edge, (m.clientX - x0) / v.zoom, (m.clientY - y0) / v.zoom));
@@ -598,7 +625,25 @@ export class WorkspaceCanvas {
         this.emitGeometry();
       },
       finish,
+      id,
     );
+  }
+
+  /** followPointer whose gesture dies with the canvas (or the panel's frame). */
+  private follow(move: (ev: PointerEvent) => void, end: (ev: PointerEvent | null) => void, frameId?: Uuid): void {
+    let cancel: () => void = () => {};
+    cancel = followPointer(
+      (m) => {
+        if (!this.disposed) move(m);
+      },
+      (ev) => {
+        this.gestures.delete(cancel);
+        if (frameId !== undefined && this.frameGestures.get(frameId) === cancel) this.frameGestures.delete(frameId);
+        if (!this.disposed) end(ev);
+      },
+    );
+    this.gestures.add(cancel);
+    if (frameId !== undefined) this.frameGestures.set(frameId, cancel);
   }
 
   private onKey(ev: KeyboardEvent, down: boolean): void {
@@ -608,12 +653,22 @@ export class WorkspaceCanvas {
         ev.preventDefault();
         return;
       }
-      if (inTextInput()) return;
+      if (!this.spaceTarget(ev) || inTextInput()) return;
       this.setSpace(true);
       ev.preventDefault();
     } else if (this.spaceDown) {
       this.setSpace(false);
     }
+  }
+
+  /** Space pans only this visible canvas, and never steals it from a control. */
+  private spaceTarget(ev: KeyboardEvent): boolean {
+    if (!this.element.isConnected || this.element.getClientRects().length === 0) return false;
+    const tg = ev.target;
+    if (!(tg instanceof Element)) return tg === document || tg === window || tg === null;
+    const neutral = tg === document.body || tg === document.documentElement;
+    if (!neutral && !this.element.contains(tg)) return false;
+    return !tg.closest(SPACE_BLOCKERS);
   }
 
   private setSpace(on: boolean): void {
@@ -622,11 +677,14 @@ export class WorkspaceCanvas {
   }
 
   dispose(): void {
+    this.disposed = true;
+    for (const cancel of [...this.gestures]) cancel();
+    this.gestures.clear();
+    this.frameGestures.clear();
     for (const c of this.cleanups) c();
     this.cleanups.length = 0;
     this.ro?.disconnect();
     for (const tm of [this.wheelTimer, this.retryTimer]) if (tm) clearTimeout(tm);
-    for (const f of this.frames.values()) if (f.holdTimer) clearTimeout(f.holdTimer);
     this.frames.clear();
     this.viewCbs.clear();
     this.geoCbs.clear();

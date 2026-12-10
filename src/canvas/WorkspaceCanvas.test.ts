@@ -165,4 +165,72 @@ describe("WorkspaceCanvas", () => {
     expect(Number.isFinite(ws.view!.pan_y)).toBe(true);
     expect(Number.isFinite(ws.view!.zoom)).toBe(true);
   });
+
+  it("unmeasured with a previous box keeps it, retries, and stops at the cap", () => {
+    vi.useFakeTimers();
+    try {
+      addPanel(ws, spec("a"), { x: 0, y: 0, w: 400, h: 200 });
+      const c = make();
+      const sz = panes.get("a")!.setCanvasZoom!;
+      sz.mockReturnValue("unmeasured");
+      c.setView({ pan_x: 0, pan_y: 0, zoom: 0.5 });
+      expect(c.panelFrame("a")!.style.height).toBe("322px"); // box from zoom 1 kept
+      sz.mockReturnValue({ width: 250, height: 150 });
+      vi.advanceTimersByTime(250);
+      expect(c.panelFrame("a")!.style.height).toBe("172px");
+      sz.mockReturnValue("unmeasured");
+      sz.mockClear();
+      c.setView({ pan_x: 0, pan_y: 0, zoom: 0.75 });
+      vi.advanceTimersByTime(200 * 60);
+      const calls = sz.mock.calls.length;
+      expect(calls).toBeLessThanOrEqual(22);
+      vi.advanceTimersByTime(200 * 60);
+      expect(sz.mock.calls.length).toBe(calls);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("dispose() mid-drag stops the gesture", () => {
+    addPanel(ws, spec("b"), { x: 0, y: 0, w: 400, h: 200 });
+    const c = make();
+    c.element.dispatchEvent(new MouseEvent("pointerdown", { button: 1, bubbles: true, cancelable: true, clientX: 0, clientY: 0 }));
+    expect(c.isPanning()).toBe(true);
+    c.dispose();
+    (host.persist as any).mockClear();
+    window.dispatchEvent(new MouseEvent("pointermove", { buttons: 1, clientX: 50, clientY: 50 }));
+    expect(ws.view).toEqual({ pan_x: 0, pan_y: 0, zoom: 1 });
+    expect(host.persist).not.toHaveBeenCalled();
+  });
+
+  it("Space arms only for a visible canvas and not over a button", () => {
+    const c = make();
+    Object.defineProperty(c.element, "getClientRects", { value: () => [{}] });
+    const btn = document.createElement("button");
+    document.body.appendChild(btn);
+    btn.dispatchEvent(new KeyboardEvent("keydown", { code: "Space", bubbles: true, cancelable: true }));
+    expect(c.element.classList.contains("canvas--space")).toBe(false);
+    const ev = new KeyboardEvent("keydown", { code: "Space", bubbles: true, cancelable: true });
+    document.body.dispatchEvent(ev);
+    expect(c.element.classList.contains("canvas--space")).toBe(true);
+    const hidden = make();
+    hidden.element.dispatchEvent(new KeyboardEvent("keydown", { code: "Space", bubbles: true, cancelable: true }));
+    expect(hidden.element.classList.contains("canvas--space")).toBe(false);
+  });
+
+  it("switching fullscreen A to B restores A", () => {
+    addPanel(ws, spec("a"), { x: 0, y: 0, w: 400, h: 200 });
+    addPanel(ws, spec("b"), { x: 500, y: 0, w: 400, h: 200 });
+    panes.get("b")!.setCanvasZoom = vi.fn(() => ({ width: 500, height: 300 }));
+    const c = make({ pan_x: 0, pan_y: 0, zoom: 0.5 });
+    c.setFullscreen("a");
+    const a = panes.get("a")!;
+    a.setCanvasZoom!.mockClear();
+    a.scheduleFit.mockClear();
+    c.setFullscreen("b");
+    expect(a.setCanvasZoom).toHaveBeenLastCalledWith(0.5);
+    expect(a.scheduleFit).toHaveBeenCalledWith();
+    expect(c.panelFrame("a")!.classList.contains("canvas-panel--fullscreen")).toBe(false);
+    expect(c.panelFrame("a")!.style.visibility).toBe("hidden");
+  });
 });

@@ -209,7 +209,6 @@ body,
   border: 1px solid var(--border);
   border-radius: 4px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
-  overflow: hidden;
 }
 
 .canvas-panel--fullscreen {
