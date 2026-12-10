@@ -94,6 +94,8 @@ export class WorkspaceCanvas {
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private spaceDown = false;
   private disposed = false;
+  /** Re-runs the active move/resize snap with the last pointer position (Alt or zoom changed). */
+  private redoSnap: ((alt: boolean | null) => void) | null = null;
   private readonly gestures = new Set<() => void>();
   private readonly frameGestures = new Map<Uuid, () => void>();
   private ro: ResizeObserver | null = null;
@@ -129,7 +131,10 @@ export class WorkspaceCanvas {
     on<KeyboardEvent>(window, "keyup", (e) => this.onKey(e, false), { capture: true });
     on<Event>(window, "blur", () => this.setSpace(false));
     if (typeof ResizeObserver !== "undefined") {
-      this.ro = new ResizeObserver(() => this.layoutAll());
+      this.ro = new ResizeObserver(() => {
+        this.layoutAll();
+        this.emitGeometry();
+      });
       this.ro.observe(this.element);
     }
     this.applyViewVars();
@@ -146,6 +151,7 @@ export class WorkspaceCanvas {
     this.ws.view = normalizeView(v);
     this.applyViewVars();
     this.layoutAll();
+    this.redoSnap?.(null);
     for (const cb of [...this.viewCbs]) cb(this.view());
     this.host.persist();
   }
@@ -652,22 +658,36 @@ export class WorkspaceCanvas {
     const x0 = ev.clientX;
     const y0 = ev.clientY;
     let moved = false;
-    const others = this.othersWorld(id);
+    const last = { x: x0, y: y0, alt: false };
+    // Below the slop a click on the bar must not nudge the panel.
+    const apply = (): void => {
+      if (!moved) return;
+      const z = this.view().zoom;
+      const f = this.frames.get(id);
+      const raw: Rect = {
+        x: start.x + (last.x - x0) / z, y: start.y + (last.y - y0) / z,
+        w: f ? f.drawn.w / z : start.w, h: f ? f.drawn.h / z : start.h,
+      };
+      const s = last.alt ? { rect: raw, guides: [] } : snapMove(raw, this.othersWorld(id), z);
+      setPanelRect(this.ws, id, { ...start, x: s.rect.x, y: s.rect.y });
+      this.drawGuides(s.guides);
+      this.layoutAll();
+      this.emitGeometry();
+    };
+    this.redoSnap = (alt) => {
+      if (alt !== null) last.alt = alt;
+      apply();
+    };
     this.follow(
       (m) => {
-        const z = this.view().zoom;
-        const dx = m.clientX - x0;
-        const dy = m.clientY - y0;
-        if (Math.abs(dx) + Math.abs(dy) > DRAG_SLOP) moved = true;
-        const f = this.frames.get(id);
-        const raw: Rect = { x: start.x + dx / z, y: start.y + dy / z, w: f ? f.drawn.w / z : start.w, h: f ? f.drawn.h / z : start.h };
-        const s = m.altKey ? { rect: raw, guides: [] } : snapMove(raw, others, z);
-        setPanelRect(this.ws, id, { ...start, x: s.rect.x, y: s.rect.y });
-        this.drawGuides(s.guides);
-        this.layoutAll();
-        this.emitGeometry();
+        last.x = m.clientX;
+        last.y = m.clientY;
+        last.alt = m.altKey;
+        if (Math.abs(last.x - x0) + Math.abs(last.y - y0) > DRAG_SLOP) moved = true;
+        apply();
       },
       () => {
+        this.redoSnap = null;
         this.drawGuides([]);
         if (moved) {
           swallowNextClick();
@@ -692,8 +712,9 @@ export class WorkspaceCanvas {
     const x0 = ev.clientX;
     const y0 = ev.clientY;
     let moved = false;
-    const others = this.othersWorld(id);
+    const last = { x: x0, y: y0, alt: false };
     const finish = (): void => {
+      this.redoSnap = null;
       this.drawGuides([]);
       if (moved) {
         swallowNextClick();
@@ -704,15 +725,27 @@ export class WorkspaceCanvas {
       this.layoutAll();
       this.emitGeometry();
     };
+    const apply = (): void => {
+      const z = this.view().zoom;
+      const raw = resizeRect(start, edge, (last.x - x0) / z, (last.y - y0) / z);
+      const s = last.alt ? { rect: raw, guides: [] } : snapResize(raw, edge, this.othersWorld(id), z);
+      setPanelRect(this.ws, id, s.rect);
+      this.drawGuides(s.guides);
+      this.layoutAll();
+      this.emitGeometry();
+    };
+    this.redoSnap = (alt) => {
+      if (!moved) return;
+      if (alt !== null) last.alt = alt;
+      apply();
+    };
     this.follow(
       (m) => {
         moved = true;
-        const raw = resizeRect(start, edge, (m.clientX - x0) / v.zoom, (m.clientY - y0) / v.zoom);
-        const s = m.altKey ? { rect: raw, guides: [] } : snapResize(raw, edge, others, v.zoom);
-        setPanelRect(this.ws, id, s.rect);
-        this.drawGuides(s.guides);
-        this.layoutAll();
-        this.emitGeometry();
+        last.x = m.clientX;
+        last.y = m.clientY;
+        last.alt = m.altKey;
+        apply();
       },
       finish,
       id,
@@ -775,6 +808,7 @@ export class WorkspaceCanvas {
   }
 
   private onKey(ev: KeyboardEvent, down: boolean): void {
+    if (ev.key === "Alt") this.redoSnap?.(down);
     if (ev.code !== "Space" || hasMod(ev)) return;
     if (down) {
       if (this.spaceDown) {

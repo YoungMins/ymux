@@ -9,7 +9,10 @@ import {
 import type { CanvasHost, WorkspaceCanvas } from "./WorkspaceCanvas";
 
 const REFRESH_MS = 2000;
-const STATUS_CLASSES = new Set(["running", "done", "attention"]);
+// AgentStatus values (working|waiting|done|idle) plus the plain-terminal ones.
+const STATUS_CLASS: Record<string, string> = {
+  working: "running", running: "running", waiting: "attention", attention: "attention", done: "done",
+};
 
 export class Minimap {
   private readonly box: HTMLElement;
@@ -19,6 +22,8 @@ export class Minimap {
   private visible = false;
   private readonly unsubs: Array<() => void> = [];
   private cancelDrag: (() => void) | null = null;
+  /** The map's frame while it is dragged, so it does not rescale under the pointer. */
+  private frozen: { bounds: Rect; layout: ReturnType<typeof minimapLayout> } | null = null;
 
   constructor(private readonly canvas: WorkspaceCanvas, private readonly host: CanvasHost) {
     this.box = document.createElement("div");
@@ -58,6 +63,8 @@ export class Minimap {
       return;
     }
     if (!this.visible) return;
+    // Hidden workspace: draw once when it is shown again (resize or the next tick).
+    if (this.canvas.element.getClientRects().length === 0) return;
     const { bounds, layout, rects } = this.frame();
     const live = new Set<Uuid>();
     for (const { id, rect } of rects) {
@@ -68,8 +75,9 @@ export class Minimap {
         this.panelEls.set(id, el);
         this.box.insertBefore(el, this.viewEl);
       }
-      const status = this.host.cardInfo(id).status;
-      el.className = "canvas-minimap__panel" + (STATUS_CLASSES.has(status) ? ` canvas-minimap__panel--${status}` : "");
+      const cls = STATUS_CLASS[this.host.cardInfo(id).status];
+      const className = "canvas-minimap__panel" + (cls ? ` canvas-minimap__panel--${cls}` : "");
+      if (el.className !== className) el.className = className;
       place(el, toMinimap(layout, bounds, rect));
     }
     for (const [id, el] of this.panelEls) {
@@ -92,6 +100,7 @@ export class Minimap {
 
   private frame(): { bounds: Rect; layout: ReturnType<typeof minimapLayout>; rects: Array<{ id: Uuid; rect: Rect }> } {
     const rects = this.canvas.panelRects();
+    if (this.frozen) return { ...this.frozen, rects };
     const vp = viewportWorld(this.canvas.view(), this.canvas.areaSize());
     const bounds = minimapBounds(rects.map((r) => r.rect), vp);
     return { bounds, layout: minimapLayout(bounds, { w: MINIMAP_W, h: MINIMAP_H }), rects };
@@ -103,7 +112,9 @@ export class Minimap {
     ev.preventDefault();
     this.cancelDrag?.();
     // The map is fixed for the whole drag so the thumb tracks the pointer.
+    this.frozen = null;
     const { bounds, layout } = this.frame();
+    this.frozen = { bounds, layout };
     const to = (e: PointerEvent): void => {
       const o = this.box.getBoundingClientRect();
       this.canvas.centerOn(fromMinimap(layout, bounds, { x: e.clientX - o.left, y: e.clientY - o.top }));
@@ -117,7 +128,9 @@ export class Minimap {
       },
       () => {
         this.cancelDrag = null;
+        this.frozen = null;
         if (moved) swallowNextClick();
+        this.update();
       },
     );
   }

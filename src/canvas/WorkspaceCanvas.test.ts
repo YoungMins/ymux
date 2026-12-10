@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PaneSpec, Workspace } from "../types";
 import { addPanel, findPanel, removePanel, setPanelRect } from "./panels";
 import { MINIMAP_H, MINIMAP_W, fromMinimap, minimapBounds, minimapLayout, viewportWorld } from "./minimapModel";
@@ -316,6 +316,30 @@ describe("WorkspaceCanvas", () => {
       expect(guides(c)).toBe(0);
     });
 
+    it("click_below_slop_leaves_an_off_grid_panel_alone", () => {
+      panes.set("a", fake("a", "plain"));
+      addPanel(ws, spec("a"), { x: 3, y: 2, w: 400, h: 200 });
+      addPanel(ws, spec("b"), { x: 500, y: 0, w: 400, h: 200 });
+      const c = make();
+      down(bar(c), 10, 10);
+      moveTo(11, 10);
+      const a = findPanel(ws, "a")!;
+      expect([a.x, a.y]).toEqual([3, 2]);
+      window.dispatchEvent(new MouseEvent("pointerup"));
+    });
+
+    it("alt_key_during_a_drag_refreshes_the_snap", () => {
+      const c = setup();
+      down(bar(c), 10, 10);
+      moveTo(106, 10);
+      expect(ax()).toBe(100);
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Alt", altKey: true }));
+      expect(ax()).toBe(96);
+      expect(guides(c)).toBe(0);
+      window.dispatchEvent(new KeyboardEvent("keyup", { key: "Alt" }));
+      expect(ax()).toBe(100);
+    });
+
     it("move_does_not_snap_to_itself", () => {
       const c = setup(false);
       down(bar(c), 10, 10);
@@ -365,7 +389,9 @@ describe("minimap", () => {
   };
   beforeEach(() => {
     enabled = true;
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
   });
+  afterEach(() => vi.restoreAllMocks());
 
   it("minimap_shows_one_rect_per_panel_and_the_viewport", () => {
     addPanel(ws, spec("a"), { x: 0, y: 0, w: 400, h: 200 });
@@ -380,12 +406,12 @@ describe("minimap", () => {
   it("minimap_colours_by_agent_status", () => {
     addPanel(ws, spec("a"), { x: 0, y: 0, w: 400, h: 200 });
     addPanel(ws, spec("b"), { x: 500, y: 0, w: 400, h: 200 });
-    host.cardInfo = (id) => ({ kind: "claude", status: id === "a" ? "running" : "idle", cwd: "/x" });
+    host.cardInfo = (id) => ({ kind: "claude", status: id === "a" ? "working" : id === "b" ? "waiting" : "idle", cwd: "/x" });
     build();
     c = make();
     const rects = c.minimapElement()!.querySelectorAll(".canvas-minimap__panel");
     expect(rects[0].classList.contains("canvas-minimap__panel--running")).toBe(true);
-    expect(rects[1].className).toBe("canvas-minimap__panel");
+    expect(rects[1].classList.contains("canvas-minimap__panel--attention")).toBe(true);
   });
 
   it("minimap_click_pans_to_that_point", () => {
@@ -425,9 +451,9 @@ describe("minimap", () => {
     expect(m.style.display).toBe("");
   });
 
-  it("toolbar_toggle_flips_the_setting", async () => {
-    // let an earlier test's swallowNextClick listener expire
-    await new Promise((r) => setTimeout(r, 5));
+  it("toolbar_toggle_flips_the_setting", () => {
+    // consume any swallowNextClick listener an earlier test left on window
+    window.dispatchEvent(new MouseEvent("click"));
     build();
     c = make();
     const btn = c.toolbar.querySelector<HTMLButtonElement>(".canvas__minimap-toggle")!;
