@@ -73,6 +73,7 @@ fn accounts(env: &Env, names: &[&str]) -> Accounts {
         AgentDirs {
             claude: env.claude.display().to_string(),
             codex: env.codex.display().to_string(),
+            agy: String::new(),
             claude_env: None,
         },
     )];
@@ -87,6 +88,7 @@ fn accounts(env: &Env, names: &[&str]) -> Accounts {
             AgentDirs {
                 claude: base.join("claude").display().to_string(),
                 codex: base.join("codex").display().to_string(),
+                agy: String::new(),
                 claude_env: None,
             },
         ));
@@ -654,6 +656,7 @@ fn a_retired_account_that_shares_a_directory_lands_on_that_card_not_the_default_
     let dirs_of = |base: &std::path::Path| AgentDirs {
         claude: base.join("claude").display().to_string(),
         codex: base.join("codex").display().to_string(),
+        agy: String::new(),
         claude_env: None,
     };
     let shared = scan_roots(&[
@@ -662,6 +665,7 @@ fn a_retired_account_that_shares_a_directory_lands_on_that_card_not_the_default_
             AgentDirs {
                 claude: env.claude.display().to_string(),
                 codex: env.codex.display().to_string(),
+                agy: String::new(),
                 claude_env: None,
             },
         ),

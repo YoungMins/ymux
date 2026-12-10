@@ -164,6 +164,9 @@ pub struct AgentDirs {
     pub claude: String,
     /// Codex's home (`CODEX_HOME` or `~/.codex`).
     pub codex: String,
+    /// Antigravity CLI's data directory (`~/.gemini/antigravity-cli`). Home
+    /// only: agy documents no override, so no account or env var moves it.
+    pub agy: String,
     /// The literal `CLAUDE_CONFIG_DIR` the child sees, `None` when unset.
     /// Claude Code hashes it into its macOS keychain service name.
     pub claude_env: Option<String>,
@@ -174,6 +177,7 @@ impl AgentDirs {
         match agent {
             AgentKind::Claude => &self.claude,
             AgentKind::Codex => &self.codex,
+            AgentKind::Agy => &self.agy,
         }
     }
 }
@@ -185,6 +189,20 @@ fn same_var(a: &str, b: &str) -> bool {
     } else {
         a == b
     }
+}
+
+/// agy's data directory below the home directory, as path segments.
+pub const AGY_DATA_DIR: [&str; 2] = [".gemini", "antigravity-cli"];
+
+fn agy_dir(home: Option<&Path>) -> String {
+    home.map(|h| {
+        AGY_DATA_DIR
+            .iter()
+            .fold(h.to_path_buf(), |p, seg| p.join(seg))
+            .display()
+            .to_string()
+    })
+    .unwrap_or_default()
 }
 
 fn default_dir(home: Option<&Path>, sub: &str) -> String {
@@ -222,6 +240,7 @@ pub fn agent_dirs(
             .clone()
             .unwrap_or_else(|| default_dir(home, ".claude")),
         codex: resolve(CODEX_ENV).unwrap_or_else(|| default_dir(home, ".codex")),
+        agy: agy_dir(home),
         claude_env,
     }
 }
@@ -233,6 +252,7 @@ pub fn home_dirs(home: Option<&Path>) -> AgentDirs {
     AgentDirs {
         claude: default_dir(home, ".claude"),
         codex: default_dir(home, ".codex"),
+        agy: agy_dir(home),
         claude_env: None,
     }
 }
@@ -591,6 +611,7 @@ mod tests {
         let dirs = |claude: &str, codex: &str| AgentDirs {
             claude: claude.to_string(),
             codex: codex.to_string(),
+            agy: String::new(),
             claude_env: None,
         };
         let theirs = dirs("/home/u/.claude", "/home/u/.codex");
@@ -779,6 +800,22 @@ mod tests {
 
     fn dot(sub: &str) -> String {
         h().join(sub).display().to_string()
+    }
+
+    #[test]
+    fn agy_dir_is_home_only() {
+        let home = h();
+        let want = home
+            .join(".gemini")
+            .join("antigravity-cli")
+            .display()
+            .to_string();
+        assert_eq!(home_dirs(Some(&home)).agy, want);
+        let layer = [kv(CLAUDE_ENV, &ab("one")), kv(CODEX_ENV, &ab("cx"))];
+        let d = agent_dirs(&[], &[&layer], |_| None, Some(&home));
+        assert_eq!(d.agy, want);
+        assert_eq!(d.for_agent(AgentKind::Agy), want);
+        assert_eq!(home_dirs(None).agy, "");
     }
 
     #[test]

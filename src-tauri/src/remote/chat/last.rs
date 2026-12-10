@@ -105,6 +105,8 @@ fn line_items(agent: AgentKind, line: &[u8]) -> Option<(u64, Vec<(&'static str, 
     let raw = match agent {
         AgentKind::Claude => claude_raw(&v, false),
         AgentKind::Codex => codex_raw(&v, false),
+        // Interim: Task 4 reads agy's transcript here.
+        AgentKind::Agy => Vec::new(),
     };
     let items = raw
         .into_iter()

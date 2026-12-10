@@ -57,8 +57,8 @@ use self::pics::{Pic, PicCache};
 use super::clip::{self, CHAT_BYTES_MAX, CHAT_ITEMS_MAX};
 use super::proto::{ChatPos, CHAT_POS_MAX};
 use crate::agent_scan_disk::{
-    parse_claude_head, parse_codex_meta, parse_rfc3339_secs, transcript_lookup, MAX_EXISTS_ENTRIES,
-    MAX_HEAD_BYTES, MAX_HEAD_LINES,
+    parse_claude_head, parse_codex_meta, parse_rfc3339_secs, transcript_lookup, AGY_LOG_DIR,
+    AGY_TRANSCRIPT_FILE, MAX_EXISTS_ENTRIES, MAX_HEAD_BYTES, MAX_HEAD_LINES,
 };
 use crate::agent_sessions::{AgentKind, IdSource};
 use crate::attach::{open_plain_leaf, plain_path, real_path_of};
@@ -167,6 +167,19 @@ pub fn is_session_file(agent: AgentKind, path: &Path, session_id: &str) -> bool 
     match agent {
         AgentKind::Claude => name.strip_suffix(".jsonl") == Some(session_id),
         AgentKind::Codex => name.ends_with(&format!("-{session_id}.jsonl")),
+        // The model can write files under `brain/<id>/scratch/`, so a suffix
+        // is not enough: the exact depth `<id>/.system_generated/logs/` is.
+        AgentKind::Agy => {
+            fn name_of(p: Option<&Path>) -> Option<&str> {
+                p.and_then(Path::file_name).and_then(|n| n.to_str())
+            }
+            let logs = path.parent();
+            let system = logs.and_then(Path::parent);
+            name == AGY_TRANSCRIPT_FILE
+                && name_of(logs) == Some(AGY_LOG_DIR[1])
+                && name_of(system) == Some(AGY_LOG_DIR[0])
+                && name_of(system.and_then(Path::parent)) == Some(session_id)
+        }
     }
 }
 
@@ -241,6 +254,10 @@ pub fn answer(
     cached: &mut Option<PathBuf>,
     work: &mut u64,
 ) -> Option<Value> {
+    // The phone never reads an agy conversation (rule 19).
+    if b.agent == AgentKind::Agy {
+        return Some(none());
+    }
     match resolve(b, root, pane_cwd, cached) {
         Resolved::Open(opened) => match read_opened(
             Rd {
@@ -335,6 +352,9 @@ fn recorded_in(agent: AgentKind, file: &mut File, pane_cwd: &str) -> Result<bool
             .filter(|l| l.ends_with('\n'))
             .and_then(parse_codex_meta)
             .is_some_and(|m| ypath::same_path(&m.cwd, pane_cwd)),
+        // agy records no cwd: the binding's own rules vouch for the id
+        // (deviation 3). Never reached for the phone, which refuses agy.
+        AgentKind::Agy => true,
     })
 }
 
@@ -459,6 +479,8 @@ fn is_wrapper(agent: AgentKind, text: &str) -> bool {
             "<ide_opened_file>",
             "<ide_selection>",
         ],
+        // Never read for the phone (it refuses agy).
+        AgentKind::Agy => &[],
         AgentKind::Codex => &[
             "<environment_context>",
             "<user_instructions>",
@@ -869,6 +891,7 @@ fn with_items<R>(
     let raw = match agent {
         AgentKind::Claude => claude_raw(&v, images),
         AgentKind::Codex => codex_raw(&v, images),
+        AgentKind::Agy => Vec::new(),
     };
     let mut out: Vec<ItemP<'_>> = Vec::new();
     let mut bytes = 0usize;
@@ -1515,6 +1538,10 @@ pub fn image(
     cache: &mut PicCache,
     work: &mut u64,
 ) -> Option<Value> {
+    // The phone never reads an agy conversation (rule 19).
+    if b.agent == AgentKind::Agy {
+        return Some(gone());
+    }
     match resolve(b, root, pane_cwd, cached) {
         Resolved::Open(opened) => image_opened(
             b.agent,

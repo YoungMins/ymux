@@ -153,6 +153,8 @@ pub fn argv_session_id(agent: AgentKind, argv: &[String]) -> Option<String> {
     match agent {
         AgentKind::Claude => claude_argv_id(args),
         AgentKind::Codex => codex_argv_id(args),
+        // Interim: Task 3 reads agy's own argv.
+        AgentKind::Agy => None,
     }
 }
 

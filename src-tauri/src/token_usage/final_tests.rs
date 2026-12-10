@@ -82,6 +82,7 @@ fn two_roots(env: &Env) -> (Vec<ScanRoot>, PathBuf) {
     let dirs = |claude: PathBuf, codex: PathBuf| AgentDirs {
         claude: claude.display().to_string(),
         codex: codex.display().to_string(),
+        agy: String::new(),
         claude_env: None,
     };
     let both = scan_roots(&[

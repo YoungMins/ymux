@@ -37,6 +37,7 @@ use crate::agents::AgentStatus;
 pub enum AgentKind {
     Claude,
     Codex,
+    Agy,
 }
 
 impl AgentKind {
@@ -55,6 +56,7 @@ impl AgentKind {
         match self {
             Self::Claude => "claude",
             Self::Codex => "codex",
+            Self::Agy => "agy",
         }
     }
 }
@@ -171,6 +173,8 @@ pub fn resume_argv(agent: AgentKind, session_id: &str) -> Option<Vec<String>> {
         return None;
     }
     Some(match agent {
+        // Interim: Task 5 gives agy its resume command.
+        AgentKind::Agy => return None,
         AgentKind::Claude => vec![
             "claude".into(),
             "--resume".into(),
@@ -495,6 +499,8 @@ pub fn carried_args(
     let rules: fn(&str) -> Option<FlagRule> = match agent {
         AgentKind::Claude => claude_flag,
         AgentKind::Codex => codex_flag,
+        // Interim: Task 5 gives agy its flag rules.
+        AgentKind::Agy => |_| None,
     };
     let mut kept = Vec::new();
     let mut seen_subcommand = false;
@@ -703,11 +709,27 @@ pub fn store_path() -> PathBuf {
 /// Load the store from `path`. A missing or unparseable file is an empty
 /// store, never an error: a corrupt sessions file must not stop ymux starting,
 /// and the worst case is that panes fall back to their normal startup command.
+///
+/// Entries are parsed one by one: a record this build cannot read (an agent
+/// kind a newer ymux wrote, a bad pane id) is skipped and the rest survive, so
+/// the next save does not erase every other record. A skipped entry is not
+/// preserved by that save.
 pub fn load_from(path: &Path) -> AgentSessionStore {
-    std::fs::read_to_string(path)
+    let Some(raw) = std::fs::read_to_string(path)
         .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+        .and_then(|s| serde_json::from_str::<BTreeMap<String, serde_json::Value>>(&s).ok())
+    else {
+        return AgentSessionStore::default();
+    };
+    let sessions = raw
+        .into_iter()
+        .filter_map(|(pane, v)| {
+            let pane = pane.parse::<Uuid>().ok()?;
+            let session = serde_json::from_value::<AgentSession>(v).ok()?;
+            Some((pane, session))
+        })
+        .collect();
+    AgentSessionStore { sessions }
 }
 
 /// Write the store to `path` via temp file + rename, mirroring
@@ -2538,12 +2560,42 @@ mod tests {
     }
 
     #[test]
+    fn load_skips_entries_it_cannot_read_and_keeps_the_rest() {
+        let claude = Uuid::from_u128(1);
+        let codex = Uuid::from_u128(2);
+        let mut store = AgentSessionStore::default();
+        store.put(session(claude, "abc-123", IdSource::Hook));
+        let mut c = session(codex, "def-456", IdSource::Process);
+        c.agent = AgentKind::Codex;
+        store.put(c);
+        let mut v = serde_json::to_value(&store).unwrap();
+        let mut future = v[claude.to_string()].clone();
+        future["agent"] = serde_json::json!("zzz-future");
+        v[Uuid::from_u128(3).to_string()] = future;
+        v["not-a-uuid"] = v[claude.to_string()].clone();
+        let dir = std::env::temp_dir().join(format!(
+            "ymux-agent-sessions-test-{}-{}",
+            std::process::id(),
+            Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let path = dir.join("agent-sessions.json");
+        std::fs::write(&path, v.to_string()).expect("write");
+        assert_eq!(load_from(&path), store);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn agent_kind_round_trips_the_registry_kind_strings() {
         assert_eq!(AgentKind::from_kind("claude"), Some(AgentKind::Claude));
         assert_eq!(AgentKind::from_kind("Codex"), Some(AgentKind::Codex));
         assert_eq!(AgentKind::from_kind("gemini"), None);
         assert_eq!(AgentKind::Claude.as_str(), "claude");
         assert_eq!(AgentKind::Codex.as_str(), "codex");
+        assert_eq!(AgentKind::Agy.as_str(), "agy");
+        assert_eq!(serde_json::to_string(&AgentKind::Agy).unwrap(), "\"agy\"");
+        // Task 3 flips this together with the binding rules.
+        assert_eq!(AgentKind::from_kind("agy"), None);
     }
 
     fn obs(pane: Uuid, kind: &str, cwd: Option<&str>) -> PaneObservation {
@@ -3529,6 +3581,7 @@ mod tests {
         crate::accounts::AgentDirs {
             claude: claude.to_string(),
             codex: codex.to_string(),
+            agy: String::new(),
             claude_env: None,
         }
     }

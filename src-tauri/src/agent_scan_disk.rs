@@ -491,6 +491,77 @@ pub fn codex_candidates(sessions_root: &Path, cwd: &str, now: SystemTime) -> Vec
     out
 }
 
+/// Where an agy conversation's log lives below its `brain/<id>/` directory.
+pub const AGY_LOG_DIR: [&str; 2] = [".system_generated", "logs"];
+
+/// The full transcript inside [`AGY_LOG_DIR`].
+pub const AGY_TRANSCRIPT_FILE: &str = "transcript_full.jsonl";
+
+/// `<brain root>/<id>/.system_generated/logs/transcript_full.jsonl`.
+pub fn agy_transcript_path(brain_root: &Path, session_id: &str) -> PathBuf {
+    let mut p = brain_root.join(session_id);
+    for seg in AGY_LOG_DIR {
+        p.push(seg);
+    }
+    p.push(AGY_TRANSCRIPT_FILE);
+    p
+}
+
+/// The `created_at` of a transcript's first line, in whole seconds. `None`
+/// when the line is not a JSON object with a string `created_at` that
+/// [`parse_rfc3339_secs`] understands.
+pub fn parse_agy_created(first_line: &str) -> Option<u64> {
+    let v: serde_json::Value = serde_json::from_str(first_line.trim()).ok()?;
+    parse_rfc3339_secs(v.get("created_at")?.as_str()?)
+}
+
+/// Every agy conversation under `brain_root` that a pane could be running:
+/// a directory named like a session id whose full transcript is a regular
+/// file modified inside [`FRESH_WINDOW`]. agy records no cwd, so each result
+/// carries the pane's own `cwd` (where a resume will spawn). `created` is
+/// `None` when the first line has no readable `created_at`.
+pub fn agy_candidates(brain_root: &Path, cwd: &str, now: SystemTime) -> Vec<DiskSession> {
+    let Ok(entries) = std::fs::read_dir(brain_root) else {
+        return Vec::new();
+    };
+    let mut all: Vec<(String, PathBuf, SystemTime)> = Vec::new();
+    for entry in entries.flatten().take(MAX_DIR_ENTRIES) {
+        if !entry.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
+        }
+        let Some(id) = entry.file_name().to_str().map(str::to_string) else {
+            continue;
+        };
+        if !is_valid_session_id(&id) {
+            continue;
+        }
+        let path = agy_transcript_path(brain_root, &id);
+        let Ok(meta) = std::fs::metadata(&path) else {
+            continue;
+        };
+        let Ok(modified) = meta.modified() else {
+            continue;
+        };
+        let fresh = now
+            .duration_since(modified)
+            .map(|age| age <= FRESH_WINDOW)
+            .unwrap_or(true);
+        if meta.is_file() && fresh {
+            all.push((id, path, modified));
+        }
+    }
+    all.sort_by_key(|c| std::cmp::Reverse(c.2));
+    all.truncate(MAX_CANDIDATES);
+    all.into_iter()
+        .map(|(id, path, modified)| DiskSession {
+            session_id: id,
+            cwd: cwd.to_string(),
+            modified,
+            created: read_head(&path, 1).and_then(|h| parse_agy_created(&h)),
+        })
+        .collect()
+}
+
 /// Seconds since the Unix epoch for an RFC 3339 timestamp as both CLIs write
 /// them (`2026-09-18T12:31:01.889Z`, or with a `±HH:MM` offset). Fractional
 /// seconds are dropped — rounding *down* — which is the safe direction for
@@ -562,6 +633,7 @@ pub fn transcript_root(agent: AgentKind, config_dir: &str) -> PathBuf {
     Path::new(config_dir).join(match agent {
         AgentKind::Claude => "projects",
         AgentKind::Codex => "sessions",
+        AgentKind::Agy => "brain",
     })
 }
 
@@ -576,6 +648,7 @@ pub fn candidate_sessions_in(agent: AgentKind, config_dir: &str, cwd: &str) -> V
     match agent {
         AgentKind::Claude => claude_candidates(&root, cwd, now),
         AgentKind::Codex => codex_candidates(&root, cwd, now),
+        AgentKind::Agy => agy_candidates(&root, cwd, now),
     }
 }
 
@@ -701,6 +774,10 @@ pub fn transcript_lookup(
     }
     let file_name = format!("{session_id}.jsonl");
     match agent {
+        AgentKind::Agy => {
+            let path = agy_transcript_path(root, session_id);
+            Ok(is_file_at(&path)?.then_some(path))
+        }
         AgentKind::Claude => {
             if !cwd_hint.is_empty() {
                 let path = root
@@ -1605,6 +1682,81 @@ mod tests {
         assert_eq!(codex_rollout_path(&root, "../../etc"), None);
         assert_eq!(codex_rollout_path(&root, ""), None);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    const AGY_FIRST: &str = r#"{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-09T10:00:00Z","content":"x"}"#;
+    const AGY_A: &str = "aaaaaaaa-0000-0000-0000-00000000000a";
+    const AGY_B: &str = "bbbbbbbb-0000-0000-0000-00000000000b";
+    const AGY_C: &str = "cccccccc-0000-0000-0000-00000000000c";
+
+    #[test]
+    fn agy_transcript_lookup_finds_only_the_full_transcript() {
+        let root = tempdir("agy-lookup");
+        write(&agy_transcript_path(&root, AGY_A), "{}\n");
+        assert_eq!(
+            transcript_lookup(AgentKind::Agy, &root, AGY_A, "", 100).unwrap(),
+            Some(agy_transcript_path(&root, AGY_A))
+        );
+        write(
+            &root
+                .join(AGY_B)
+                .join(".system_generated/logs/transcript.jsonl"),
+            "{}\n",
+        );
+        assert_eq!(
+            transcript_lookup(AgentKind::Agy, &root, AGY_B, "", 100).unwrap(),
+            None
+        );
+        assert_eq!(
+            transcript_lookup(AgentKind::Agy, &root, "../x", "", 100).unwrap(),
+            None
+        );
+        assert_eq!(
+            transcript_root(AgentKind::Agy, "/c"),
+            Path::new("/c").join("brain")
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn agy_candidates_take_created_from_the_first_line() {
+        let root = tempdir("agy-cands");
+        write(
+            &agy_transcript_path(&root, AGY_A),
+            &format!("{AGY_FIRST}\n"),
+        );
+        std::fs::create_dir_all(root.join(AGY_B)).expect("mkdir");
+        write(
+            &agy_transcript_path(&root, "not-an-id"),
+            &format!("{AGY_FIRST}\n"),
+        );
+        write(&agy_transcript_path(&root, AGY_C), "{\"step_index\":0}\n");
+        let mut found = agy_candidates(&root, "/pane", SystemTime::now());
+        found.sort_by(|a, b| a.session_id.cmp(&b.session_id));
+        let got: Vec<(&str, &str, Option<u64>)> = found
+            .iter()
+            .map(|d| (d.session_id.as_str(), d.cwd.as_str(), d.created))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (AGY_A, "/pane", parse_rfc3339_secs("2026-12-09T10:00:00Z")),
+                (AGY_C, "/pane", None),
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn parse_agy_created_reads_whole_seconds() {
+        assert_eq!(
+            parse_agy_created(AGY_FIRST),
+            parse_rfc3339_secs("2026-12-09T10:00:00Z")
+        );
+        assert!(parse_agy_created(AGY_FIRST).is_some());
+        assert_eq!(parse_agy_created("{}"), None);
+        assert_eq!(parse_agy_created("not json"), None);
+        assert_eq!(parse_agy_created(r#"{"created_at":5}"#), None);
     }
 
     #[test]

@@ -210,6 +210,7 @@ fn dirs_of(claude: &Path, codex: &Path) -> AgentDirs {
     AgentDirs {
         claude: claude.display().to_string(),
         codex: codex.display().to_string(),
+        agy: String::new(),
         claude_env: None,
     }
 }

@@ -1195,6 +1195,50 @@ fn only_the_sessions_own_file_name_is_served() {
 }
 
 #[test]
+fn agy_is_session_file_pins_the_exact_depth() {
+    let a = AgentKind::Agy;
+    let yes = format!("/r/{SID}/.system_generated/logs/transcript_full.jsonl");
+    assert!(is_session_file(a, Path::new(&yes), SID));
+    for no in [
+        format!("/r/{SID}/.system_generated/logs/transcript.jsonl"),
+        "/r/OTHER/.system_generated/logs/transcript_full.jsonl".to_string(),
+        format!("/r/{SID}/scratch/.system_generated/logs/transcript_full.jsonl"),
+        format!("/r/{SID}/.system_generated/messages/transcript_full.jsonl"),
+    ] {
+        assert!(!is_session_file(a, Path::new(&no), SID), "{no}");
+    }
+}
+
+#[test]
+fn the_phone_never_reads_an_agy_conversation() {
+    let d = TempDir::new().unwrap();
+    let p = crate::agent_scan_disk::agy_transcript_path(d.path(), SID);
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(&p, "{\"step_index\":0}\n").unwrap();
+    let b = bind(AgentKind::Agy, "/w", IdSource::Hook);
+    assert_eq!(
+        answer(&b, d.path(), "/w", "", None, &mut None),
+        Some(none())
+    );
+    assert_eq!(
+        super::image(
+            &b,
+            d.path(),
+            "/w",
+            "p",
+            "",
+            "0.100",
+            0,
+            true,
+            &mut None,
+            &mut PicCache::default(),
+            &mut 0
+        ),
+        Some(gone())
+    );
+}
+
+#[test]
 fn a_hard_linked_or_non_regular_leaf_is_refused() {
     let d = TempDir::new().unwrap();
     let cwd = d.path().join("proj").to_string_lossy().into_owned();
@@ -1847,6 +1891,7 @@ mod real {
             match agent {
                 AgentKind::Claude => claude += 1,
                 AgentKind::Codex => codex += 1,
+                AgentKind::Agy => {}
             }
             let size = std::fs::metadata(path).map_or(0, |m| m.len());
             if let Err(e) = one(&mut st, *agent, sid, path) {

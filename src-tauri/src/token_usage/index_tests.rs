@@ -40,6 +40,7 @@ pub(super) fn roots(env: &Env) -> Vec<ScanRoot> {
         AgentDirs {
             claude: env.claude.display().to_string(),
             codex: env.codex.display().to_string(),
+            agy: String::new(),
             claude_env: None,
         },
     )])
@@ -529,6 +530,7 @@ fn measure_real_history_index() {
         AgentDirs {
             claude: home.join(".claude").display().to_string(),
             codex: home.join(".codex").display().to_string(),
+            agy: String::new(),
             claude_env: None,
         },
     )];
