@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildFromRects, dragRatio, insertLeaf, layoutSplit, leaves, longerSide, parseSplit, reconcile,
-  removeLeaf, resolveLayoutMode, serializeSplit, setRatio, splitLeaf, GUTTER, MIN_H, MIN_W,
+  removeLeaf, resolveLayoutMode, serializeSplit, setRatio, splitLeaf, swapLeaves, GUTTER, MIN_H, MIN_W,
   type SplitNode,
 } from "./splitTree";
 
@@ -90,6 +90,15 @@ describe("reconcile", () => {
   it("adds new ids next to the focused tile, else the last", () => {
     expect(reconcile(h(leaf("a"), leaf("b")), ["a", "b", "c"], "a")).toEqual(h(h(leaf("a"), leaf("c")), leaf("b")));
     expect(reconcile(h(leaf("a"), leaf("b")), ["a", "b", "c"], null)).toEqual(h(leaf("a"), h(leaf("b"), leaf("c"))));
+  });
+  it("several new ids at once share the focused tile evenly", () => {
+    const t = reconcile(h(leaf("a"), leaf("b")), ["a", "b", "c", "d", "e"], "a", "v")!;
+    const { tiles } = layoutSplit(t, { x: 0, y: 0, w: 1004, h: 1200 });
+    // a's half is cut into 4 equal-ish rows (a, c, d, e), b untouched
+    expect(tiles.get("b")!.w).toBe(500);
+    const hs = ["a", "c", "d", "e"].map((id) => tiles.get(id)!.h);
+    expect(Math.max(...hs) - Math.min(...hs)).toBeLessThanOrEqual(GUTTER * 3 + 1);
+    expect(leaves(t)).toEqual(["a", "c", "d", "e", "b"]);
   });
   it("builds a chain from nothing", () => {
     const t = reconcile(null, ["a", "b", "c"], null)!;
@@ -205,5 +214,16 @@ describe("helpers", () => {
     expect(resolveLayoutMode("", "split")).toBe("split");
     expect(resolveLayoutMode(undefined, undefined)).toBe("canvas");
     expect(resolveLayoutMode("weird", "weird")).toBe("canvas");
+  });
+});
+
+describe("swapLeaves", () => {
+  it("swaps two leaves in place, ratios kept", () => {
+    const t = h(leaf("a"), v(leaf("b"), leaf("c"), 0.3), 0.6);
+    expect(swapLeaves(t, "a", "c")).toEqual(h(leaf("c"), v(leaf("b"), leaf("a"), 0.3), 0.6));
+  });
+  it("unknown ids change nothing", () => {
+    const t = h(leaf("a"), leaf("b"));
+    expect(swapLeaves(t, "a", "zzz")).toEqual(t);
   });
 });

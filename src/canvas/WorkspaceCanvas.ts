@@ -20,7 +20,7 @@ import {
 } from "./geometry";
 import { findPanel, panelList, raisePanel, setPanelRect } from "./panels";
 import {
-  buildFromRects, dragRatio, insertLeaf, layoutSplit as layoutSplitTree, leaves, longerSide, parseSplit,
+  buildFromRects, dragRatio, insertLeaf, swapLeaves, layoutSplit as layoutSplitTree, leaves, longerSide, parseSplit,
   reconcile, removeLeaf, resolveLayoutMode, serializeSplit, setRatio,
   type Divider, type LayoutMode, type SplitDirKey, type SplitNode,
 } from "./splitTree";
@@ -50,6 +50,9 @@ export interface CanvasHost {
 }
 
 const BAR_H = 22;
+/** Split mode: the strip at the bottom that the toolbar sits in, so it never covers a tile's last rows. */
+const SPLIT_TOOLBAR_H = 36;
+const MIN_AREA_H = 80;
 const EDGES: Edge[] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
 const WHEEL_END_MS = 150;
 const DRAG_SLOP = 3;
@@ -111,6 +114,8 @@ export class WorkspaceCanvas {
   private readonly layoutBtn: HTMLButtonElement;
   /** Split layout mode: panel frames sit at `tiles` (screen space, zoom 1); `ws.panels` rects are never touched. */
   private split = false;
+  /** A divider is being dragged: tiles follow the pointer but panes are fitted once, at the end. */
+  private dragging = false;
   private tree: SplitNode | null = null;
   private tiles = new Map<Uuid, Rect>();
   private dividers: Divider[] = [];
@@ -270,7 +275,9 @@ export class WorkspaceCanvas {
       this.tree ??
       parseSplit(this.ws.split_layout ?? "") ??
       buildFromRects(list.map((p) => ({ id: p.spec.id, x: p.x, y: p.y, w: p.w, h: p.h })));
-    this.tree = reconcile(base, list.map((p) => p.spec.id), this.host.focusedId?.() ?? null);
+    const focus = this.host.focusedId?.() ?? null;
+    const tile = (focus && this.tiles.get(focus)) || this.splitArea();
+    this.tree = reconcile(base, list.map((p) => p.spec.id), focus, longerSide(tile));
     this.storeTree();
   }
 
@@ -283,16 +290,36 @@ export class WorkspaceCanvas {
     if (!this.tree) this.reconcileTree();
     if (this.tree && leaves(this.tree).includes(id)) this.tree = removeLeaf(this.tree, id);
     const anchor = anchorId ?? this.host.focusedId?.() ?? null;
-    const a = this.areaSize();
-    const tile = (anchor && this.tiles.get(anchor)) || { x: 0, y: 0, w: a.w, h: a.h };
+    const tile = (anchor && this.tiles.get(anchor)) || this.splitArea();
     this.tree = insertLeaf(this.tree, anchor, id, dir ?? longerSide(tile));
     this.storeTree();
   }
 
-  private layoutTiles(): void {
+  /** Where the tiles go: the whole area minus the toolbar strip. */
+  private splitArea(): Rect {
     const a = this.areaSize();
+    return { x: 0, y: 0, w: a.w, h: Math.max(MIN_AREA_H, a.h - SPLIT_TOOLBAR_H) };
+  }
+
+  /** Split mode: the panes in tile order (tree order). */
+  tileOrder(): Uuid[] {
+    if (!this.split) return [];
+    if (!this.tree) this.reconcileTree();
+    return this.tree ? leaves(this.tree) : [];
+  }
+
+  /** Split mode: exchange two tiles; stored panel rects are untouched. */
+  swapTiles(a: Uuid, b: Uuid): void {
+    if (!this.split || !this.tree) return;
+    this.tree = swapLeaves(this.tree, a, b);
+    this.storeTree();
+    this.layoutAll();
+    this.emitGeometry();
+  }
+
+  private layoutTiles(): void {
     if (this.tree) {
-      const r = layoutSplitTree(this.tree, { x: 0, y: 0, w: a.w, h: a.h });
+      const r = layoutSplitTree(this.tree, this.splitArea());
       this.tiles = r.tiles;
       this.dividers = r.dividers;
     } else {
@@ -328,6 +355,7 @@ export class WorkspaceCanvas {
     ev.stopPropagation();
     const o = this.element.getBoundingClientRect();
     handle.classList.add("canvas__divider--drag");
+    this.dragging = true;
     this.follow(
       (m) => {
         if (!this.tree) return;
@@ -340,6 +368,10 @@ export class WorkspaceCanvas {
         handle.classList.remove("canvas__divider--drag");
         swallowNextClick();
         this.storeTree();
+        // One real fit per pane, now that the tiles have settled.
+        this.dragging = false;
+        this.layoutAll();
+        this.emitGeometry();
       },
     );
   }
@@ -810,6 +842,7 @@ export class WorkspaceCanvas {
     const last = f.lastSplit;
     const changed = !last || last.x !== tile.x || last.y !== tile.y || last.w !== tile.w || last.h !== tile.h;
     f.drawn = { ...tile };
+    if (this.dragging) return unmeasured;
     f.lastSplit = { ...tile };
     if (changed || unmeasured) pane?.scheduleFit();
     return unmeasured;

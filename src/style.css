@@ -202,7 +202,6 @@ body,
 .canvas--split .canvas__align,
 .canvas--split .canvas-links,
 .canvas--split .canvas-link-handle,
-.canvas--split .canvas-toolbar__stop-links,
 .canvas--split .canvas-panel__handle {
   display: none !important;
 }

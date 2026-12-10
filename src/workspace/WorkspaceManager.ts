@@ -2435,13 +2435,22 @@ export class WorkspaceManager {
   /// on the same pane.
   swapFocused(delta: 1 | -1): void {
     const ws = this.active;
-    const list = readingOrder(ws);
+    const canvas = this.canvases.get(ws.id);
+    const split = canvas?.isSplit() === true;
+    const list = split ? canvas.tileOrder().map((id) => ({ id })) : readingOrder(ws);
     if (list.length < 2) return;
     const focusId = this.focusedPaneId ?? list[0].id;
     const idx = list.findIndex((p) => p.id === focusId);
     if (idx < 0) return;
     const targetId = list[(idx + delta + list.length) % list.length].id;
     if (targetId === focusId) return;
+    if (split) {
+      // Split layout: the tiles trade places in the tree; panel rects stay.
+      canvas.swapTiles(focusId, targetId);
+      this.paneCaches.get(ws.id)?.get(focusId)?.focus();
+      this.persistDebounced();
+      return;
+    }
     if (!swapPanelRects(ws, focusId, targetId)) return;
     this.renderWorkspace(ws);
     // Each terminal must take its new rect's size, not keep its cached box.
@@ -3944,7 +3953,8 @@ export class WorkspaceManager {
   /// left to right), bringing it on screen.
   cycleFocus(delta: 1 | -1): void {
     const ws = this.active;
-    const list = readingOrder(ws);
+    const canvas = this.canvases.get(ws.id);
+    const list = canvas?.isSplit() ? canvas.tileOrder().map((id) => ({ id })) : readingOrder(ws);
     if (list.length === 0) return;
     const idx = Math.max(
       0,
@@ -4196,7 +4206,7 @@ export class WorkspaceManager {
   /// Ctrl+0: reset the active canvas zoom when it is not 100%, else the font.
   resetZoomOrFont(): void {
     const canvas = this.canvases.get(this.activeId);
-    if (canvas && canvas.view().zoom !== 1) canvas.resetZoom();
+    if (canvas && !canvas.isSplit() && canvas.view().zoom !== 1) canvas.resetZoom();
     else this.resetFontSize();
   }
 

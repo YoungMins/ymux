@@ -157,4 +157,50 @@ describe("split layout mode", () => {
     expect(c.isSplit()).toBe(true);
     expect(leaves(parseSplit(ws.split_layout)!)).toEqual(["a", "b"]);
   });
+
+  it("a divider drag fits each pane once, at the end", () => {
+    const c = make();
+    c.toggleMode();
+    c.element.getBoundingClientRect = () => ({ left: 0, top: 0, right: 1600, bottom: 900, width: 1600, height: 900, x: 0, y: 0, toJSON() {} }) as DOMRect;
+    const fit = panes.get("a")!.scheduleFit;
+    fit.mockClear();
+    const div = c.element.querySelector(".canvas__divider")!;
+    div.dispatchEvent(new MouseEvent("pointerdown", { button: 0, bubbles: true, cancelable: true, clientX: 800, clientY: 100 }));
+    for (const x of [700, 650, 600, 550, 500]) window.dispatchEvent(new MouseEvent("pointermove", { buttons: 1, clientX: x, clientY: 100 }));
+    expect(fit).not.toHaveBeenCalled();
+    window.dispatchEvent(new MouseEvent("pointerup", { clientX: 500, clientY: 100 }));
+    expect(fit).toHaveBeenCalledTimes(1);
+  });
+
+  it("tiles stop above the toolbar strip", () => {
+    const c = make();
+    c.toggleMode();
+    const a = c.panelRect("a")!;
+    expect(a.y + a.h).toBeLessThanOrEqual(c.areaSize().h - 36);
+  });
+
+  it("several panels appearing at once share the focused tile evenly", () => {
+    const c = make();
+    c.toggleMode();
+    focus = "a";
+    for (const id of ["c", "d", "e"]) {
+      panes.set(id, fake(id));
+      addPanel(ws, spec(id), { x: 0, y: 400, w: 400, h: 300 });
+    }
+    c.sync();
+    const sizes = ["a", "c", "d", "e"].map((id) => { const r = c.panelRect(id)!; return r.w * r.h; });
+    expect(Math.max(...sizes) / Math.min(...sizes)).toBeLessThan(1.3);
+  });
+
+  it("tileOrder and swapTiles work on the tree and leave panel rects alone", () => {
+    const c = make();
+    c.toggleMode();
+    const before = rects();
+    expect(c.tileOrder()).toEqual(["a", "b"]);
+    const ax = c.panelRect("a")!.x;
+    c.swapTiles("a", "b");
+    expect(c.tileOrder()).toEqual(["b", "a"]);
+    expect(c.panelRect("b")!.x).toBe(ax);
+    expect(rects()).toBe(before);
+  });
 });

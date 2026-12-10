@@ -117,7 +117,9 @@ export function setRatio(tree: SplitNode, path: SplitPath, ratio: number): Split
  * Brings the tree in line with the panel ids: gone ids drop out (siblings take the
  * space), unknown ids split the focused tile, else the last one. Null for no panels.
  */
-export function reconcile(tree: SplitNode | null, ids: readonly string[], focusId: string | null): SplitNode | null {
+export function reconcile(
+  tree: SplitNode | null, ids: readonly string[], focusId: string | null, dir: SplitDirKey = "h",
+): SplitNode | null {
   if (ids.length === 0) return null;
   const want = new Set(ids);
   let t = tree;
@@ -125,12 +127,35 @@ export function reconcile(tree: SplitNode | null, ids: readonly string[], focusI
     for (const id of leaves(t)) if (!want.has(id) && t) t = removeLeaf(t, id);
   }
   const have = new Set(t ? leaves(t) : []);
-  for (const id of ids) {
-    if (have.has(id)) continue;
-    t = insertLeaf(t, focusId, id, "h");
-    have.add(id);
-  }
-  return t;
+  const missing = ids.filter((id) => !have.has(id));
+  if (missing.length === 0) return t;
+  if (!t) return evenChain(missing, dir);
+  const all = leaves(t);
+  const at = focusId !== null && all.includes(focusId) ? focusId : all[all.length - 1];
+  // One reconcile adding several tiles shares the target's space evenly.
+  return replaceLeaf(t, at, evenChain([at, ...missing], dir));
+}
+
+/** Equal shares along `dir`: ratios 1/n, 1/(n-1), ... */
+function evenChain(ids: readonly string[], dir: SplitDirKey): SplitNode {
+  if (ids.length === 1) return { pane: ids[0] };
+  return { dir, ratio: clampRatio(1 / ids.length), a: { pane: ids[0] }, b: evenChain(ids.slice(1), dir) };
+}
+
+function replaceLeaf(tree: SplitNode, id: string, node: SplitNode): SplitNode {
+  if (!isBranch(tree)) return tree.pane === id ? node : tree;
+  return { ...tree, a: replaceLeaf(tree.a, id, node), b: replaceLeaf(tree.b, id, node) };
+}
+
+/** Exchanges two leaves' panes; ratios and shape stay. */
+export function swapLeaves(tree: SplitNode, x: string, y: string): SplitNode {
+  const all = leaves(tree);
+  if (x === y || !all.includes(x) || !all.includes(y)) return tree;
+  const walk = (n: SplitNode): SplitNode => {
+    if (!isBranch(n)) return n.pane === x ? { pane: y } : n.pane === y ? { pane: x } : n;
+    return { ...n, a: walk(n.a), b: walk(n.b) };
+  };
+  return walk(tree);
 }
 
 /** The axis to split a tile along: its longer side. */
