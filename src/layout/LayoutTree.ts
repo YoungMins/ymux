@@ -50,6 +50,8 @@ export function paneNode(spec: PaneSpec): LayoutNode {
     worktree_path: spec.worktree_path ?? "",
     file_path: spec.file_path ?? "",
     account: spec.account ?? "",
+    note_text: spec.note_text ?? "",
+    note_color: spec.note_color ?? "",
   };
 }
 
@@ -68,6 +70,8 @@ export function nodeToSpec(node: LayoutNode & { kind: "pane" }): PaneSpec {
     worktree_path: node.worktree_path ?? "",
     file_path: node.file_path ?? "",
     account: node.account ?? "",
+    note_text: node.note_text ?? "",
+    note_color: node.note_color ?? "",
   };
 }
 

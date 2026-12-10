@@ -44,6 +44,29 @@ describe("editor_file_path_survives_save_load", () => {
   });
 });
 
+// Same hand-written copies (rule 2) for the memo fields.
+describe("note_fields_survive_save_load", () => {
+  it("paneNode -> nodeToSpec keeps note_text, note_color and the kind", () => {
+    const spec = newPane("", null);
+    spec.pane_kind = "note";
+    spec.note_text = "한글 memo\nline \"two\"";
+    spec.note_color = "pink";
+    const back = nodeToSpec(paneNode(spec) as LayoutNode & { kind: "pane" });
+    expect(back.note_text).toBe(spec.note_text);
+    expect(back.note_color).toBe("pink");
+    expect(back.pane_kind).toBe("note");
+  });
+
+  it("a pane written before the memo fields existed reads back as empty, not undefined", () => {
+    const node = paneNode(newPane("bash")) as LayoutNode & { kind: "pane" };
+    delete (node as { note_text?: string }).note_text;
+    delete (node as { note_color?: string }).note_color;
+    const back = nodeToSpec(node);
+    expect(back.note_text).toBe("");
+    expect(back.note_color).toBe("");
+  });
+});
+
 // Same three hand-written copies (rule 2) for `account`: a miss here makes a
 // pane silently lose its account on the next save.
 describe("account_survives_save_load", () => {

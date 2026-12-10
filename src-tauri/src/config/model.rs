@@ -882,6 +882,9 @@ pub enum PaneKind {
     /// (`src/git/GitPane.ts`). It has no PTY. The repository is the one
     /// containing the pane's `cwd`.
     Git,
+    /// A sticky memo rendered by the frontend (`src/note/NotePane.ts`). It
+    /// has no PTY. Its text is the pane's `note_text`, its colour `note_color`.
+    Note,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -941,6 +944,13 @@ pub struct PaneSpec {
     /// the workspace has one. A `String` for the tagged-enum TOML reason.
     #[serde(default)]
     pub account: String,
+    /// Text of a `Note` pane (the frontend clips it to 20 000 chars). A
+    /// `String` for the tagged-enum TOML reason (rule 3).
+    #[serde(default)]
+    pub note_text: String,
+    /// Colour name of a `Note` pane (`yellow`, `orange`, ...); empty = yellow.
+    #[serde(default)]
+    pub note_color: String,
 }
 
 impl PaneSpec {
@@ -959,6 +969,8 @@ impl PaneSpec {
             worktree_path: String::new(),
             file_path: String::new(),
             account: String::new(),
+            note_text: String::new(),
+            note_color: String::new(),
         }
     }
 
@@ -979,6 +991,8 @@ impl PaneSpec {
             worktree_path: String::new(),
             file_path: String::new(),
             account: String::new(),
+            note_text: String::new(),
+            note_color: String::new(),
         }
     }
 
@@ -997,6 +1011,8 @@ impl PaneSpec {
             worktree_path: String::new(),
             file_path: String::new(),
             account: String::new(),
+            note_text: String::new(),
+            note_color: String::new(),
         }
     }
 
@@ -1015,6 +1031,15 @@ impl PaneSpec {
         Self {
             pane_kind: PaneKind::Editor,
             file_path: path.into(),
+            ..Self::new_default()
+        }
+    }
+
+    /// A memo with `text` (empty colour = yellow).
+    pub fn new_note(text: impl Into<String>) -> Self {
+        Self {
+            pane_kind: PaneKind::Note,
+            note_text: text.into(),
             ..Self::new_default()
         }
     }
@@ -1069,6 +1094,8 @@ mod tests {
             worktree_path: String::new(),
             file_path: String::new(),
             account: String::new(),
+            note_text: String::new(),
+            note_color: String::new(),
         })
     }
 
@@ -1888,6 +1915,8 @@ mod tests {
                         worktree_path: String::new(),
                         file_path: String::new(),
                         account: String::new(),
+                        note_text: String::new(),
+                        note_color: String::new(),
                     })),
                     b: Box::new(LayoutNode::Pane(PaneSpec {
                         id: b,
@@ -1903,6 +1932,8 @@ mod tests {
                         worktree_path: String::new(),
                         file_path: String::new(),
                         account: String::new(),
+                        note_text: String::new(),
+                        note_color: String::new(),
                     })),
                 },
             }],
@@ -2212,6 +2243,8 @@ shell = "PowerShell 7"
             worktree_path: "C:\\wt\\agent-1".to_string(),
             file_path: "C:\\src\\작업\\main.rs".to_string(),
             account: "acc1".to_string(),
+            note_text: "한글 memo\nline two \"quoted\"".to_string(),
+            note_color: "pink".to_string(),
         };
         let config = Config {
             version: CONFIG_VERSION,
@@ -2263,6 +2296,8 @@ shell = "PowerShell 7"
         assert_eq!(loaded_spec.hotkeys.len(), 1);
         assert_eq!(loaded_spec.hotkeys[0].label, "build");
         assert!(loaded_spec.hotkeys[0].batch);
+        assert_eq!(loaded_spec.note_text, spec.note_text);
+        assert_eq!(loaded_spec.note_color, "pink");
         assert_eq!(loaded_spec.bg_color, "#1a2b3c");
         assert_eq!(loaded_spec.worktree_path, "C:\\wt\\agent-1");
         assert_eq!(loaded_spec.file_path, "C:\\src\\작업\\main.rs");
@@ -2443,6 +2478,53 @@ shell = "PowerShell 7"
         assert!(a.shell.is_empty());
         assert_eq!(b.pane_kind, PaneKind::TokenUsage);
         assert!(b.shell.is_empty());
+    }
+
+    /// A memo keeps its kind, text (multi-line, quotes, non-ASCII) and colour
+    /// through TOML, nested in a split and in a canvas panel.
+    #[test]
+    fn note_pane_roundtrip_nested() {
+        let mut note = PaneSpec::new_note("한글 memo\nline two \"quoted\"\n\ttab");
+        note.note_color = "green".into();
+        let in_tabs = PaneSpec::new_note("");
+        let mut config = Config::default();
+        config.workspaces[0].root = LayoutNode::Split {
+            direction: SplitDir::Vertical,
+            ratio: 0.4,
+            a: Box::new(LayoutNode::Pane(note.clone())),
+            b: Box::new(LayoutNode::Tabs {
+                id: Uuid::new_v4(),
+                active: 0,
+                children: vec![LayoutNode::Pane(in_tabs.clone())],
+            }),
+        };
+        let toml_str = toml::to_string_pretty(&config).expect("serialize");
+        assert!(toml_str.contains("pane_kind = \"note\""), "{toml_str}");
+        let loaded: Config = toml::from_str(&toml_str).expect("deserialize");
+        let panes = loaded.workspaces[0].panes();
+        let a = panes.iter().find(|p| p.id == note.id).unwrap();
+        assert_eq!(a.pane_kind, PaneKind::Note);
+        assert_eq!(a.note_text, note.note_text);
+        assert_eq!(a.note_color, "green");
+        let b = panes.iter().find(|p| p.id == in_tabs.id).unwrap();
+        assert_eq!(b.pane_kind, PaneKind::Note);
+        assert!(b.note_text.is_empty() && b.note_color.is_empty());
+
+        let mut on_canvas = loaded;
+        on_canvas.workspaces[0].panels = vec![CanvasPanel {
+            x: 1.0,
+            y: 2.0,
+            w: 300.0,
+            h: 200.0,
+            z: 1,
+            spec: note.clone(),
+        }];
+        let toml_str = toml::to_string_pretty(&on_canvas).expect("serialize");
+        let again: Config = toml::from_str(&toml_str).expect("deserialize");
+        let panel = &again.workspaces[0].panels[0].spec;
+        assert_eq!(panel.pane_kind, PaneKind::Note);
+        assert_eq!(panel.note_text, note.note_text);
+        assert_eq!(panel.note_color, "green");
     }
 
     #[test]

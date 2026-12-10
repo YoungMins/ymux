@@ -18,6 +18,7 @@ export interface ShellProfile {
 
 /// `files` is a GUI file manager with no PTY; its directory is `cwd`.
 /// `editor` is a GUI text editor with no PTY; its file is `file_path`.
+/// `note` is a sticky memo with no PTY; its text is `note_text`, its colour `note_color`.
 /// `git` is a GUI log / branch / worktree view with no PTY; its repo is found from `cwd`.
 export type PaneKind =
   | "terminal"
@@ -27,7 +28,8 @@ export type PaneKind =
   | "files"
   | "editor"
   | "git"
-  | "token_usage";
+  | "token_usage"
+  | "note";
 
 export interface HotKeyDef {
   label: string;
@@ -60,6 +62,10 @@ export interface PaneSpec {
   /// no account even if the workspace has one. Plain string for the TOML
   /// reason rule 3 gives.
   account?: string;
+  /// The text of a `note` pane (clipped to 20 000 chars). Plain string, rule 3.
+  note_text?: string;
+  /// A `note` pane's colour name; "" = yellow. Plain string, rule 3.
+  note_color?: string;
 }
 
 /// One AI-CLI account: where Claude Code (`CLAUDE_CONFIG_DIR`) and Codex

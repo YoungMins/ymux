@@ -312,6 +312,8 @@ pub fn spawn_pane(
         worktree_path: String::new(),
         file_path: String::new(),
         account: args.account,
+        note_text: String::new(),
+        note_color: String::new(),
     };
 
     let spawned = state.pty.spawn(
