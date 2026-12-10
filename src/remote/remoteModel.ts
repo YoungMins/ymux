@@ -34,6 +34,8 @@ export interface RemoteListInput {
   /// The account badge the desktop's title row shows for the pane (effective
   /// account), null for none. Optional: absent means no accounts.
   account?: (id: Uuid) => AccountBadge | null;
+  /// Agent links out of the pane; null/absent: none reported.
+  links?: (id: Uuid) => { out: number; active: boolean } | null;
   /// A live TerminalPane exists for the id (its workspace was hydrated).
   live: (id: Uuid) => boolean;
 }
@@ -134,6 +136,8 @@ export function buildPaneList(input: RemoteListInput): RemotePane[] {
         entry.account = badge.name;
         if (badge.color) entry.account_color = badge.color;
       }
+      const l = input.links?.(spec.id);
+      if (l) entry.links = { out: l.out, active: l.active };
       out.push(entry);
     }
   }
@@ -141,6 +145,8 @@ export function buildPaneList(input: RemoteListInput): RemotePane[] {
 }
 
 // ── Result tables ──────────────────────────────────────────────────────────
+
+export type LinkResult = "started" | "stopped" | "none" | "busy" | "gone" | "failed";
 
 export type PromptResult = "sent" | "queued" | "waiting" | "blocked" | "gone" | "failed";
 

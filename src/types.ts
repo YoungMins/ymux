@@ -427,7 +427,7 @@ export interface RemotePairDecision {
   status: RemoteStatus;
 }
 
-export type RemoteOp = "list" | "peek" | "answer" | "interrupt" | "prompt";
+export type RemoteOp = "list" | "peek" | "answer" | "interrupt" | "prompt" | "link";
 
 /// `remote://request` payload: one authorised command to carry out. It is
 /// answered with `remote_reply({ id, data })`.
@@ -441,6 +441,8 @@ export interface RemoteRequest {
   /// `answer`: the menu id `peek` handed out; the pane's current one or stale.
   menu_id?: string;
   text?: string;
+  /// `link`: start a chain with `text`, or stop the pane's chains.
+  action?: "start" | "stop";
   queue?: boolean;
   /// `prompt`: absolute paths of the pictures the phone attached, saved by the
   /// desktop itself (never a path the phone chose). Typed before the text.
@@ -463,4 +465,7 @@ export interface RemotePane {
   account?: string;
   /// "#rrggbb" of that account; omitted when none or not a valid colour.
   account_color?: string;
+  /// Agent links out of this pane: enabled outgoing count, and whether a
+  /// chain runs through it. Omitted when the host does not report links.
+  links?: { out: number; active: boolean };
 }

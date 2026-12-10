@@ -2464,6 +2464,7 @@ export class WorkspaceManager {
         queued: (id) => this.promptQueues.count(id),
         account: (id) => this.accountBadgeOnly(id),
         live: (id) => term(id) !== null,
+        links: (id) => this.linkSummary(id),
       };
     };
     return {
@@ -2504,6 +2505,11 @@ export class WorkspaceManager {
         this.emitUserInput(id);
         return this.sendToPane(id, text, true, undefined, { from: null, kind: "prompt" }, false, notAfterMs, images);
       },
+      linkStart: (id, text) => {
+        const r = this.startLinkChain(id, text);
+        return r === "full" || r === "empty" ? "failed" : r;
+      },
+      linkStop: (id) => this.stopLinkChainsOf(id),
     };
   }
 

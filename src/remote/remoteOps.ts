@@ -16,6 +16,7 @@ import {
   labelMatches,
   mapSendResult,
   type AnswerResult,
+  type LinkResult,
   type PromptResult,
   type RemoteListInput,
 } from "./remoteModel";
@@ -68,6 +69,11 @@ export interface RemoteHost {
     notAfterMs?: number,
     images?: readonly string[],
   ): Promise<"sent" | "pasted" | "waiting" | "no-paste" | "gone" | "failed">;
+  /// Start an agent-link chain from the pane with `text` (queued like the
+  /// desktop's start). `failed`: refused (full queue, blank) or an error.
+  linkStart(id: Uuid, text: string): "started" | "none" | "busy" | "gone" | "failed";
+  /// Stop every chain the pane is in.
+  linkStop(id: Uuid): "stopped" | "none" | "gone";
 }
 
 export interface PeekReply {
@@ -214,12 +220,38 @@ export async function prompt(
   return mapSendResult(await host.send(id, text, deadlineMs, withImages ? images : undefined));
 }
 
+/// Start or stop an agent-link chain. No fit or dialog pre-check is made for
+/// a start: it is queued like the desktop's, and the queue delivers when the
+/// agent is ready. A pane with no agent is `gone`.
+export function link(
+  host: RemoteHost,
+  id: Uuid,
+  action: unknown,
+  text: unknown,
+  deadlineMs?: number,
+  now: () => number = Date.now,
+): LinkResult {
+  if (action === "start") {
+    if (typeof text !== "string" || text.trim() === "" || text.length > MAX_PROMPT_CHARS) return "failed";
+    if (deadlineMs !== undefined && now() >= deadlineMs) return "failed";
+    if (!host.terminal(id)) return "gone";
+    if (host.phase(id) === "none") return "gone";
+    return host.linkStart(id, text);
+  }
+  if (action === "stop") {
+    if (!host.terminal(id)) return "gone";
+    return host.linkStop(id);
+  }
+  return "failed";
+}
+
 const FAILURE: Record<RemoteRequest["op"], unknown> = {
   list: { panes: [] },
   peek: { lines: [], menu: [], menu_id: "", question: [], blocked: null, status: "none" },
   answer: { result: "failed" },
   interrupt: { result: "failed" },
   prompt: { result: "failed" },
+  link: { result: "failed" },
 };
 
 /// The reply data for `req`. Never rejects.
@@ -245,6 +277,16 @@ export async function handleRequest(host: RemoteHost, req: RemoteRequest): Promi
             typeof req.deadline_ms === "number" ? req.deadline_ms : undefined,
             Date.now,
             req.images ?? [],
+          ),
+        };
+      case "link":
+        return {
+          result: link(
+            host,
+            id,
+            req.action,
+            req.text,
+            typeof req.deadline_ms === "number" ? req.deadline_ms : undefined,
           ),
         };
       default:

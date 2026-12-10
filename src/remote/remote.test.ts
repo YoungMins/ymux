@@ -51,6 +51,17 @@ const claude = (status: "working" | "waiting" | "done" | "idle", source: "hook" 
 });
 
 describe("buildPaneList", () => {
+  it("adds links only when the input supplies them", () => {
+    const plain = buildPaneList(input({ specs: [term("a")], agents: { a: claude("idle") } }));
+    expect("links" in plain[0]).toBe(false);
+    const withLinks = buildPaneList({
+      ...input({ specs: [term("a"), term("b")], agents: { a: claude("idle"), b: claude("idle") } }),
+      links: (id) => (id === "a" ? { out: 2, active: true } : null),
+    });
+    expect(withLinks[0].links).toEqual({ out: 2, active: true });
+    expect("links" in withLinks[1]).toBe(false);
+  });
+
   it("reports the account badge only for a Claude/Codex agent pane", () => {
     const other = (kind: string) => ({
       lead: { kind, status: "idle" as const, source: "process" as const, tool: null },
@@ -434,7 +445,10 @@ function fakeHost(opts: {
   agent?: FakeAgent;
   /// The generations cannot be read.
   noGens?: boolean;
-}): RemoteHost & { sent: string[]; enqueued: string[]; acked: string[] } {
+  linkStart?: "started" | "none" | "busy" | "failed";
+  linkStop?: "stopped" | "none";
+}): RemoteHost & { sent: string[]; enqueued: string[]; acked: string[]; linkCalls: string[] } {
+  const linkCalls: string[] = [];
   const sent: string[] = [];
   const enqueued: string[] = [];
   const acked: string[] = [];
@@ -443,6 +457,15 @@ function fakeHost(opts: {
     sent,
     enqueued,
     acked,
+    linkCalls,
+    linkStart: (id, text) => {
+      linkCalls.push(`start:${id}:${text}`);
+      return opts.linkStart ?? "started";
+    },
+    linkStop: (id) => {
+      linkCalls.push(`stop:${id}`);
+      return opts.linkStop ?? "stopped";
+    },
     answered: (id) => void acked.push(id),
     menus: opts.menus ?? new MenuIds(mint),
     inputGen: (id) => (opts.noGens ? null : inputGeneration(id)),
@@ -1059,5 +1082,59 @@ describe("publisher", () => {
       r.pub.pokeNow();
       expect(r.sent).toHaveLength(2);
     });
+  });
+});
+
+describe("link", () => {
+  const T = () => ({ a: fakeTerm([]) });
+  const L = (host: RemoteHost, r: Record<string, unknown>) => handleRequest(host, req({ op: "link", pane: "a", ...r }));
+
+  it("starts through the host and passes its answer on", async () => {
+    for (const ans of ["started", "none", "busy", "failed"] as const) {
+      const host = fakeHost({ terminals: T(), linkStart: ans });
+      expect(await L(host, { action: "start", text: "plan it" })).toEqual({ result: ans });
+      expect(host.linkCalls).toEqual(["start:a:plan it"]);
+    }
+  });
+
+  it("starts even while the agent works or shows a dialog: started means queued", async () => {
+    const host = fakeHost({ terminals: T(), phase: "working", linkStart: "started" });
+    expect(await L(host, { action: "start", text: "go" })).toEqual({ result: "started" });
+    const blocked = fakeHost({ terminals: T(), phase: "waiting", linkStart: "started" });
+    expect(await L(blocked, { action: "start", text: "go" })).toEqual({ result: "started" });
+  });
+
+  it("link start on a pane without an agent is gone and queues nothing", async () => {
+    const noAgent = fakeHost({ terminals: T(), phase: "none", linkStart: "started" });
+    expect(await L(noAgent, { action: "start", text: "go" })).toEqual({ result: "gone" });
+    const noTerm = fakeHost({ linkStart: "started" });
+    expect(await L(noTerm, { action: "start", text: "go" })).toEqual({ result: "gone" });
+    expect([...noAgent.linkCalls, ...noTerm.linkCalls]).toEqual([]);
+  });
+
+  it("refuses blank, oversize or late starts without calling the host", async () => {
+    const host = fakeHost({ terminals: T(), linkStart: "started" });
+    expect(await L(host, { action: "start", text: "  " })).toEqual({ result: "failed" });
+    expect(await L(host, { action: "start", text: "x".repeat(16001) })).toEqual({ result: "failed" });
+    expect(await L(host, { action: "start", text: "go", deadline_ms: Date.now() - 1 })).toEqual({ result: "failed" });
+    expect(await L(host, { action: "nope" })).toEqual({ result: "failed" });
+    expect(host.linkCalls).toEqual([]);
+  });
+
+  it("stops through the host; a pane with no terminal is gone", async () => {
+    expect(await L(fakeHost({ terminals: T(), linkStop: "stopped" }), { action: "stop" })).toEqual({ result: "stopped" });
+    expect(await L(fakeHost({ terminals: T(), linkStop: "none" }), { action: "stop" })).toEqual({ result: "none" });
+    expect(await L(fakeHost({ linkStop: "stopped" }), { action: "stop" })).toEqual({ result: "gone" });
+  });
+
+  it("answers failed when the host throws", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const host = {
+      ...fakeHost({ terminals: T() }),
+      linkStart: () => {
+        throw new Error("boom");
+      },
+    };
+    expect(await L(host, { action: "start", text: "go" })).toEqual({ result: "failed" });
   });
 });

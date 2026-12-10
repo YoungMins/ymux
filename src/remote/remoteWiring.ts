@@ -71,6 +71,9 @@ export function startRemote(manager: WorkspaceManager): () => void {
     // publisher directly: the inbox feed above waits for an animation frame,
     // which a hidden or minimised window never runs.
     manager.onRemoteWake(evaluate),
+    // A chain started or stopped on the desktop, or a link added, removed or
+    // toggled, changes a pane's `links`.
+    manager.onLinksChange(onChange),
   ];
   let disposed = false;
   const keep = (p: Promise<() => void>, what: string): void => {
