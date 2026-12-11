@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-2.2.0-7fdbca?style=flat-square" alt="version 0.24.0" />
+  <img src="https://img.shields.io/badge/version-2.2.0-7fdbca?style=flat-square" alt="version 2.2.0" />
 </p>
 
 <p align="center">
@@ -38,6 +38,19 @@ ymux splits one window into as many terminals as you need, saves the layout per
 workspace, and keeps shells, scrollback and AI coding agents organized. It is
 built with Tauri 2 (Rust) and xterm.js, on WebView2 (Windows) and WKWebView
 (macOS).
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><a href="./docs/media/store/01-split-agents.png"><img src="./docs/media/store/01-split-agents.png" alt="Split mode: Claude Code, Codex and Antigravity side by side, with live browser previews" /></a><br /><sub>Split mode: Claude Code, Codex and Antigravity side by side, with live browser previews</sub></td>
+    <td width="50%"><a href="./docs/media/store/02-canvas-links.png"><img src="./docs/media/store/02-canvas-links.png" alt="Canvas: linked agents and browser panels, zoomed out" /></a><br /><sub>Canvas: linked agents and browser panels, zoomed out</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="./docs/media/store/03-files-panel.png"><img src="./docs/media/store/03-files-panel.png" alt="Files panel following the active terminal's folder" /></a><br /><sub>Files panel following the active terminal's folder</sub></td>
+    <td width="50%"><a href="./docs/media/store/04-settings.png"><img src="./docs/media/store/04-settings.png" alt="Settings" /></a><br /><sub>Settings</sub></td>
+  </tr>
+</table>
 
 ## Install
 

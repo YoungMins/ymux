@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-2.2.0-7fdbca?style=flat-square" alt="version 0.24.0" />
+  <img src="https://img.shields.io/badge/version-2.2.0-7fdbca?style=flat-square" alt="version 2.2.0" />
 </p>
 
 <p align="center">
@@ -38,6 +38,19 @@ ymux는 창 하나를 필요한 만큼의 터미널로 나누고, 레이아웃�
 셸, 스크롤백, AI 코딩 에이전트를 한곳에서 정리해 줍니다. Tauri 2 (Rust)와
 xterm.js로 만들었고, Windows에서는 WebView2, macOS에서는 WKWebView 위에서
 동작합니다.
+
+## 스크린샷
+
+<table>
+  <tr>
+    <td width="50%"><a href="./docs/media/store/01-split-agents.png"><img src="./docs/media/store/01-split-agents.png" alt="분할 모드: Claude Code, Codex, Antigravity를 나란히, 브라우저 미리보기와 함께" /></a><br /><sub>분할 모드: Claude Code, Codex, Antigravity를 나란히, 브라우저 미리보기와 함께</sub></td>
+    <td width="50%"><a href="./docs/media/store/02-canvas-links.png"><img src="./docs/media/store/02-canvas-links.png" alt="캔버스: 연결된 에이전트와 브라우저 패널을 축소해서 본 모습" /></a><br /><sub>캔버스: 연결된 에이전트와 브라우저 패널을 축소해서 본 모습</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="./docs/media/store/03-files-panel.png"><img src="./docs/media/store/03-files-panel.png" alt="활성 터미널의 폴더를 따라가는 파일 패널" /></a><br /><sub>활성 터미널의 폴더를 따라가는 파일 패널</sub></td>
+    <td width="50%"><a href="./docs/media/store/04-settings.png"><img src="./docs/media/store/04-settings.png" alt="설정" /></a><br /><sub>설정</sub></td>
+  </tr>
+</table>
 
 ## 설치
 

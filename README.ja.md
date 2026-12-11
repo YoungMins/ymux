@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-2.2.0-7fdbca?style=flat-square" alt="version 0.24.0" />
+  <img src="https://img.shields.io/badge/version-2.2.0-7fdbca?style=flat-square" alt="version 2.2.0" />
 </p>
 
 <p align="center">
@@ -38,6 +38,19 @@ ymux は 1 つのウィンドウを必要な数のターミナルに分割し、
 ごとに保存して、シェル、スクロールバック、AI コーディングエージェントを整理して
 くれます。Tauri 2 (Rust) と xterm.js で構築され、Windows では WebView2、macOS では
 WKWebView 上で動作します。
+
+## スクリーンショット
+
+<table>
+  <tr>
+    <td width="50%"><a href="./docs/media/store/01-split-agents.png"><img src="./docs/media/store/01-split-agents.png" alt="分割モード: Claude Code、Codex、Antigravity を並べ、ブラウザプレビューも表示" /></a><br /><sub>分割モード: Claude Code、Codex、Antigravity を並べ、ブラウザプレビューも表示</sub></td>
+    <td width="50%"><a href="./docs/media/store/02-canvas-links.png"><img src="./docs/media/store/02-canvas-links.png" alt="キャンバス: リンクしたエージェントとブラウザパネルを縮小表示" /></a><br /><sub>キャンバス: リンクしたエージェントとブラウザパネルを縮小表示</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="./docs/media/store/03-files-panel.png"><img src="./docs/media/store/03-files-panel.png" alt="アクティブなターミナルのフォルダーに追従するファイルパネル" /></a><br /><sub>アクティブなターミナルのフォルダーに追従するファイルパネル</sub></td>
+    <td width="50%"><a href="./docs/media/store/04-settings.png"><img src="./docs/media/store/04-settings.png" alt="設定" /></a><br /><sub>設定</sub></td>
+  </tr>
+</table>
 
 ## インストール
 
