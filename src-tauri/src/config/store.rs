@@ -313,6 +313,7 @@ mod tests {
             category: String::new(),
             favorite: false,
             archived: false,
+            auto_resume: true,
             layout_mode: String::new(),
             split_layout: String::new(),
             panels: vec![],

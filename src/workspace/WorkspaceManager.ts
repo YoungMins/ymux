@@ -3,6 +3,7 @@
 // xterm instances, so scrollback survives — the tmux semantics the user
 // explicitly asked for.
 
+import { shouldResume } from "./autoResume";
 import type {
   CodexTurnEndedEvent,
   AccountProfile,
@@ -769,6 +770,16 @@ export class WorkspaceManager {
     return done;
   }
 
+  /// Per-workspace switch: resume the agents the panes held when the workspace
+  /// is first opened. Off, the panes open a plain shell (saved sessions stay).
+  setAutoResume(id: number, on: boolean): boolean {
+    const w = this.config.workspaces.find((x) => x.id === id);
+    if (!w || shouldResume(w) === on) return false;
+    w.auto_resume = on;
+    this.listChanged();
+    return true;
+  }
+
   /// Set a workspace's category ("" = none). On a favourite it only changes
   /// where it goes when unstarred.
   setCategory(id: number, name: string): boolean {
@@ -823,6 +834,10 @@ export class WorkspaceManager {
     }
     this.broadcast.off(id);
     const done = this.applyList(putInList(this.config.workspaces, id, { archived: true }));
+    // An archived workspace is a finished project: it must not start agents
+    // when reopened. Restoring it does NOT turn this back on (the user may
+    // re-enable it from the workspace menu).
+    if (done) target.auto_resume = false;
     if (done) this.listChanged();
     return done;
   }
@@ -1130,6 +1145,7 @@ export class WorkspaceManager {
         account: this.getPaneSpec(spec.id)?.account ?? spec.account ?? "",
         workspaceAccount: this.workspaceAccountOfPane(spec.id),
       }),
+      autoResume: () => shouldResume(this.config.workspaces.find((w) => w.id === workspaceIdOfPane(this.config.workspaces, spec.id))),
       beforeSpawn: () => this.flushPendingSave(),
       onAccountChange: (account) => this.choosePaneAccount(spec.id, account),
       onAttention: (msg) => this.handleAttention(spec.id, msg),

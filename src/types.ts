@@ -149,6 +149,9 @@ export interface Workspace {
   favorite?: boolean;
   /// Hidden in the archive; panes keep running.
   archived?: boolean;
+  /// Resume the agents the panes held when the workspace is first opened;
+  /// undefined = true. Archiving turns it off (`WorkspaceManager.archiveWorkspace`).
+  auto_resume?: boolean;
   /// "" / absent = follow `Config.default_layout_mode`; else "canvas" | "split".
   layout_mode?: string;
   /// Split mode's tile tree as JSON (`src/canvas/splitTree.ts`); "" = none yet.
