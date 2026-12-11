@@ -186,8 +186,20 @@ describe("WorkspaceCanvas", () => {
   it("clicking the overlay of a panel too big for the area toggles fullscreen", () => {
     addPanel(ws, spec("w"), { x: 0, y: 0, w: 5000, h: 300 });
     const c = make({ pan_x: 0, pan_y: 0, zoom: 0.5 });
-    c.panelFrame("w")!.querySelector<HTMLElement>(".canvas-panel__paused")!.click();
+    (host.onToggleFullscreen as any).mockImplementation((id: string) => c.setFullscreen(id));
+    const live = panes.get("w")!.setCanvasLive!;
+    expect(live).toHaveBeenLastCalledWith(false);
+    const o = c.panelFrame("w")!.querySelector<HTMLElement>(".canvas-panel__paused")!;
+    o.click();
     expect(host.onToggleFullscreen).toHaveBeenCalledWith("w");
+    expect(c.view().zoom).toBe(1);
+    expect(live).toHaveBeenLastCalledWith(true);
+    // Already fullscreen at another zoom: a click still restores 100%.
+    c.setView({ pan_x: 0, pan_y: 0, zoom: 0.5 });
+    expect(live).toHaveBeenLastCalledWith(false);
+    o.click();
+    expect(c.view().zoom).toBe(1);
+    expect(live).toHaveBeenLastCalledWith(true);
   });
 
   it("hitTestPanel picks the highest z", () => {

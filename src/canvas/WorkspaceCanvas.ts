@@ -497,7 +497,11 @@ export class WorkspaceCanvas {
     if (!p) return;
     const next = bringIntoView(p, this.areaSize());
     if (next) this.setView(next);
-    else if (this.fs !== id) this.host.onToggleFullscreen(id);
+    else {
+      // Fullscreen is still paused unless the zoom is 100%.
+      if (!isFullZoom(this.view().zoom)) this.zoomTo(1);
+      if (this.fs !== id) this.host.onToggleFullscreen(id);
+    }
   }
 
   fullscreenId(): Uuid | null {
