@@ -18,6 +18,7 @@ import {
   snapResize,
   type Edge, type Point, type Rect, type SnapGuide, type Size,
 } from "./geometry";
+import { zoomAction } from "./zoomApply";
 import { findPanel, panelList, raisePanel, setPanelRect } from "./panels";
 import {
   buildFromRects, dragRatio, insertLeaf, swapLeaves, layoutSplit as layoutSplitTree, leaves, longerSide, parseSplit,
@@ -789,6 +790,9 @@ export class WorkspaceCanvas {
     f.body.style.visibility = card ? "hidden" : "";
 
     let unmeasured = false;
+    let scaled = false;
+    let natW = 0;
+    let natH = 0;
     const r = rectToScreen(v, p);
     let w = r.w;
     let h = r.h;
@@ -803,7 +807,14 @@ export class WorkspaceCanvas {
     } else {
       if (pane?.setCanvasZoom) {
         if (!f.hold) {
-          if (f.boxZoom !== v.zoom) {
+          const act = zoomAction({
+            shown: !card && fs === null,
+            wheeling: this.wheeling,
+            hasBox: f.box !== null,
+            appliedZoom: f.boxZoom,
+            zoom: v.zoom,
+          });
+          if (act === "apply") {
             const res = pane.setCanvasZoom(v.zoom);
             if (res === "unmeasured") {
               f.unmeasured = true;
@@ -823,7 +834,18 @@ export class WorkspaceCanvas {
               f.boxZoom = v.zoom;
             }
           }
-          if (f.box) {
+          if (act === "track" && f.box) {
+            // Wheel gesture: scale the frame as it was last laid out; the
+            // wheel-end pass applies the zoom once.
+            const ratio = v.zoom / f.boxZoom;
+            w = f.box.width * ratio;
+            h = (f.box.height + BAR_H) * ratio;
+            s.transformOrigin = "0 0";
+            s.transform = `scale(${ratio})`;
+            scaled = true;
+            natW = f.box.width;
+            natH = f.box.height + BAR_H;
+          } else if (act !== "defer" && f.box) {
             w = f.box.width;
             h = f.box.height + BAR_H;
           }
@@ -834,12 +856,16 @@ export class WorkspaceCanvas {
       }
       s.left = `${r.x}px`;
       s.top = `${r.y}px`;
-      s.width = `${w}px`;
-      s.height = `${h}px`;
+      s.width = `${scaled ? natW : w}px`;
+      s.height = `${scaled ? natH : h}px`;
       s.zIndex = String(p.z);
       f.drawn = { x: r.x, y: r.y, w, h };
     }
 
+    if (!scaled && s.transform) {
+      s.transform = "";
+      s.transformOrigin = "";
+    }
     if (f.wasCard && !card && pane) pane.scheduleFit({ pinGrid: v.zoom !== 1 });
     f.wasCard = card;
     return unmeasured;
@@ -934,7 +960,9 @@ export class WorkspaceCanvas {
     this.wheelTimer = setTimeout(() => {
       this.wheelTimer = null;
       this.wheeling = false;
-      this.updateLive();
+      if (this.disposed) return;
+      // The one real zoom application of the gesture (tracking frames were only scaled).
+      this.layoutAll();
     }, WHEEL_END_MS);
     this.setView(zoomAt(v, { x: ev.clientX - o.left, y: ev.clientY - o.top }, v.zoom * Math.exp(-ev.deltaY * 0.0015)));
   }
