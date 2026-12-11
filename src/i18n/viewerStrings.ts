@@ -26,6 +26,23 @@ const rows: Readonly<Record<string, readonly string[]>> = {
     "Dieser Ordner ist für die Vorschau zu breit: Legen Sie die Seite in einen eigenen Ordner (nicht Laufwerkswurzel oder Home-Ordner).",
     "Thư mục này quá rộng để xem trước: hãy đặt trang vào thư mục riêng (không phải gốc ổ đĩa hay thư mục chính).",
   ],
+  "image.unsupported": [
+    "This file is too large, or not a picture ymux can show. Opened in your default app.",
+    "이 파일은 너무 크거나 ymux가 표시할 수 없는 이미지입니다. 기본 앱으로 열었습니다.",
+    "このファイルは大きすぎるか、ymux で表示できない画像です。既定のアプリで開きました。",
+    "此文件过大，或不是 ymux 能显示的图片。已用默认应用打开。",
+    "यह फ़ाइल बहुत बड़ी है, या ymux इसे छवि के रूप में नहीं दिखा सकता। इसे डिफ़ॉल्ट ऐप में खोला गया।",
+    "Este archivo es demasiado grande o no es una imagen que ymux pueda mostrar. Se abrió en tu app predeterminada.",
+    "Ce fichier est trop volumineux ou n'est pas une image que ymux peut afficher. Ouvert dans votre application par défaut.",
+    "هذا الملف كبير جدًا أو ليس صورة يمكن لـ ymux عرضها. تم فتحه في التطبيق الافتراضي.",
+    "Este arquivo é grande demais ou não é uma imagem que o ymux consiga mostrar. Aberto no app padrão.",
+    "Файл слишком большой или не является изображением, которое ymux может показать. Открыт в приложении по умолчанию.",
+    "Bu dosya çok büyük ya da ymux'un gösterebileceği bir görüntü değil. Varsayılan uygulamada açıldı.",
+    "Diese Datei ist zu groß oder kein Bild, das ymux anzeigen kann. In der Standard-App geöffnet.",
+    "Tệp này quá lớn hoặc không phải hình ảnh ymux có thể hiển thị. Đã mở bằng ứng dụng mặc định.",
+  ],
+  "fsError.not_image": ["Not a picture ymux can show.", "ymux가 표시할 수 있는 이미지가 아닙니다.", "ymux で表示できる画像ではありません。", "不是 ymux 能显示的图片。", "ymux द्वारा दिखाई जा सकने वाली छवि नहीं है।", "No es una imagen que ymux pueda mostrar.", "Ce n'est pas une image que ymux peut afficher.", "ليست صورة يمكن لـ ymux عرضها.", "Não é uma imagem que o ymux consiga mostrar.", "Это не изображение, которое ymux может показать.", "ymux'un gösterebileceği bir görüntü değil.", "Kein Bild, das ymux anzeigen kann.", "Không phải hình ảnh ymux có thể hiển thị."],
+  "preview.unavailable": ["Preview unavailable: {reason}", "미리보기를 사용할 수 없습니다: {reason}", "プレビューを利用できません: {reason}", "无法预览：{reason}", "पूर्वावलोकन उपलब्ध नहीं: {reason}", "Vista previa no disponible: {reason}", "Aperçu indisponible : {reason}", "المعاينة غير متاحة: {reason}", "Pré-visualização indisponível: {reason}", "Предпросмотр недоступен: {reason}", "Önizleme kullanılamıyor: {reason}", "Vorschau nicht verfügbar: {reason}", "Không thể xem trước: {reason}"],
 };
 
 export const viewerStrings: Record<string, Partial<Record<Lang, string>>> = {};

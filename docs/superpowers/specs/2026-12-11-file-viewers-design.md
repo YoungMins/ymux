@@ -79,6 +79,19 @@ The page is served by a loopback static server in Rust:
   browser panel with `preview_path` asks `html_preview_open` for a fresh URL
   instead of using the stored one.
 
+### Review amendments (2026-12-11)
+- Requests with any path segment starting with `.` are refused (404), so
+  `.git`, `.env`, `.ssh` never leave a served folder. The `..`/`:` rule is now:
+  segments starting with `.` (covers `.` and `..`; `notes..v2.html` is fine),
+  `:` only on Windows.
+- Refused roots also include every ancestor of the home folder and the user's
+  Downloads, Desktop and Documents folders themselves.
+- The served file is opened without following a link and its real path is
+  checked from the handle (TOCTOU); a folder without a trailing slash gets a 301.
+- A refused or failed preview still opens the source with a note; a panel whose
+  `preview_path` cannot be resolved at spawn shows a note.
+- An image that is too large or not a picture opens in the OS default app.
+
 ## Non-goals
 Directory listings, uploads or any write over the server; serving outside the
 opened file's folder; a built-in image editor; rendering HTML without scripts.

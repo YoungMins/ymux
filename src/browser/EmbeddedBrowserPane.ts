@@ -10,6 +10,8 @@ import type { Pane } from "../layout/Pane";
 import { api, fsApi } from "../ipc/bridge";
 import { t, onLangChange } from "../i18n/i18n";
 import { isPopupOpen, registerBlurListener } from "./popupBlur";
+import { previewUnavailableText } from "../preview/previewUrl";
+import { describeFsError } from "../files/FilesPane";
 
 export interface EmbeddedBrowserPaneOptions {
   spec: PaneSpec;
@@ -29,6 +31,10 @@ export class EmbeddedBrowserPane implements Pane {
   private resizeObserver: ResizeObserver;
   private fitRaf: number | null = null;
   private spawned = false;
+  /// The HTML file this panel previews until it has a URL for it (rule 20).
+  private previewPath: string;
+  /// The preview could not be started: a note stands where the page would be.
+  private previewFailed = false;
   private opts: EmbeddedBrowserPaneOptions;
   private cleanupLang: () => void;
   private history: string[] = [];
@@ -46,6 +52,7 @@ export class EmbeddedBrowserPane implements Pane {
     this.id = opts.spec.id;
     this.opts = opts;
     this.url = opts.spec.url?.trim() || "";
+    this.previewPath = opts.spec.preview_path ?? "";
 
     this.element = document.createElement("div");
     this.element.className = "pane browser-pane";
@@ -118,8 +125,18 @@ export class EmbeddedBrowserPane implements Pane {
 
     // A preview panel (rule 20) asks for a fresh URL: the stored one holds a
     // token from an earlier run.
-    const previewUrl = await this.freshPreviewUrl();
+    const preview = await this.freshPreviewUrl();
     if (this.spawned) return;
+    if (preview && "error" in preview) {
+      // Not the start page: say what is wrong where the page would be.
+      this.previewFailed = true;
+      this.placeholder.textContent = previewUnavailableText(preview.error);
+      this.placeholder.style.padding = "12px";
+      this.placeholder.style.color = "var(--fg-muted)";
+      this.placeholder.style.fontSize = "12px";
+      return;
+    }
+    const previewUrl = preview?.url ?? null;
     const initial = previewUrl ?? (this.url
       ? normalizeUrl(this.url) ?? "https://www.bing.com"
       : "https://www.bing.com");
@@ -181,19 +198,28 @@ export class EmbeddedBrowserPane implements Pane {
 
   /// The preview server's URL for this panel's `preview_path`, or null when
   /// it has none or the server refuses (the file moved, its folder is too broad).
-  private async freshPreviewUrl(): Promise<string | null> {
-    const path = this.opts.spec.preview_path;
+  private async freshPreviewUrl(): Promise<{ url: string } | { error: string } | null> {
+    const path = this.previewPath;
     if (!path) return null;
     try {
-      return await fsApi.htmlPreviewOpen(path);
+      return { url: await fsApi.htmlPreviewOpen(path) };
     } catch (e) {
       console.warn("[EmbeddedBrowserPane] preview unavailable", e);
-      return null;
+      return { error: describeFsError(e) };
     }
   }
 
   /// Show `raw` (an http(s) URL) now, as if typed in the address bar.
   navigateTo(raw: string): void {
+    if (this.previewFailed) {
+      // The note stands in for a webview that was never made: start it now.
+      this.previewFailed = false;
+      this.previewPath = "";
+      this.placeholder.textContent = "";
+      this.url = raw;
+      void this.spawn();
+      return;
+    }
     this.navigate(raw);
   }
 

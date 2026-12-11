@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { isPreviewUrl } from "./previewUrl";
+import { isPreviewUrl, previewUnavailableText } from "./previewUrl";
 
 describe("isPreviewUrl", () => {
   it("accepts the server's shape only", () => {
@@ -11,5 +11,11 @@ describe("isPreviewUrl", () => {
     expect(isPreviewUrl("not a url")).toBe(false);
     expect(isPreviewUrl(null)).toBe(false);
     expect(isPreviewUrl("")).toBe(false);
+  });
+});
+
+describe("previewUnavailableText", () => {
+  it("names the reason", () => {
+    expect(previewUnavailableText("too broad")).toBe("Preview unavailable: too broad");
   });
 });

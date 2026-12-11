@@ -1218,6 +1218,11 @@ export class EditorPane implements Pane {
     this.statusPos.textContent = fill(t("editor.cursor"), { line: c.line, col: c.col + 1 });
   }
 
+  /// A non-blocking note in the status line (e.g. "preview unavailable").
+  note(text: string, error = true): void {
+    this.say(text, error);
+  }
+
   private say(text: string, error = false): void {
     if (this.statusTimer !== null) clearTimeout(this.statusTimer);
     this.statusMsg.textContent = text;

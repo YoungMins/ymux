@@ -11,9 +11,11 @@
 //! * the first URL segment is a 128-bit CSPRNG token naming one root folder;
 //! * `Host` must be exactly `127.0.0.1:<port>` (DNS rebinding);
 //! * GET and HEAD only; no listings, no writes, no CORS headers;
-//! * the decoded path may not contain `..`, NUL, `\`, `:` or an empty segment,
-//!   and the canonical result must stay inside the canonical root
-//!   (`fsx::is_within`, rule 15), so a symlink out of the root is refused;
+//! * the decoded path may not contain NUL, `\`, an empty segment, a segment
+//!   starting with `.` (`.git`, `.env`, `..`), or (Windows) `:`; the canonical
+//!   result must stay inside the canonical root (`fsx::is_within`, rule 15),
+//!   and the file is then opened without following a link and its real path
+//!   read back from the handle (rule 17), so a swap after the check fails;
 //! * bounded in time (head and whole connection), in connections and in file
 //!   size; nothing in the path may panic.
 
@@ -27,6 +29,7 @@ use std::time::{Duration, Instant};
 
 use uuid::Uuid;
 
+use crate::attach::{open_plain_leaf, plain_path, real_path_of};
 use crate::fsx;
 use crate::hook_http::{bind_loopback, parse_head, remaining, tokens_equal, ConnSlot, RequestHead};
 
@@ -68,6 +71,8 @@ pub enum OpenError {
     TooBroad,
     /// The server could not start.
     Server,
+    /// The file's own name is one the server would refuse to serve.
+    BadName,
 }
 
 // ---------------------------------------------------------------------------
@@ -115,13 +120,23 @@ impl Roots {
     }
 }
 
-/// Is `root` (canonical) too broad to expose: a filesystem root, or the home
-/// folder itself?
-pub fn is_refused_root(root: &Path, home: Option<&Path>) -> bool {
+/// Is `root` (canonical) too broad to expose: a filesystem root, the home
+/// folder or any folder above it (`C:\Users`, `/home`), or one of `folders`
+/// (Downloads, Desktop, Documents) itself? Their subfolders are fine.
+pub fn is_refused_root(root: &Path, home: Option<&Path>, folders: &[PathBuf]) -> bool {
     if root.parent().is_none() {
         return true;
     }
-    home.is_some_and(|h| ypath::same_path(&root.to_string_lossy(), &h.to_string_lossy()))
+    let key = root.to_string_lossy();
+    if let Some(h) = home {
+        // `root` is home or an ancestor of it.
+        if fsx::is_within(&key, &h.to_string_lossy()) {
+            return true;
+        }
+    }
+    folders
+        .iter()
+        .any(|f| ypath::same_path(&key, &f.to_string_lossy()))
 }
 
 // ---------------------------------------------------------------------------
@@ -161,17 +176,22 @@ pub fn percent_encode(s: &str) -> String {
 }
 
 /// The decoded relative path (`/`-separated, may be empty or end in `/`), or
-/// `None` when it could escape or name something odd.
+/// `None` when it could escape, reach a dot-file or name something odd. Any
+/// segment starting with `.` is refused (`.git`, `.env`, `.ssh`, and so `.`
+/// and `..`); `:` only on Windows, where it is a drive or a stream.
 pub fn clean_rel(rest: &str) -> Option<String> {
     let decoded = String::from_utf8(percent_decode(rest)?).ok()?;
-    if decoded.contains(['\0', '\\', ':']) || decoded.contains("..") {
+    if decoded.contains(['\0', '\\']) || (cfg!(windows) && decoded.contains(':')) {
         return None;
     }
     let trimmed = decoded.strip_suffix('/').unwrap_or(&decoded);
-    if trimmed.split('/').any(|seg| seg.is_empty()) && !trimmed.is_empty() {
+    if !trimmed.is_empty()
+        && trimmed
+            .split('/')
+            .any(|seg| seg.is_empty() || seg.starts_with('.'))
+    {
         return None;
     }
-    // A leading `/` would be an empty first segment, caught above.
     Some(decoded)
 }
 
@@ -211,8 +231,15 @@ pub fn content_type(path: &Path) -> &'static str {
 pub enum Decision {
     /// Answer this status with an empty body.
     Status(u16),
-    /// Serve this file (canonical, inside its root, regular, size checked).
-    File { path: PathBuf, head_only: bool },
+    /// A folder asked for without its trailing slash: 301 to this path.
+    Redirect(String),
+    /// Serve this file (canonical, inside `root`). The caller still opens it
+    /// with [`open_verified`], which is the check that holds.
+    File {
+        path: PathBuf,
+        root: PathBuf,
+        head_only: bool,
+    },
 }
 
 /// The whole decision for one request head. `port` is the listener's.
@@ -225,8 +252,14 @@ pub fn decide(head: &RequestHead, port: u16, roots: &Roots) -> Decision {
     if head.header("host") != Some(format!("127.0.0.1:{port}").as_str()) {
         return Decision::Status(403);
     }
-    let target = head.path.split(['?', '#']).next().unwrap_or("");
-    let Some(target) = target.strip_prefix('/') else {
+    let (path_part, query) = match head.path.find(['?', '#']) {
+        Some(i) => (
+            &head.path[..i],
+            head.path[i..].split('#').next().unwrap_or(""),
+        ),
+        None => (head.path.as_str(), ""),
+    };
+    let Some(target) = path_part.strip_prefix('/') else {
         return Decision::Status(404);
     };
     let (token, rest) = target.split_once('/').unwrap_or((target, ""));
@@ -237,20 +270,28 @@ pub fn decide(head: &RequestHead, port: u16, roots: &Roots) -> Decision {
         return Decision::Status(404);
     };
     match resolve(&root, &rel) {
-        Ok(path) => Decision::File { path, head_only },
+        Ok((_, true)) if !path_part.ends_with('/') => {
+            Decision::Redirect(format!("{path_part}/{query}"))
+        }
+        Ok((path, _)) => Decision::File {
+            path,
+            root,
+            head_only,
+        },
         Err(status) => Decision::Status(status),
     }
 }
 
 /// Join `rel` to `root`, canonicalise and check containment, folder ->
-/// `index.html`, regular file, size cap.
-fn resolve(root: &Path, rel: &str) -> Result<PathBuf, u16> {
+/// `index.html`, regular file, size cap. The flag says a folder was asked for.
+fn resolve(root: &Path, rel: &str) -> Result<(PathBuf, bool), u16> {
     let mut path = fs::canonicalize(root.join(rel)).map_err(|_| 404u16)?;
     let inside = |p: &Path| fsx::is_within(&root.to_string_lossy(), &p.to_string_lossy());
     if !inside(&path) {
         return Err(404);
     }
-    if path.is_dir() {
+    let was_dir = path.is_dir();
+    if was_dir {
         path = fs::canonicalize(path.join("index.html")).map_err(|_| 404u16)?;
         if !inside(&path) {
             return Err(404);
@@ -263,13 +304,37 @@ fn resolve(root: &Path, rel: &str) -> Result<PathBuf, u16> {
     if md.len() > MAX_FILE {
         return Err(413);
     }
-    Ok(path)
+    Ok((path, was_dir))
+}
+
+/// Open `path` for serving: without following a link at the leaf, as a plain
+/// regular file with one hard link, whose real path, read back from the open
+/// handle, is still inside `root` (rule 17). What is read is this handle, so a
+/// swap of the path after [`decide`] cannot change what is served.
+pub fn open_verified(path: &Path, root: &Path) -> Result<(fs::File, u64), u16> {
+    let Ok(Some(file)) = open_plain_leaf(path) else {
+        return Err(404);
+    };
+    let real = real_path_of(&file).map_err(|_| 404u16)?;
+    // `real` is spelled without the `\\?\` prefix the canonical root carries.
+    if !fsx::is_within(&plain_path(&root.to_string_lossy()), &real) {
+        return Err(404);
+    }
+    let md = file.metadata().map_err(|_| 404u16)?;
+    if !md.is_file() {
+        return Err(404);
+    }
+    if md.len() > MAX_FILE {
+        return Err(413);
+    }
+    Ok((file, md.len()))
 }
 
 fn reason(status: u16) -> &'static str {
     match status {
         200 => "OK",
         403 => "Forbidden",
+        301 => "Moved Permanently",
         404 => "Not Found",
         405 => "Method Not Allowed",
         413 => "Content Too Large",
@@ -284,6 +349,15 @@ pub fn status_response(status: u16) -> String {
         "HTTP/1.1 {status} {}\r\nContent-Length: 0\r\nCache-Control: no-store\r\n\
          X-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
         reason(status)
+    )
+}
+
+/// A 301 to `location` (a same-origin path).
+pub fn redirect_response(location: &str) -> String {
+    format!(
+        "HTTP/1.1 301 Moved Permanently\r\nLocation: {location}\r\nContent-Length: 0\r\n\
+         Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n\
+         Connection: close\r\n\r\n"
     )
 }
 
@@ -355,26 +429,33 @@ impl PreviewServer {
         &self.roots
     }
 
-    /// The URL that shows `html` (a path), registering its folder.
-    pub fn open(&self, html: &str, home: Option<&Path>) -> Result<String, OpenError> {
+    /// The URL that shows `html` (a path), registering its folder. `home` and
+    /// `folders` feed [`is_refused_root`]. The URL is always one this server
+    /// would serve: a file name it would refuse is [`OpenError::BadName`].
+    pub fn open(
+        &self,
+        html: &str,
+        home: Option<&Path>,
+        folders: &[PathBuf],
+    ) -> Result<String, OpenError> {
         let file = fs::canonicalize(html).map_err(|_| OpenError::NotAFile)?;
         if !fs::metadata(&file).map(|m| m.is_file()).unwrap_or(false) {
             return Err(OpenError::NotAFile);
         }
         let root = file.parent().ok_or(OpenError::TooBroad)?.to_path_buf();
-        if is_refused_root(&root, home) {
+        if is_refused_root(&root, home, folders) {
             return Err(OpenError::TooBroad);
         }
         let name = file
             .file_name()
             .ok_or(OpenError::NotAFile)?
             .to_string_lossy();
+        let encoded = percent_encode(&name);
+        if clean_rel(&encoded).is_none() {
+            return Err(OpenError::BadName);
+        }
         let token = self.roots.register(&root);
-        Ok(format!(
-            "http://127.0.0.1:{}/{token}/{}",
-            self.port,
-            percent_encode(&name)
-        ))
+        Ok(format!("http://127.0.0.1:{}/{token}/{encoded}", self.port))
     }
 }
 
@@ -447,7 +528,16 @@ fn handle(
     };
     match decide(&head, port, roots) {
         Decision::Status(s) => answer(&mut stream, s, total_by),
-        Decision::File { path, head_only } => send_file(&mut stream, &path, head_only, total_by),
+        Decision::Redirect(to) => {
+            write_by(&mut stream, redirect_response(&to).as_bytes(), total_by)?;
+            let _ = stream.shutdown(std::net::Shutdown::Write);
+            Ok(())
+        }
+        Decision::File {
+            path,
+            root,
+            head_only,
+        } => send_file(&mut stream, &path, &root, head_only, total_by),
     }
 }
 
@@ -460,16 +550,14 @@ fn answer(stream: &mut TcpStream, status: u16, deadline: Instant) -> io::Result<
 fn send_file(
     stream: &mut TcpStream,
     path: &Path,
+    root: &Path,
     head_only: bool,
     deadline: Instant,
 ) -> io::Result<()> {
-    let Ok(mut f) = fs::File::open(path) else {
-        return answer(stream, 404, deadline);
+    let (mut f, len) = match open_verified(path, root) {
+        Ok(v) => v,
+        Err(status) => return answer(stream, status, deadline),
     };
-    let len = f.metadata()?.len();
-    if len > MAX_FILE {
-        return answer(stream, 413, deadline);
-    }
     write_by(stream, file_head(path, len).as_bytes(), deadline)?;
     if !head_only {
         let mut chunk = [0u8; 64 * 1024];
@@ -574,20 +662,57 @@ mod tests {
             "a%5Cb",
             "%00",
             "a%00b",
-            "C:/x",
-            "C%3A/x",
-            "a/b:stream",
             "//x",
             "a//b",
             "..",
             "x/%2e%2e",
+            ".",
+            "./a",
         ] {
             assert!(clean_rel(bad).is_none(), "{bad}");
         }
         // Invalid UTF-8 after decoding.
         assert!(clean_rel("%FF").is_none());
-        for ok in ["", "a.css", "sub/", "sub/p.js", "a%20b.js"] {
+        for ok in [
+            "",
+            "a.css",
+            "sub/",
+            "sub/p.js",
+            "a%20b.js",
+            "notes..v2.html",
+            "a..b/c.js",
+            "한글.html",
+        ] {
             assert!(clean_rel(ok).is_some(), "{ok}");
+        }
+    }
+
+    #[test]
+    fn dot_segments_are_refused_so_dot_files_never_leak() {
+        for bad in [
+            ".git/config",
+            ".env",
+            "sub/.env",
+            "%2egit/HEAD",
+            ".ssh/id_rsa",
+            "a/.hidden/b",
+            ".well-known/x",
+        ] {
+            assert!(clean_rel(bad).is_none(), "{bad}");
+        }
+        let f = fixture();
+        fs::create_dir_all(f.site.join(".git")).unwrap();
+        fs::write(f.site.join(".git").join("config"), "x").unwrap();
+        fs::write(f.site.join(".env"), "SECRET=1").unwrap();
+        assert_eq!(get(&f, ".git/config"), Decision::Status(404));
+        assert_eq!(get(&f, ".env"), Decision::Status(404));
+        assert_eq!(get(&f, "%2eenv"), Decision::Status(404));
+    }
+
+    #[test]
+    fn colon_is_refused_only_on_windows() {
+        for p in ["C:/x", "C%3A/x", "a/b:stream"] {
+            assert_eq!(clean_rel(p).is_none(), cfg!(windows), "{p}");
         }
     }
 
@@ -604,7 +729,10 @@ mod tests {
     #[test]
     fn serves_a_file_a_folder_index_and_never_a_listing() {
         let f = fixture();
-        let Decision::File { path, head_only } = get(&f, "a.css") else {
+        let Decision::File {
+            path, head_only, ..
+        } = get(&f, "a.css")
+        else {
             panic!("a.css")
         };
         assert_eq!(path, f.site.join("a.css"));
@@ -615,7 +743,19 @@ mod tests {
             panic!("sub/")
         };
         assert_eq!(path, f.site.join("sub").join("index.html"));
-        assert!(matches!(get(&f, "sub"), Decision::File { .. }));
+        // A folder without its slash is redirected, so relative URLs resolve.
+        assert_eq!(
+            get(&f, "sub"),
+            Decision::Redirect(format!("/{}/sub/", f.token))
+        );
+        let q = decide(
+            &head("GET", &format!("/{}/sub?x=1", f.token), HOST),
+            PORT,
+            &f.roots,
+        );
+        assert_eq!(q, Decision::Redirect(format!("/{}/sub/?x=1", f.token)));
+        // A folder without index.html is not redirected into a 404 loop.
+        assert_eq!(get(&f, "empty"), Decision::Status(404));
         // A folder without an index is a 404, not a listing.
         assert_eq!(get(&f, "empty/"), Decision::Status(404));
         assert_eq!(get(&f, "missing.js"), Decision::Status(404));
@@ -740,11 +880,30 @@ mod tests {
 
         assert!(is_refused_root(
             Path::new(if cfg!(windows) { "C:\\" } else { "/" }),
-            None
+            None,
+            &[]
         ));
-        assert!(is_refused_root(&f.site, Some(&f.site)));
-        assert!(!is_refused_root(&f.site, Some(f.site.parent().unwrap())));
-        assert!(!is_refused_root(&f.site, None));
+        // Home itself, and every ancestor of home.
+        assert!(is_refused_root(&f.site, Some(&f.site), &[]));
+        assert!(is_refused_root(&f.site, Some(&f.site.join("sub")), &[]));
+        assert!(is_refused_root(
+            f.site.parent().unwrap(),
+            Some(&f.site.join("sub")),
+            &[]
+        ));
+        // A subfolder of home is fine; so is a sibling.
+        assert!(!is_refused_root(&f.site.join("sub"), Some(&f.site), &[]));
+        // Downloads/Desktop/Documents themselves, not their subfolders.
+        let dl = vec![f.site.join("sub")];
+        assert!(is_refused_root(&f.site.join("sub"), None, &dl));
+        assert!(!is_refused_root(&f.site, None, &dl));
+        fs::create_dir_all(f.site.join("sub").join("proj")).unwrap();
+        assert!(!is_refused_root(
+            &f.site.join("sub").join("proj"),
+            None,
+            &dl
+        ));
+        assert!(!is_refused_root(&f.site, None, &[]));
     }
 
     #[test]
@@ -754,13 +913,13 @@ mod tests {
         let server = PreviewServer::serve(listener, LIMITS).unwrap();
         let html = f.site.join("my page.html");
         fs::write(&html, "x").unwrap();
-        let url = server.open(&html.to_string_lossy(), None).unwrap();
+        let url = server.open(&html.to_string_lossy(), None, &[]).unwrap();
         let prefix = format!("http://127.0.0.1:{}/", server.port());
         assert!(url.starts_with(&prefix), "{url}");
         assert!(url.ends_with("/my%20page.html"), "{url}");
         // Same folder, same token.
         let again = server
-            .open(&f.site.join("index.html").to_string_lossy(), None)
+            .open(&f.site.join("index.html").to_string_lossy(), None, &[])
             .unwrap();
         assert_eq!(
             url.rsplit_once('/').unwrap().0,
@@ -768,15 +927,15 @@ mod tests {
         );
         // Home folder itself is refused.
         assert_eq!(
-            server.open(&html.to_string_lossy(), Some(&f.site)),
+            server.open(&html.to_string_lossy(), Some(&f.site), &[]),
             Err(OpenError::TooBroad)
         );
         assert_eq!(
-            server.open(&f.site.to_string_lossy(), None),
+            server.open(&f.site.to_string_lossy(), None, &[]),
             Err(OpenError::NotAFile)
         );
         assert_eq!(
-            server.open(&f.site.join("none.html").to_string_lossy(), None),
+            server.open(&f.site.join("none.html").to_string_lossy(), None, &[]),
             Err(OpenError::NotAFile)
         );
     }
@@ -805,7 +964,7 @@ mod tests {
         let server = PreviewServer::serve(bind_loopback(0).unwrap(), LIMITS).unwrap();
         let port = server.port();
         let url = server
-            .open(&f.site.join("index.html").to_string_lossy(), None)
+            .open(&f.site.join("index.html").to_string_lossy(), None, &[])
             .unwrap();
         let path = url
             .strip_prefix(&format!("http://127.0.0.1:{port}"))
@@ -898,5 +1057,93 @@ mod tests {
             }
         }
         assert!(parse_head(b"GET /\xff HTTP/1.1").is_none());
+    }
+
+    #[test]
+    fn open_verified_checks_the_handle_not_the_path() {
+        let f = fixture();
+        let (mut file, len) = open_verified(&f.site.join("a.css"), &f.site).unwrap();
+        let mut body = String::new();
+        file.read_to_string(&mut body).unwrap();
+        assert_eq!((body.as_str(), len), ("body{}", 6));
+        // A real file outside the root, named directly: refused.
+        assert_eq!(open_verified(&f.outside, &f.site).unwrap_err(), 404);
+        // A folder, a missing file.
+        assert_eq!(
+            open_verified(&f.site.join("sub"), &f.site).unwrap_err(),
+            404
+        );
+        assert_eq!(
+            open_verified(&f.site.join("nope"), &f.site).unwrap_err(),
+            404
+        );
+    }
+
+    /// The path `decide` approved is swapped for a link to a file outside the
+    /// root before the open: the no-follow open refuses it.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_swapped_in_after_the_decision_is_refused() {
+        let f = fixture();
+        let Decision::File { path, root, .. } = get(&f, "a.css") else {
+            panic!("a.css")
+        };
+        fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink(&f.outside, &path).unwrap();
+        assert_eq!(open_verified(&path, &root).unwrap_err(), 404);
+    }
+
+    #[test]
+    fn open_refuses_a_file_name_the_server_would_refuse() {
+        let f = fixture();
+        let server = PreviewServer::serve(bind_loopback(0).unwrap(), LIMITS).unwrap();
+        let dot = f.site.join(".hidden.html");
+        fs::write(&dot, "x").unwrap();
+        assert_eq!(
+            server.open(&dot.to_string_lossy(), None, &[]),
+            Err(OpenError::BadName)
+        );
+        // `..` inside a name is fine, and the URL it yields is servable.
+        let ok = f.site.join("notes..v2.html");
+        fs::write(&ok, "v2").unwrap();
+        let url = server.open(&ok.to_string_lossy(), None, &[]).unwrap();
+        let path = url
+            .strip_prefix(&format!("http://127.0.0.1:{}", server.port()))
+            .unwrap();
+        let (head, body) = exchange(
+            server.port(),
+            &format!(
+                "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n\r\n",
+                server.port()
+            ),
+        );
+        assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+        assert_eq!(body, b"v2");
+    }
+
+    #[test]
+    fn a_folder_without_its_slash_redirects_over_a_real_socket() {
+        let f = fixture();
+        let server = PreviewServer::serve(bind_loopback(0).unwrap(), LIMITS).unwrap();
+        let url = server
+            .open(&f.site.join("index.html").to_string_lossy(), None, &[])
+            .unwrap();
+        let token = url.split('/').nth(3).unwrap().to_string();
+        let port = server.port();
+        let (head, _) = exchange(
+            port,
+            &format!("GET /{token}/sub HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"),
+        );
+        assert!(head.starts_with("HTTP/1.1 301"), "{head}");
+        assert!(
+            head.contains(&format!("Location: /{token}/sub/\r\n")),
+            "{head}"
+        );
+        let (head, body) = exchange(
+            port,
+            &format!("GET /{token}/sub/ HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"),
+        );
+        assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+        assert_eq!(body, b"sub");
     }
 }

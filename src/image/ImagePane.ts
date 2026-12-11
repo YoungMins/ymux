@@ -2,7 +2,7 @@
 // the guarded `fs_read_image` command and are shown through a blob: URL
 // (CSP `img-src blob:`), revoked whenever the image changes or the panel
 // closes. An SVG shows through <img>, which runs no script.
-import { fsApi } from "../ipc/bridge";
+import { errorKind, fsApi } from "../ipc/bridge";
 import { t } from "../i18n/i18n";
 import type { Pane } from "../layout/Pane";
 import type { Uuid } from "../types";
@@ -18,6 +18,9 @@ export interface ImagePaneOptions {
   onFocus?: () => void;
   /// The panel now shows another file (viewer reuse); the host persists it.
   onPathChange?: (path: string) => void;
+  /// The file is too large or not a picture ymux shows: the host opens it in
+  /// the OS default app, as a double-click on a binary file always did.
+  onUnsupported?: (path: string) => void;
 }
 
 export class ImagePane implements Pane {
@@ -114,7 +117,13 @@ export class ImagePane implements Pane {
       this.note.hidden = true;
     } catch (e) {
       if (this.disposed || mine !== this.seq) return;
-      this.show(`${t("image.failed")} ${describeFsError(e)}`);
+      const kind = errorKind(e);
+      if (kind === "too_large" || kind === "not_image") {
+        this.show(t("image.unsupported"));
+        this.opts.onUnsupported?.(this.path);
+      } else {
+        this.show(`${t("image.failed")} ${describeFsError(e)}`);
+      }
     }
   }
 

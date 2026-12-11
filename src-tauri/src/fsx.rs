@@ -170,13 +170,16 @@ pub fn sniff_image(bytes: &[u8], svg_ext: bool) -> Option<&'static str> {
         return Some("image/avif");
     }
     if svg_ext {
-        let text = std::str::from_utf8(&h[..h.len().min(64 * 1024)])
-            .ok()
-            .or_else(|| {
-                // A cut inside a multi-byte character is still text.
-                let cut = &h[..h.len().min(64 * 1024)];
-                std::str::from_utf8(&cut[..cut.len().saturating_sub(3)]).ok()
-            })?;
+        // Only the first 64 KiB are read; a cut inside a multi-byte character
+        // is still text, so decode up to the last whole one.
+        let cut = &h[..h.len().min(64 * 1024)];
+        let text = match std::str::from_utf8(cut) {
+            Ok(t) => t,
+            Err(e) if e.error_len().is_none() => {
+                std::str::from_utf8(&cut[..e.valid_up_to()]).ok()?
+            }
+            Err(_) => return None,
+        };
         let t = text.trim_start_matches('\u{feff}').trim_start();
         if (t.starts_with("<?xml")
             || t.starts_with("<svg")
@@ -442,5 +445,29 @@ mod tests {
         assert_eq!(sniff_image(b"<?xml version=\"1.0\"?><html/>", true), None);
         assert_eq!(sniff_image(b"hello <svg", true), None);
         assert_eq!(sniff_image(&[0xFF, 0xFE, 0, 1], true), None);
+    }
+
+    /// The 64 KiB read can end inside a character: CJK text around the cut
+    /// must not make a valid SVG look binary, but genuinely bad bytes must.
+    #[test]
+    fn sniff_image_svg_survives_a_cut_inside_a_character() {
+        let head = "<svg xmlns='x'><text>";
+        for pad in 0..4 {
+            let mut doc = head.to_string() + &"a".repeat(pad);
+            while doc.len() < 64 * 1024 + 8 {
+                doc.push('한');
+            }
+            doc.push_str("</text></svg>");
+            assert_eq!(
+                sniff_image(doc.as_bytes(), true),
+                Some("image/svg+xml"),
+                "pad {pad}"
+            );
+        }
+        // A bad byte inside the window is not text.
+        let mut bad = b"<svg>".to_vec();
+        bad.push(0xFF);
+        bad.extend_from_slice(&[b'a'; 100]);
+        assert_eq!(sniff_image(&bad, true), None);
     }
 }

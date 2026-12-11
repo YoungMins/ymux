@@ -1205,17 +1205,28 @@ The page's JavaScript runs, so the server is the boundary:
 - **A token per root.** `html_preview_open(path)` (guarded, rule 16) registers
   the file's canonical parent folder under a 128-bit CSPRNG token (the same
   folder reuses it) and returns `http://127.0.0.1:<port>/<token>/<name>`.
-  Lookup compares every token in constant time. A filesystem root and the home
-  folder itself are refused (`YmuxError::TooBroad`, kind `too_broad`).
+  Lookup compares every token in constant time. Refused as roots
+  (`YmuxError::TooBroad`, kind `too_broad`): a filesystem root, the home folder
+  and every folder above it (`C:\Users`, `/home`), and the user's Downloads,
+  Desktop and Documents folders themselves (their subfolders are fine). A file
+  whose own name the server would refuse (`.hidden.html`) is refused at open, so
+  a returned URL is always servable.
 - **`decide` is the whole policy.** GET/HEAD only (405); `Host` exactly
   `127.0.0.1:<port>` (403, DNS rebinding); unknown token 404; the percent-decoded
-  rest may contain no `..`, NUL, `\`, `:` or empty segment; the joined path is
-  canonicalised and must be inside the canonical root (`fsx::is_within`, rule 15)
-  and a regular file, so a symlink out of the root is refused; a folder serves
-  its `index.html`, never a listing; over 64 MiB is 413. Responses carry
-  `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and no CORS
-  headers. Bounded like rule 13: 3 s for the head, 60 s per connection, 32
-  connections, nothing may panic. No write path exists; keep it that way.
+  rest may contain no NUL, `\`, empty segment, or segment starting with `.`
+  (`.git`, `.env`, `.ssh`, `..`: a served page must not read a project's
+  dot-files), and no `:` on Windows; the joined path is canonicalised and must
+  be inside the canonical root (`fsx::is_within`, rule 15) and a regular file; a
+  folder serves its `index.html` (a folder without the trailing slash gets a
+  301 to it), never a listing; over 64 MiB is 413. **The check that holds is
+  `open_verified`** (rule 17's pattern): the canonical leaf is opened without
+  following a link (`attach::open_plain_leaf`, one hard link), its real path is
+  read back from the handle (`attach::real_path_of`) and must still be inside
+  the root, and the bytes sent come from that handle, so a path swapped after
+  `decide` cannot leak a file. Responses carry `Cache-Control: no-store`,
+  `X-Content-Type-Options: nosniff` and no CORS headers. Bounded like rule 13:
+  3 s for the head, 60 s per connection, 32 connections, nothing may panic. No
+  write path exists; keep it that way.
 - **The page is not ymux.** Its origin `http://127.0.0.1:<port>` is not an
   allowed origin and its webview is not `main`, so `guard_local` refuses all its
   `invoke`s (`the_preview_servers_origin_is_never_local` pins the origin half).
@@ -1224,11 +1235,15 @@ The page's JavaScript runs, so the server is the boundary:
 - **Live reload** is the page's: `EditorPane.onSaved` ->
   `WorkspaceManager.reloadPreviewsOf` reloads every preview panel whose HTML
   file's folder holds the saved file (`fs_paths_within`). Navigating a preview
-  panel to a non-preview URL clears its `preview_path`.
+  panel to a non-preview URL clears its `preview_path`. A refused or failed
+  preview still opens the source in the editor, with a note; a panel whose
+  `preview_path` cannot be resolved at spawn shows the note instead of a page.
 - **Images** (`pane_kind: "image"`, `file_path`) come from `fs_read_image`
   (guarded; regular file, at most 32 MiB, type by signature via
   `fsx::sniff_image`, `.svg` by text) as bytes into a `blob:` URL (CSP
-  `img-src 'self' blob: data:`), revoked on change and dispose.
+  `img-src 'self' blob: data:`), revoked on change and dispose. A file that is
+  too large (`too_large`) or not a picture (`not_image`) goes to the OS default
+  app, as any binary file does.
 
 ## TDD / Testing
 

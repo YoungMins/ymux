@@ -87,6 +87,10 @@ pub enum YmuxError {
     #[error("too broad to preview: {0}")]
     TooBroad(String),
 
+    /// `fs_read_image` was given a file that is not a picture ymux shows.
+    #[error("not an image: {0}")]
+    NotAnImage(String),
+
     #[error("{0}")]
     Other(String),
 }
@@ -115,6 +119,7 @@ impl YmuxError {
             YmuxError::NotARepo(_) => "not_a_repo",
             YmuxError::Forbidden(_) => "forbidden",
             YmuxError::TooBroad(_) => "too_broad",
+            YmuxError::NotAnImage(_) => "not_image",
             YmuxError::Other(_) => "other",
         }
     }

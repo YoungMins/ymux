@@ -2,7 +2,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const readImage = vi.fn();
-vi.mock("../ipc/bridge", () => ({ fsApi: { readImage: (p: string) => readImage(p) } }));
+vi.mock("../ipc/bridge", () => ({
+  fsApi: { readImage: (p: string) => readImage(p) },
+  errorKind: (e: unknown) => (e as { kind?: string }).kind ?? "other",
+}));
 vi.mock("../files/FilesPane", () => ({ describeFsError: (e: unknown) => String((e as Error).message ?? e) }));
 
 import { ImagePane } from "./ImagePane";
@@ -80,6 +83,22 @@ describe("ImagePane blob URL lifecycle", () => {
     p.dispose();
     late(bytes(3));
     await pending;
+    expect(live.size).toBe(0);
+  });
+
+  it("too large or not-an-image falls back to the OS app with image wording", async () => {
+    const seen: string[] = [];
+    const p = new ImagePane({ id: "i", filePath: "/big.png", onUnsupported: (x) => seen.push(x) });
+    readImage.mockRejectedValueOnce(Object.assign(new Error("x"), { kind: "too_large" }));
+    await p.spawn();
+    readImage.mockRejectedValueOnce(Object.assign(new Error("x"), { kind: "not_image" }));
+    await p.load();
+    expect(seen).toEqual(["/big.png", "/big.png"]);
+    expect(p.element.querySelector(".image-pane__note")!.textContent).toContain("default app");
+    // Other failures are shown, not handed to the OS.
+    readImage.mockRejectedValueOnce(Object.assign(new Error("gone"), { kind: "not_found" }));
+    await p.load();
+    expect(seen.length).toBe(2);
     expect(live.size).toBe(0);
   });
 

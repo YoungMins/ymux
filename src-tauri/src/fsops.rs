@@ -653,12 +653,27 @@ pub(crate) mod imp {
         use crate::static_http::{self, OpenError};
         let server =
             static_http::global().map_err(|e| YmuxError::Other(format!("preview server: {e}")))?;
-        let home = dirs::home_dir().and_then(|h| std::fs::canonicalize(h).ok());
-        server.open(path, home.as_deref()).map_err(|e| match e {
-            OpenError::NotAFile => YmuxError::NotFound(path.to_string()),
-            OpenError::TooBroad => YmuxError::TooBroad(path.to_string()),
-            OpenError::Server => YmuxError::Other("preview server unavailable".into()),
-        })
+        let canon = |p: Option<std::path::PathBuf>| p.and_then(|p| std::fs::canonicalize(p).ok());
+        let home = canon(dirs::home_dir());
+        // Downloads, Desktop and Documents themselves are too broad too.
+        let folders: Vec<_> = [
+            dirs::download_dir(),
+            dirs::desktop_dir(),
+            dirs::document_dir(),
+        ]
+        .into_iter()
+        .filter_map(canon)
+        .collect();
+        server
+            .open(path, home.as_deref(), &folders)
+            .map_err(|e| match e {
+                OpenError::NotAFile => YmuxError::NotFound(path.to_string()),
+                OpenError::TooBroad => YmuxError::TooBroad(path.to_string()),
+                OpenError::Server => YmuxError::Other("preview server unavailable".into()),
+                OpenError::BadName => YmuxError::Other(format!(
+                    "{path}: the preview server does not serve this file name"
+                )),
+            })
     }
 
     /// A whole image file for the image panel: a regular file of at most
@@ -685,7 +700,7 @@ pub(crate) mod imp {
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("svg"));
         if fsx::sniff_image(&buf, svg).is_none() {
-            return Err(YmuxError::Other(format!("{path} is not an image")));
+            return Err(YmuxError::NotAnImage(path.to_string()));
         }
         Ok(buf)
     }
@@ -1830,6 +1845,7 @@ mod tests {
         let f = std::fs::File::create(&big).unwrap();
         f.set_len(fsx::MAX_IMAGE_BYTES + 1).unwrap();
         assert_eq!(imp::read_image(&big).unwrap_err().kind(), "too_large");
+        assert_eq!(imp::read_image(&fake).unwrap_err().kind(), "not_image");
     }
 
     #[test]

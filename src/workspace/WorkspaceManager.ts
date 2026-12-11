@@ -27,11 +27,11 @@ import { TerminalPane, type PendingPromptState } from "../terminal/TerminalPane"
 import { clampFontSize, DEFAULT_FONT_SIZE } from "./fontSize";
 import { BrowserPane } from "../browser/BrowserPane";
 import { EmbeddedBrowserPane } from "../browser/EmbeddedBrowserPane";
-import { FilesPane } from "../files/FilesPane";
+import { FilesPane, describeFsError } from "../files/FilesPane";
 import { baseName, parentPath } from "../files/fileModel";
 import { EditorPane } from "../editor/EditorPane";
 import { ImagePane } from "../image/ImagePane";
-import { isPreviewUrl } from "../preview/previewUrl";
+import { isPreviewUrl, previewUnavailableText } from "../preview/previewUrl";
 import { NotePane } from "../note/NotePane";
 import { clipNoteText, noteTitle } from "../note/noteModel";
 import { browserLegacyStore, importLegacyNotes, removeLegacyKeys } from "../note/legacyNotes";
@@ -1004,6 +1004,8 @@ export class WorkspaceManager {
           });
           this.refreshTabChrome();
         },
+        // Too large or not a picture: the OS app, as for any binary file.
+        onUnsupported: (path) => void fsApi.openDefault(path).catch(() => {}),
       });
     }
     if (spec.pane_kind === "browser") {
@@ -1568,19 +1570,24 @@ export class WorkspaceManager {
     if (!path) return;
     const target = this.viewerTarget(anchorId);
     if (!target) return;
-    const { ws, targetId } = target;
+    await this.openEditorViewer(path, target.ws, target.targetId);
+  }
+
+  /// The editor viewer of `targetId` in `ws` shows `path`. Resolves to that
+  /// editor panel's id, or null when nothing was opened (the user kept an
+  /// unsaved buffer, or the panel could not be added).
+  private async openEditorViewer(path: string, ws: Workspace, targetId: Uuid): Promise<Uuid | null> {
     const reuse = this.viewerToReuse(ws, targetId, "editor");
     if (reuse instanceof EditorPane) {
       // Show the panel first, so the unsaved-changes prompt (if any) is asked
       // over the buffer it is about.
       await this.focusPane(reuse.id);
-      await reuse.openFile(path);
-      return;
+      return (await reuse.openFile(path)) ? reuse.id : null;
     }
     const spec = newPane("", null);
     spec.pane_kind = "editor";
     spec.file_path = path;
-    await this.insertViewer(ws, targetId, "editor", spec, "viewer panel spawn failed");
+    return (await this.insertViewer(ws, targetId, "editor", spec, "viewer panel spawn failed")) ? spec.id : null;
   }
 
   /// An image from a files pane (double-click / Enter): shown in the image
@@ -1605,15 +1612,27 @@ export class WorkspaceManager {
   /// An HTML file from a files pane: its source in the editor panel and, to the
   /// editor's right, a browser panel showing the page through the loopback
   /// preview server (rule 20), scripts running. Both are reused per anchor.
-  /// Rejects (before opening anything) when the server refuses the file's
-  /// folder, so the files pane can say why.
+  /// The workspace and anchor are fixed up front: nothing is inserted anywhere
+  /// else if the user switches meanwhile. A cancelled editor open stops here;
+  /// a refused or failed preview still leaves the source open, with a note.
   async openHtmlPreview(path: string, anchorId?: Uuid): Promise<void> {
     if (!path) return;
-    const url = await fsApi.htmlPreviewOpen(path);
-    await this.openFileInViewerTab(path, anchorId);
     const target = this.viewerTarget(anchorId);
     if (!target) return;
     const { ws, targetId } = target;
+    const editorId = await this.openEditorViewer(path, ws, targetId);
+    if (!editorId) return;
+    let url: string;
+    try {
+      url = await fsApi.htmlPreviewOpen(path);
+    } catch (e) {
+      const note = previewUnavailableText(describeFsError(e));
+      const editor = this.paneCaches.get(ws.id)?.get(editorId);
+      if (editor instanceof EditorPane) editor.note(note);
+      return;
+    }
+    // The workspace or the editor may have gone while the server answered.
+    if (!this.paneCaches.has(ws.id) || !findPanelSpec(ws, editorId)) return;
     const reuse = this.viewerToReuse(ws, targetId, "embedded_browser", "preview");
     if (reuse instanceof EmbeddedBrowserPane) {
       this.updatePaneSpec(reuse.id, (p) => {
@@ -1627,9 +1646,7 @@ export class WorkspaceManager {
     spec.pane_kind = "embedded_browser";
     spec.url = url;
     spec.preview_path = path;
-    const editorId = this.viewerTabs.get(viewerKey(targetId, "editor"));
-    const beside = editorId && findPanelSpec(ws, editorId) ? editorId : targetId;
-    await this.insertViewer(ws, beside, "preview", spec, "preview panel spawn failed", targetId);
+    await this.insertViewer(ws, editorId, "preview", spec, "preview panel spawn failed", targetId);
   }
 
   /// Reload every preview panel whose HTML file's folder holds `saved` (an
@@ -1679,10 +1696,12 @@ export class WorkspaceManager {
     spec: PaneSpec,
     failure: string,
     targetId: Uuid = beside,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const key = viewerKey(targetId, slot);
     this.viewerTabs.set(key, spec.id);
-    if (!(await this.insertPanel(ws, beside, "right", spec, failure))) this.viewerTabs.delete(key);
+    const ok = await this.insertPanel(ws, beside, "right", spec, failure);
+    if (!ok) this.viewerTabs.delete(key);
+    return ok;
   }
 
   /// Forget viewer registrations that name a closed pane (as anchor or viewer).
