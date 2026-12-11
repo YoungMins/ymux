@@ -27,6 +27,7 @@ ymux/
 │       ├── attach.rs           # Which files may ride along with a webhook delivery: eligible() + open_verified() at send time (pure std)
 │       ├── auto_continue.rs    # Per-pane auto-answer of Claude Code's AskUserQuestion: choice fn, decision JSON, pane set (pure)
 │       ├── agent_hooks.rs      # Install/uninstall Claude Code http hooks in every account's Claude dir settings.json: merge fns + plan_hooks/apply_plan (pure; reconcile_hooks in commands.rs)
+│       ├── static_http.rs      # Loopback static server behind the HTML preview (rule 20): token per root folder, Host check, GET/HEAD, containment, bounded; `Roots`, pure `decide`, `PreviewServer`, `global()` (pure std, NOT desktop-gated, real-socket tests)
 │       ├── hook_http.rs        # Loopback receiver for those hooks: auth, parsing, port choice, listener (pure std)
 │       ├── config/             # Config model + store
 │       ├── drafts.rs           # Editor pane crash-safety drafts, debounced by pane id (pure)
@@ -68,7 +69,9 @@ ymux/
 │   ├── sidepanel/          # Right-side panel with a Files/Usage view switcher (SidePanel)
 │   ├── filedock/           # Side-panel state + cwd follow (dockModel, cwdFollow)
 │   ├── tokenmonitor/       # AI token usage view (TokenMonitor, model: grouping, totals, heatmap)
-│   ├── files/              # Files pane (FilesPane, fileModel, preview, clipboard: app-wide files clipboard, keys: pure keymap, navState: requested vs listed folder, followGate: holds cwd-follow while typing)
+│   ├── files/              # Files pane (fileOpenTarget: image/html/default routing table (pure), FilesPane, fileModel, preview, clipboard: app-wide files clipboard, keys: pure keymap, navState: requested vs listed folder, followGate: holds cwd-follow while typing)
+│   ├── image/              # Image pane (`pane_kind: "image"`, ImagePane: `fs_read_image` bytes -> blob: URL, fit/100%/reload; blobUrl.ts: one live URL, revoked on change/dispose)
+│   ├── preview/            # previewUrl.ts: is a URL the preview server's (rule 20) (pure)
 │   ├── editor/             # Editor pane (EditorPane, CodeMirror 6 setup, eol, theme)
 │   ├── git/                # Git pane (GitPane, graphLanes, worktreeFlow)
 │   ├── diff/               # Diff review overlay (DiffReview, diffModel, reviewPrompt, targetPick): runtime-only, not a pane kind
@@ -1187,6 +1190,45 @@ editing or deleting links, or reading files (the only file op is
 - **Every command starts with its guard** (rule 16). Adding a command: register
   it in `main.rs` and keep the engine, not the command, as the place decisions
   are made.
+
+### 20. The HTML preview server serves one folder to a page that runs scripts: nothing else
+
+Double-clicking an HTML file opens an editor panel plus an `embedded_browser`
+panel (`PaneSpec.preview_path` = the file) showing it through
+`static_http.rs` (pure std, not desktop-gated, tested with real sockets).
+The page's JavaScript runs, so the server is the boundary:
+
+- **Loopback, lazy, memory only.** `127.0.0.1:0` via `hook_http::bind_loopback`,
+  started on first `html_preview_open`, port and roots never persisted (a
+  restart asks `html_preview_open` again from `preview_path`; the stored `url`
+  holds a dead token).
+- **A token per root.** `html_preview_open(path)` (guarded, rule 16) registers
+  the file's canonical parent folder under a 128-bit CSPRNG token (the same
+  folder reuses it) and returns `http://127.0.0.1:<port>/<token>/<name>`.
+  Lookup compares every token in constant time. A filesystem root and the home
+  folder itself are refused (`YmuxError::TooBroad`, kind `too_broad`).
+- **`decide` is the whole policy.** GET/HEAD only (405); `Host` exactly
+  `127.0.0.1:<port>` (403, DNS rebinding); unknown token 404; the percent-decoded
+  rest may contain no `..`, NUL, `\`, `:` or empty segment; the joined path is
+  canonicalised and must be inside the canonical root (`fsx::is_within`, rule 15)
+  and a regular file, so a symlink out of the root is refused; a folder serves
+  its `index.html`, never a listing; over 64 MiB is 413. Responses carry
+  `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and no CORS
+  headers. Bounded like rule 13: 3 s for the head, 60 s per connection, 32
+  connections, nothing may panic. No write path exists; keep it that way.
+- **The page is not ymux.** Its origin `http://127.0.0.1:<port>` is not an
+  allowed origin and its webview is not `main`, so `guard_local` refuses all its
+  `invoke`s (`the_preview_servers_origin_is_never_local` pins the origin half).
+  Never add that origin to `allowed_origins`, and never add a command to
+  `EMBEDDED_CHILD_COMMANDS` for it.
+- **Live reload** is the page's: `EditorPane.onSaved` ->
+  `WorkspaceManager.reloadPreviewsOf` reloads every preview panel whose HTML
+  file's folder holds the saved file (`fs_paths_within`). Navigating a preview
+  panel to a non-preview URL clears its `preview_path`.
+- **Images** (`pane_kind: "image"`, `file_path`) come from `fs_read_image`
+  (guarded; regular file, at most 32 MiB, type by signature via
+  `fsx::sniff_image`, `.svg` by text) as bytes into a `blob:` URL (CSP
+  `img-src 'self' blob: data:`), revoked on change and dispose.
 
 ## TDD / Testing
 

@@ -536,9 +536,16 @@ between two views, and each keeps its state while hidden. The open state, view
 and width persist; drag the left edge to resize.
 
 - **Files**: toggle with `Ctrl+Shift+E`. Follows the active pane's working
-  directory as you `cd`. Enter on a file opens it in a reused editor tab, and a
-  preview of the selected file or folder sits beneath the list (`Tab` shows and
-  hides it).
+  directory as you `cd`. Double-click or Enter on a file opens it in a reused
+  editor tab, and a preview of the selected file or folder sits beneath the list
+  (`Tab` shows and hides it). The same goes for the Files pane. Two kinds open
+  differently: an **image** (png, jpg, gif, webp, bmp, ico, svg, avif) opens in
+  an image panel (fit or 100%, reload), and an **HTML** file opens as its
+  source in the editor with the rendered page, scripts running, in a browser
+  panel to its right. The page is served from a loopback-only server for that
+  file's folder (so relative CSS, scripts and images work), and saving the
+  source reloads the page. The page cannot call ymux's own commands, and the
+  server refuses a drive root or your home folder itself.
 - **Usage**: switch to it with the panel's usage icon (the toolbar's side-panel
   button reopens the last view) or open it from the command palette. It shows:
   - local token counts for Claude Code and Codex, read from their session logs,
@@ -574,6 +581,7 @@ The editor also opens when you press Enter on a file in the side panel.
 | Pane | What it does |
 |------|--------------|
 | **Files** | Browse, preview, rename, create, multi-select, copy/move, overwrite prompts, delete to trash (with confirmation) |
+| **Image** | Opened from the file browser: fit to panel or 100%, reload; one panel is reused for the next image |
 | **Editor** | Syntax-highlighted text editor: save, find/replace, go to line, CRLF/BOM preserved, unsaved-changes guard, crash-safety drafts, external-change detection |
 | **Git** | Commit graph, branch list and checkout, worktree add/remove (with confirmation), **Review changes** (diff review) |
 | **Browser** | Iframe browser with URL bar and back / forward / reload; the URL persists across switches and restarts |
