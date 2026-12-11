@@ -64,9 +64,9 @@ describe("safeHex", () => {
 
 describe("chromeSpec", () => {
   it("draws from the app's CSS tokens, not CodeMirror's defaults", () => {
-    const spec = chromeSpec(14);
+    const spec = chromeSpec();
     expect(spec["&"].backgroundColor).toBe("var(--bg)");
-    expect(spec["&"].fontSize).toBe("14px");
+    expect(spec["&"].fontSize).toBe("var(--cm-font)");
     expect(spec[".cm-gutters"].color).toBe("var(--fg-muted)");
   });
 });

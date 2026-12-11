@@ -803,7 +803,7 @@ export class WorkspaceCanvas {
     } else {
       if (pane?.setCanvasZoom) {
         if (!f.hold) {
-          if (f.boxZoom !== v.zoom || !f.box) {
+          if (f.boxZoom !== v.zoom) {
             const res = pane.setCanvasZoom(v.zoom);
             if (res === "unmeasured") {
               f.unmeasured = true;
@@ -818,7 +818,9 @@ export class WorkspaceCanvas {
               }
               f.reconcile = false;
             } else {
+              // No box (editors, notes): the zoom is still applied, once.
               f.unmeasured = false;
+              f.boxZoom = v.zoom;
             }
           }
           if (f.box) {

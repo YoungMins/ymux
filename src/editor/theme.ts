@@ -69,9 +69,11 @@ export function syntaxRules(syntax: Partial<SyntaxColors> | null | undefined): S
 }
 
 /// The editor chrome as a CodeMirror theme spec, built from the app's CSS
-/// tokens. `fontSize` follows the terminal font size (Ctrl +/-/0 apply to
-/// the editor too, spec §0.6).
-export function chromeSpec(fontSize: number): Record<string, Record<string, string>> {
+/// tokens. The font size is the `--cm-font` custom property on the editor's
+/// root (set by `createEditor`), not part of the theme: every distinct
+/// `EditorView.theme` mounts new rules that are never removed, so a size in
+/// the theme leaks one rule set per canvas zoom step.
+export function chromeSpec(): Record<string, Record<string, string>> {
   // The shared stack, with Hangul-capable coding fonts ahead of the generics.
   const mono = `${MONO_FONT_NAMES}, "D2Coding", "Malgun Gothic", ui-monospace, "Courier New", monospace`;
   return {
@@ -79,7 +81,7 @@ export function chromeSpec(fontSize: number): Record<string, Record<string, stri
       height: "100%",
       color: "var(--fg)",
       backgroundColor: "var(--bg)",
-      fontSize: `${fontSize}px`,
+      fontSize: "var(--cm-font)",
     },
     "&.cm-focused": { outline: "none" },
     ".cm-scroller": { fontFamily: mono, lineHeight: "1.5" },

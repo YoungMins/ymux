@@ -137,7 +137,7 @@ export function createEditor(parent: HTMLElement, o: EditorHandleOptions): Edito
         autocorrect: "off",
         autocapitalize: "off",
       }),
-      chrome.of(EditorView.theme(chromeSpec(fontSize), { dark: true })),
+      chrome.of(EditorView.theme(chromeSpec(), { dark: true })),
       readOnly.of(EditorState.readOnly.of(ro)),
       lang.of([]),
       EditorView.updateListener.of((u) => {
@@ -151,6 +151,7 @@ export function createEditor(parent: HTMLElement, o: EditorHandleOptions): Edito
     parent,
     state: EditorState.create({ doc: "", extensions: extensions(false) }),
   });
+  view.dom.style.setProperty("--cm-font", `${fontSize}px`);
   // The scroll position is remembered from the user's own scrolling. A jump
   // to the very top with no input behind it is the re-parent reset (rule 14)
   // — the browser zeroes `scrollTop` when a panel is re-parented or hidden
@@ -204,8 +205,10 @@ export function createEditor(parent: HTMLElement, o: EditorHandleOptions): Edito
     },
     lineLength: (n) => view.state.doc.line(n).length,
     setFontSize(px) {
+      if (px === fontSize) return;
       fontSize = px;
-      view.dispatch({ effects: chrome.reconfigure(EditorView.theme(chromeSpec(fontSize), { dark: true })) });
+      view.dom.style.setProperty("--cm-font", `${px}px`);
+      view.requestMeasure();
     },
     undo: () => void undo(view),
     redo: () => void redo(view),
