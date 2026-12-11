@@ -66,6 +66,9 @@ export interface TerminalPaneOptions {
   /// The raw account ids sent to the backend at spawn, where they resolve to
   /// `CLAUDE_CONFIG_DIR` / `CODEX_HOME`.
   spawnAccounts?: () => { account: string; workspaceAccount: string };
+  /// False: skip the agent-session lookup, so the pane opens a plain shell
+  /// (the workspace's `auto_resume` is off). Default true.
+  autoResume?: () => boolean;
   /// Awaited just before the backend spawn, so a debounced config save (which
   /// carries the account profiles the backend resolves ids against) lands first.
   beforeSpawn?: () => Promise<void>;
@@ -719,6 +722,7 @@ export class TerminalPane implements Pane {
     if (this.disposed) return;
     try {
       if (restart) throw new Error("restart: no agent session lookup");
+      if (this.opts.autoResume?.() === false) throw new Error("auto_resume off: no agent session lookup");
       const accounts = this.opts.spawnAccounts?.();
       outcome =
         (await api.getAgentSession(

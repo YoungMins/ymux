@@ -1,7 +1,10 @@
 // DOM renderer for one workspace's canvas: absolutely positioned panel frames
-// laid out from `ws.panels` + `ws.view` (screen = world * zoom + pan). Pane
+// laid out from `ws.panels` + `ws.view`. Frames live in a `.canvas__world` layer
+// at world * zoom; a pan only translates that layer (and the dot grid), so no
+// panel is repainted per frame: screen = layer position + `layerOffset(view)`
+// (identity in fullscreen and split mode, which draw in screen space). Pane
 // elements are never transformed: terminals scale their font (grid pinned),
-// browsers go live only at 100%, everything below the card threshold shows a
+// browsers are live at any zoom (the page zoom follows), everything below the card threshold shows a
 // card over the still-mounted pane.
 import { t } from "../i18n/i18n";
 import { hasMod } from "../platform";
@@ -13,11 +16,12 @@ import { viewCenteredOn } from "./minimapModel";
 import { applyCanvasSurface, type CanvasSettings } from "./surface";
 import { ALIGN_ACTIONS, alignMinCount, moveGroup, runAlign, type AlignAction } from "./align";
 import {
-  FALLBACK_AREA, bringIntoView, ensureVisible as ensureVisibleView, insideArea, isCard, isFullZoom, normalizeView, panBy,
-  rectToScreen, resizeRect, screenToWorld, viewportCenterWorld, worldToScreen, zoomAt,
+  FALLBACK_AREA, bringIntoView, browserLive, browserPageZoom, ensureVisible as ensureVisibleView, gridOffset, insideAreaAvoiding, isCard, isFullZoom,
+  layerOffset, layerRectToScreen, normalizeView, panBy, rectToLayer, resizeRect, screenToWorld, viewportCenterWorld, worldToScreen, zoomAt,
   snapResize,
   type Edge, type Point, type Rect, type SnapGuide, type Size,
 } from "./geometry";
+import { zoomAction } from "./zoomApply";
 import { findPanel, panelList, raisePanel, setPanelRect } from "./panels";
 import {
   buildFromRects, dragRatio, insertLeaf, swapLeaves, layoutSplit as layoutSplitTree, leaves, longerSide, parseSplit,
@@ -31,6 +35,8 @@ export interface CanvasHost {
   cardInfo(id: Uuid): { kind: string; status: string; cwd: string };
   baseFontPx(): number;
   persist(): void;
+  /** Pan/zoom only: save later, but nothing else changed for the tree or remote. Falls back to `persist`. */
+  persistView?(): void;
   onFocusPanel(id: Uuid): void;
   onClosePanel(id: Uuid): void;
   onToggleFullscreen(id: Uuid): void;
@@ -83,8 +89,13 @@ interface Frame {
   unmeasured: boolean;
   wasCard: boolean;
   live: boolean | null;
+  /** The page zoom last handed to the pane while live. */
+  liveZoom: number;
   retries: number;
+  /** Inside the world layer (screen space in fullscreen / split mode). A move drag updates it without relaying out. */
   drawn: Rect;
+  /** The left/top the DOM currently has; a move drag translates by `drawn - laid`. */
+  laid: Point;
   /** Split mode: the tile the pane was last fitted to (null = fit on the next layout). */
   lastSplit: Rect | null;
 }
@@ -104,6 +115,11 @@ function inTextInput(): boolean {
 export class WorkspaceCanvas {
   readonly element: HTMLElement;
   readonly overlay: SVGSVGElement;
+  /** Holds every panel frame; translated by the pan. */
+  private readonly world: HTMLElement;
+  private readonly grid: HTMLElement;
+  private structure = 0;
+  private lastCell = NaN;
   readonly toolbar: HTMLElement;
 
   private readonly frames = new Map<Uuid, Frame>();
@@ -125,6 +141,8 @@ export class WorkspaceCanvas {
   private guideLayer: SVGGElement | null = null;
   private panning = false;
   private wheeling = false;
+  /** Pointer gestures under way (pan, move, resize, divider, band): a native browser is hidden meanwhile. */
+  private gesturing = 0;
   private wheelTimer: ReturnType<typeof setTimeout> | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private spaceDown = false;
@@ -143,6 +161,8 @@ export class WorkspaceCanvas {
 
   constructor(container: HTMLElement, private readonly ws: Workspace, private readonly host: CanvasHost) {
     this.element = el("div", "canvas");
+    this.grid = el("div", "canvas__grid", this.element);
+    this.world = el("div", "canvas__world", this.element);
     this.overlay = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     this.overlay.setAttribute("class", "canvas__overlay");
     this.element.appendChild(this.overlay);
@@ -357,6 +377,7 @@ export class WorkspaceCanvas {
     handle.classList.add("canvas__divider--drag");
     this.dragging = true;
     this.follow(
+      ev,
       (m) => {
         if (!this.tree) return;
         const pos = d.dir === "h" ? m.clientX - o.left : m.clientY - o.top;
@@ -383,12 +404,23 @@ export class WorkspaceCanvas {
   }
 
   setView(v: CanvasView): void {
+    const prevZoom = this.view().zoom;
     this.ws.view = normalizeView(v);
     this.applyViewVars();
-    this.layoutAll();
+    if (this.split || this.view().zoom !== prevZoom) this.layoutAll();
+    else {
+      // A pure pan moved the world layer only: nothing is laid out again.
+      if (!this.panning) {
+        this.updateLive();
+        // The webview is an OS window: it follows only when told (scheduleFit is one rAF-debounced send).
+        for (const [id, f] of this.frames) if (f.live) this.host.paneOf(id)?.scheduleFit();
+      }
+      this.updateAlignBar();
+    }
     this.redoSnap?.(null);
     for (const cb of [...this.viewCbs]) cb(this.view());
-    this.host.persist();
+    if (this.host.persistView) this.host.persistView();
+    else this.host.persist();
   }
 
   zoomTo(zoom: number, anchor?: Point): void {
@@ -444,11 +476,37 @@ export class WorkspaceCanvas {
 
   private applyViewVars(): void {
     const v = this.view();
-    const s = this.element.style;
-    s.setProperty("--canvas-zoom", String(v.zoom));
-    s.setProperty("--canvas-pan-x", `${v.pan_x}px`);
-    s.setProperty("--canvas-pan-y", `${v.pan_y}px`);
-    this.zoomBtn.textContent = `${Math.round(v.zoom * 100)}%`;
+    // Set on the grid layer only: an inherited custom property would restyle every panel below.
+    const cell = 24 * v.zoom;
+    if (cell !== this.lastCell) {
+      this.lastCell = cell;
+      this.grid.style.setProperty("--cell", `${cell}px`);
+    }
+    const g = gridOffset(layerOffset(v), cell);
+    this.grid.style.transform = `translate3d(${g.x}px, ${g.y}px, 0)`;
+    this.applyWorld();
+    const label = `${Math.round(v.zoom * 100)}%`;
+    if (this.zoomBtn.textContent !== label) this.zoomBtn.textContent = label;
+  }
+
+  /** The world layer's offset in the canvas element: the rounded pan, none in fullscreen / split mode. */
+  worldOffset(): Point {
+    return this.split || this.fs !== null ? { x: 0, y: 0 } : layerOffset(this.view());
+  }
+
+  private applyWorld(): void {
+    const o = this.worldOffset();
+    const tf = o.x === 0 && o.y === 0 ? "" : `translate3d(${o.x}px, ${o.y}px, 0)`;
+    if (this.world.style.transform !== tf) this.world.style.transform = tf;
+  }
+
+  /** Bumped whenever the set of panel frames may have changed (handles re-sync on it). */
+  structureVersion(): number {
+    return this.structure;
+  }
+
+  panelIds(): Uuid[] {
+    return [...this.frames.keys()];
   }
 
   // ----- panels ----------------------------------------------------------
@@ -457,6 +515,7 @@ export class WorkspaceCanvas {
     return this.frames.get(id)?.el ?? null;
   }
 
+  /** The panel's rect inside the world layer (add `worldOffset()` for the canvas element's coordinates). */
   panelRect(id: Uuid): Rect | null {
     const f = this.frames.get(id);
     return f ? { ...f.drawn } : null;
@@ -464,8 +523,9 @@ export class WorkspaceCanvas {
 
   hitTestPanel(clientX: number, clientY: number): Uuid | null {
     const o = this.element.getBoundingClientRect();
-    const x = clientX - o.left;
-    const y = clientY - o.top;
+    const off = this.worldOffset();
+    const x = clientX - o.left - off.x;
+    const y = clientY - o.top - off.y;
     let best: { id: Uuid; z: number } | null = null;
     for (const p of panelList(this.ws)) {
       const f = this.frames.get(p.spec.id);
@@ -482,14 +542,14 @@ export class WorkspaceCanvas {
     const f = this.frames.get(id);
     if (!f || this.split) return;
     const v = this.view();
-    const w: Rect = { x: (f.drawn.x - v.pan_x) / v.zoom, y: (f.drawn.y - v.pan_y) / v.zoom, w: f.drawn.w / v.zoom, h: f.drawn.h / v.zoom };
+    const w: Rect = { x: f.drawn.x / v.zoom, y: f.drawn.y / v.zoom, w: f.drawn.w / v.zoom, h: f.drawn.h / v.zoom };
     const next = ensureVisibleView(v, w, this.areaSize());
     if (next !== v) this.setView(next);
   }
 
   /**
-   * Zoom 1 and pan so the panel is fully in view (a native browser is live
-   * only then); when it cannot fit the area, make it fullscreen instead.
+   * Zoom 1 and pan so the panel is fully in view; when it cannot fit the
+   * area, make it fullscreen instead.
    */
   showAtFullZoom(id: Uuid): void {
     if (this.split) return;
@@ -498,7 +558,7 @@ export class WorkspaceCanvas {
     const next = bringIntoView(p, this.areaSize());
     if (next) this.setView(next);
     else {
-      // Fullscreen is still paused unless the zoom is 100%.
+      // Fullscreen at 100%, as the paused overlay's click has always done.
       if (!isFullZoom(this.view().zoom)) this.zoomTo(1);
       if (this.fs !== id) this.host.onToggleFullscreen(id);
     }
@@ -518,6 +578,13 @@ export class WorkspaceCanvas {
     if (id !== null) {
       const pane = this.host.paneOf(id);
       this.holdFrame(id);
+      // It may have been hidden (behind another fullscreen panel, or a card):
+      // a display:none box cannot be measured.
+      const fr = this.frames.get(id);
+      if (fr) {
+        this.setHidden(fr, false);
+        fr.body.style.display = "";
+      }
       pane?.setCanvasZoom?.(1);
       this.layoutAll();
       pane?.scheduleFit();
@@ -646,13 +713,14 @@ export class WorkspaceCanvas {
       if (!f) {
         f = this.createFrame(id);
         this.frames.set(id, f);
-        this.element.appendChild(f.el);
+        this.world.appendChild(f.el);
       }
       const pane = this.host.paneOf(id);
       if (pane && !f.body.contains(pane.element)) f.body.appendChild(pane.element);
       f.retries = 0;
       this.fillTexts(id, f);
     }
+    this.structure++;
     if (this.split) this.reconcileTree();
     this.layoutAll();
     // The fullscreen panel was closed: the panels it hid are shown again and
@@ -723,7 +791,8 @@ export class WorkspaceCanvas {
 
     return {
       el: root, bar, title, body, card, paused, box: null, boxZoom: NaN, hold: false, reconcile: false, unmeasured: false,
-      wasCard: false, live: null, retries: 0, drawn: { x: 0, y: 0, w: 0, h: 0 }, lastSplit: null,
+      wasCard: false, live: null, liveZoom: 1, retries: 0, drawn: { x: 0, y: 0, w: 0, h: 0 }, lastSplit: null,
+      laid: { x: 0, y: 0 },
     };
   }
 
@@ -762,6 +831,7 @@ export class WorkspaceCanvas {
 
   private layoutAll(): void {
     let unmeasured = false;
+    this.applyWorld();
     if (this.split) this.layoutTiles();
     for (const p of panelList(this.ws)) {
       const f = this.frames.get(p.spec.id);
@@ -780,16 +850,26 @@ export class WorkspaceCanvas {
     const fs = this.fs;
     const isFs = fs === id;
     const s = f.el.style;
+    // A wheel-tracking transform must never survive into a measurement or another mode.
+    if (s.transform && !(this.wheeling && !this.split && !isFs)) {
+      s.transform = "";
+      s.transformOrigin = "";
+    }
     if (this.split && !isFs) return this.layoutTile(id, f, pane);
     const card = !isFs && isCard(this.host.baseFontPx(), v.zoom);
 
     f.el.classList.toggle("canvas-panel--fullscreen", isFs);
     f.el.classList.toggle("canvas-panel--card", card);
-    s.visibility = fs !== null && !isFs ? "hidden" : "";
-    f.body.style.visibility = card ? "hidden" : "";
+    this.setHidden(f, fs !== null && !isFs);
+    // A card covers the body: take it out of rendering altogether (xterm keeps
+    // painting a merely invisible one). Shown again before any measuring below.
+    f.body.style.display = card ? "none" : "";
 
     let unmeasured = false;
-    const r = rectToScreen(v, p);
+    let scaled = false;
+    let natW = 0;
+    let natH = 0;
+    const r = rectToLayer(v.zoom, p);
     let w = r.w;
     let h = r.h;
     if (isFs) {
@@ -800,10 +880,22 @@ export class WorkspaceCanvas {
       s.zIndex = FULLSCREEN_Z;
       const a = this.areaSize();
       f.drawn = { x: 0, y: 0, w: a.w, h: a.h };
+      f.laid = { x: 0, y: 0 };
     } else {
       if (pane?.setCanvasZoom) {
         if (!f.hold) {
-          if (f.boxZoom !== v.zoom || !f.box) {
+          const act = zoomAction({
+            shown: !card && fs === null,
+            wheeling: this.wheeling,
+            hasBox: f.box !== null,
+            appliedZoom: f.boxZoom,
+            zoom: v.zoom,
+          });
+          if (act === "apply") {
+            if (s.transform) {
+              s.transform = "";
+              s.transformOrigin = "";
+            }
             const res = pane.setCanvasZoom(v.zoom);
             if (res === "unmeasured") {
               f.unmeasured = true;
@@ -818,10 +910,23 @@ export class WorkspaceCanvas {
               }
               f.reconcile = false;
             } else {
+              // No box (editors, notes): the zoom is still applied, once.
               f.unmeasured = false;
+              f.boxZoom = v.zoom;
             }
           }
-          if (f.box) {
+          if (act === "track" && f.box) {
+            // Wheel gesture: scale the frame as it was last laid out; the
+            // wheel-end pass applies the zoom once.
+            const ratio = v.zoom / f.boxZoom;
+            w = f.box.width * ratio;
+            h = (f.box.height + BAR_H) * ratio;
+            s.transformOrigin = "0 0";
+            s.transform = `scale(${ratio})`;
+            scaled = true;
+            natW = f.box.width;
+            natH = f.box.height + BAR_H;
+          } else if (act !== "defer" && f.box) {
             w = f.box.width;
             h = f.box.height + BAR_H;
           }
@@ -832,15 +937,30 @@ export class WorkspaceCanvas {
       }
       s.left = `${r.x}px`;
       s.top = `${r.y}px`;
-      s.width = `${w}px`;
-      s.height = `${h}px`;
+      s.width = `${scaled ? natW : w}px`;
+      s.height = `${scaled ? natH : h}px`;
       s.zIndex = String(p.z);
       f.drawn = { x: r.x, y: r.y, w, h };
+      f.laid = { x: r.x, y: r.y };
     }
 
+    if (!scaled && s.transform) {
+      s.transform = "";
+      s.transformOrigin = "";
+    }
     if (f.wasCard && !card && pane) pane.scheduleFit({ pinGrid: v.zoom !== 1 });
     f.wasCard = card;
     return unmeasured;
+  }
+
+  /**
+   * Hide a frame behind a fullscreen panel / without a tile. `visibility` stays
+   * the flag the rest of the canvas reads; `display: none` also stops its
+   * terminal rendering. Shown again (both cleared) before it is measured.
+   */
+  private setHidden(f: Frame, hidden: boolean): void {
+    f.el.style.visibility = hidden ? "hidden" : "";
+    f.el.style.display = hidden ? "none" : "";
   }
 
   /** Split mode: the frame fills its tile; the pane is fitted to it (rule 14). Never touches `ws.panels`. */
@@ -848,9 +968,9 @@ export class WorkspaceCanvas {
     const tile = this.tiles.get(id);
     const s = f.el.style;
     f.el.classList.remove("canvas-panel--fullscreen", "canvas-panel--card");
-    f.body.style.visibility = "";
+    f.body.style.display = "";
     f.wasCard = false;
-    s.visibility = this.fs !== null || !tile ? "hidden" : "";
+    this.setHidden(f, this.fs !== null || !tile);
     if (!tile) return false;
     let unmeasured = false;
     if (f.boxZoom !== 1) {
@@ -872,6 +992,7 @@ export class WorkspaceCanvas {
     const last = f.lastSplit;
     const changed = !last || last.x !== tile.x || last.y !== tile.y || last.w !== tile.w || last.h !== tile.h;
     f.drawn = { ...tile };
+    f.laid = { x: tile.x, y: tile.y };
     if (this.dragging) return unmeasured;
     f.lastSplit = { ...tile };
     if (changed || unmeasured) pane?.scheduleFit();
@@ -897,24 +1018,43 @@ export class WorkspaceCanvas {
     }, RETRY_MS);
   }
 
+  /** The canvas's own floating UI in canvas coordinates: a native webview would paint over it. */
+  private ownUiRects(): Rect[] {
+    const o = this.element.getBoundingClientRect();
+    const els: (HTMLElement | null)[] = [this.toolbar, this.alignBar];
+    if (this.host.minimapEnabled()) els.push(this.minimap?.element ?? null);
+    const out: Rect[] = [];
+    for (const e of els) {
+      if (!e) continue;
+      const r = e.getBoundingClientRect();
+      out.push({ x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height });
+    }
+    return out;
+  }
+
   private updateLive(): void {
     const v = this.view();
     const area = this.areaSize();
-    const busy = this.isPanning();
+    const busy = this.wheeling || this.gesturing > 0;
+    const measured = this.element.clientWidth > 0 && this.element.clientHeight > 0;
+    const avoid = this.split ? [] : this.ownUiRects();
     for (const p of panelList(this.ws)) {
       const id = p.spec.id;
       const f = this.frames.get(id);
       const pane = this.host.paneOf(id);
       if (!f || !pane?.setCanvasLive) continue;
       const card = !this.split && isCard(this.host.baseFontPx(), v.zoom);
-      const inView = this.split ? this.tiles.has(id) : insideArea(v, p, area);
-      const live =
-        (this.split || isFullZoom(v.zoom)) && !busy && !card &&
-        (this.fs === id || (this.fs === null && inView));
-      f.el.classList.toggle("canvas-panel--paused", !live);
-      if (f.live !== live) {
+      const inView = this.split ? this.tiles.has(id) : insideAreaAvoiding(v, p, area, avoid);
+      const live = browserLive({
+        measured, busy, card, isFullscreen: this.fs === id, anyFullscreen: this.fs !== null, inView,
+      });
+      // A fullscreen or tiled panel is drawn at 100%; a free one at the canvas zoom.
+      const pageZoom = this.split || this.fs === id ? 1 : browserPageZoom(v.zoom);
+      f.el.classList.toggle("canvas-panel--paused", !live && !busy);
+      if (f.live !== live || (live && f.liveZoom !== pageZoom)) {
         f.live = live;
-        pane.setCanvasLive(live);
+        f.liveZoom = pageZoom;
+        pane.setCanvasLive(live, pageZoom);
       }
     }
   }
@@ -928,13 +1068,23 @@ export class WorkspaceCanvas {
     const o = this.element.getBoundingClientRect();
     const v = this.view();
     this.wheeling = true;
+    this.element.classList.add("canvas--panning");
     if (this.wheelTimer) clearTimeout(this.wheelTimer);
-    this.wheelTimer = setTimeout(() => {
-      this.wheelTimer = null;
-      this.wheeling = false;
-      this.updateLive();
-    }, WHEEL_END_MS);
+    this.wheelTimer = setTimeout(() => this.endWheel(), WHEEL_END_MS);
     this.setView(zoomAt(v, { x: ev.clientX - o.left, y: ev.clientY - o.top }, v.zoom * Math.exp(-ev.deltaY * 0.0015)));
+  }
+
+  /** Apply the zoom of a wheel gesture now (also when a drag starts inside its settle delay). */
+  private endWheel(): void {
+    if (this.wheelTimer) clearTimeout(this.wheelTimer);
+    this.wheelTimer = null;
+    if (!this.wheeling) return;
+    this.wheeling = false;
+    if (this.disposed) return;
+    if (!this.panning) this.element.classList.remove("canvas--panning");
+    // The one real zoom application of the gesture (tracking frames were only scaled).
+    this.layoutAll();
+    this.emitGeometry();
   }
 
   private onPanDown(ev: PointerEvent, bubble: boolean): void {
@@ -959,24 +1109,27 @@ export class WorkspaceCanvas {
   private startPan(ev: PointerEvent): void {
     if (this.panning) return;
     this.panning = true;
-    this.element.classList.add("canvas--panning");
-    this.updateLive();
     const base = this.view();
     const x0 = ev.clientX;
     const y0 = ev.clientY;
     let moved = false;
     this.follow(
+      ev,
       (m) => {
         const dx = m.clientX - x0;
         const dy = m.clientY - y0;
         if (Math.abs(dx) + Math.abs(dy) > DRAG_SLOP) moved = true;
+        // A click is not a pan: the canvas looks idle until the pointer really moves.
+        if (moved) this.element.classList.add("canvas--panning");
         this.setView(panBy(base, dx, dy));
       },
       () => {
         this.panning = false;
         this.element.classList.remove("canvas--panning");
         if (moved) swallowNextClick();
+        // The one real pass of the gesture: browsers get their bounds, links and the minimap catch up.
         this.updateLive();
+        this.emitGeometry();
       },
     );
   }
@@ -985,6 +1138,7 @@ export class WorkspaceCanvas {
     const p = findPanel(this.ws, id);
     if (!p || ev.button !== 0 || this.fs === id || this.split) return;
     ev.preventDefault();
+    this.endWheel();
     // A selected panel drags the whole selection; anything else drags alone.
     const ids = this.selected.has(id) && this.selected.size > 1 ? this.selectedIds() : [id];
     const group = new Set(ids);
@@ -995,6 +1149,7 @@ export class WorkspaceCanvas {
     const x0 = ev.clientX;
     const y0 = ev.clientY;
     let moved = false;
+    let dragClass = false;
     const last = { x: x0, y: y0, alt: false };
     // Below the slop a click on the bar must not nudge the panel.
     const apply = (): void => {
@@ -1008,7 +1163,19 @@ export class WorkspaceCanvas {
       const s = moveGroup(sized, (last.x - x0) / z, (last.y - y0) / z, this.othersWorld(group), z, last.alt);
       ids.forEach((gid, i) => setPanelRect(this.ws, gid, { ...starts[i], x: s.rects[i].x, y: s.rects[i].y }));
       this.drawGuides(s.guides);
-      this.layoutAll();
+      // Only the dragged frames move, by a compositor translate; left/top are written once, on release.
+      if (!dragClass) {
+        dragClass = true;
+        this.element.classList.add("canvas--dragging");
+      }
+      ids.forEach((gid, i) => {
+        const f = this.frames.get(gid);
+        if (!f) return;
+        f.drawn = { ...f.drawn, x: s.rects[i].x * z, y: s.rects[i].y * z };
+        f.el.style.willChange = "transform";
+        f.el.style.transform = `translate3d(${f.drawn.x - f.laid.x}px, ${f.drawn.y - f.laid.y}px, 0)`;
+      });
+      this.updateAlignBar();
       this.emitGeometry();
     };
     this.redoSnap = (alt) => {
@@ -1016,6 +1183,7 @@ export class WorkspaceCanvas {
       apply();
     };
     this.follow(
+      ev,
       (m) => {
         last.x = m.clientX;
         last.y = m.clientY;
@@ -1026,6 +1194,16 @@ export class WorkspaceCanvas {
       () => {
         this.redoSnap = null;
         this.drawGuides([]);
+        if (dragClass) {
+          this.element.classList.remove("canvas--dragging");
+          for (const gid of ids) {
+            const f = this.frames.get(gid);
+            if (f) f.el.style.willChange = "";
+          }
+          // Commit: left/top from the stored rects, transforms cleared.
+          this.layoutAll();
+          this.emitGeometry();
+        }
         if (moved) {
           swallowNextClick();
           this.host.persist();
@@ -1077,6 +1255,7 @@ export class WorkspaceCanvas {
       apply();
     };
     this.follow(
+      ev,
       (m) => {
         moved = true;
         last.x = m.clientX;
@@ -1112,11 +1291,12 @@ export class WorkspaceCanvas {
     }
     this.guideLayer.replaceChildren();
     const v = this.view();
+    const off = this.worldOffset();
     for (const g of guides) {
       const a = g.axis === "x" ? { x: g.at, y: g.from } : { x: g.from, y: g.at };
       const b = g.axis === "x" ? { x: g.at, y: g.to } : { x: g.to, y: g.at };
-      const p = worldToScreen(v, a);
-      const q = worldToScreen(v, b);
+      const p = { x: a.x * v.zoom + off.x, y: a.y * v.zoom + off.y };
+      const q = { x: b.x * v.zoom + off.x, y: b.y * v.zoom + off.y };
       const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
       line.setAttribute("class", "canvas-snap-guide");
       line.setAttribute("x1", String(p.x));
@@ -1128,16 +1308,34 @@ export class WorkspaceCanvas {
   }
 
   /** followPointer whose gesture dies with the canvas (or the panel's frame). */
-  private follow(move: (ev: PointerEvent) => void, end: (ev: PointerEvent | null) => void, frameId?: Uuid): void {
+  private follow(
+    origin: PointerEvent,
+    move: (ev: PointerEvent) => void,
+    end: (ev: PointerEvent | null) => void,
+    frameId?: Uuid,
+  ): void {
     let cancel: () => void = () => {};
+    // A plain click is not a gesture: live browsers are hidden only once the pointer really moves.
+    let busy = false;
     cancel = followPointer(
       (m) => {
-        if (!this.disposed) move(m);
+        if (this.disposed) return;
+        if (!busy && Math.abs(m.clientX - origin.clientX) + Math.abs(m.clientY - origin.clientY) > DRAG_SLOP) {
+          busy = true;
+          this.gesturing++;
+          this.updateLive();
+        }
+        move(m);
       },
       (ev) => {
         this.gestures.delete(cancel);
         if (frameId !== undefined && this.frameGestures.get(frameId) === cancel) this.frameGestures.delete(frameId);
-        if (!this.disposed) end(ev);
+        if (busy) this.gesturing = Math.max(0, this.gesturing - 1);
+        if (!this.disposed) {
+          end(ev);
+          // Bounds are sent once, now the gesture is over.
+          this.updateLive();
+        }
       },
     );
     this.gestures.add(cancel);
@@ -1207,6 +1405,7 @@ export class WorkspaceCanvas {
     for (const id of [...this.selected]) if (!this.frames.has(id)) this.selected.delete(id);
     for (const [id, f] of this.frames) f.el.classList.toggle("canvas-panel--selected", this.selected.has(id));
     this.updateAlignBar();
+    this.updateLive(); // the align bar may now cover a browser
   }
 
   /** Floating bar above the selection's bounding box (screen space). */
@@ -1230,7 +1429,8 @@ export class WorkspaceCanvas {
       }
       this.alignBar = bar;
     }
-    const rects = ids.map((id) => this.frames.get(id)!.drawn);
+    const off = this.worldOffset();
+    const rects = ids.map((id) => layerRectToScreen(this.frames.get(id)!.drawn, off));
     const x = Math.min(...rects.map((r) => r.x));
     const y = Math.min(...rects.map((r) => r.y));
     this.alignBar.style.left = `${Math.max(4, x)}px`;
@@ -1281,6 +1481,7 @@ export class WorkspaceCanvas {
     this.band = band;
     let moved = false;
     this.follow(
+      ev,
       (m) => {
         const x1 = m.clientX - o.left;
         const y1 = m.clientY - o.top;
@@ -1291,8 +1492,9 @@ export class WorkspaceCanvas {
         band.style.width = `${r.w}px`;
         band.style.height = `${r.h}px`;
         const hit = new Set(base);
+        const off = this.worldOffset();
         for (const [id, f] of this.frames) {
-          const d = f.drawn;
+          const d = layerRectToScreen(f.drawn, off);
           if (f.el.style.visibility === "hidden") continue;
           if (d.x < r.x + r.w && d.x + d.w > r.x && d.y < r.y + r.h && d.y + d.h > r.y) hit.add(id);
         }

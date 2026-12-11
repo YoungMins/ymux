@@ -54,6 +54,31 @@ export function rectToScreen(v: CanvasView, r: Rect): Rect {
   return { x: o.x, y: o.y, w: r.w * v.zoom, h: r.h * v.zoom };
 }
 
+/**
+ * The world layer's translation: the pan, rounded to whole pixels so text in
+ * the (never repainted) panels stays crisp. Panels sit at world * zoom inside
+ * the layer; screen = layer position + this offset.
+ */
+export function layerOffset(v: CanvasView): Point {
+  return { x: Math.round(v.pan_x), y: Math.round(v.pan_y) };
+}
+
+/** A world rect as laid out inside the world layer (no pan). */
+export function rectToLayer(zoom: number, r: Rect): Rect {
+  return { x: r.x * zoom, y: r.y * zoom, w: r.w * zoom, h: r.h * zoom };
+}
+
+/** A rect inside the world layer, in the canvas element's own coordinates. */
+export function layerRectToScreen(r: Rect, off: Point): Rect {
+  return { x: r.x + off.x, y: r.y + off.y, w: r.w, h: r.h };
+}
+
+/** Where the dot grid's (cell-sized, one cell oversized on every side) layer sits: `off` modulo `cell`, in [0, cell). */
+export function gridOffset(off: Point, cell: number): Point {
+  const m = (n: number): number => (cell > 0 ? ((n % cell) + cell) % cell : 0);
+  return { x: m(off.x), y: m(off.y) };
+}
+
 /** `anchor` is in screen px; the world point under it stays put. */
 export function zoomAt(v: CanvasView, anchor: Point, nextZoom: number): CanvasView {
   const zoom = clampZoom(fin(nextZoom, v.zoom));
@@ -228,6 +253,30 @@ export function isFullZoom(zoom: number): boolean {
   return Math.abs(zoom - 1) < ZOOM_FULL_EPS;
 }
 
+/** Page zoom range of a live native browser (mirrors the backend clamp). */
+export const BROWSER_ZOOM_MIN = 0.25;
+export const BROWSER_ZOOM_MAX = 5;
+export function browserPageZoom(zoom: number): number {
+  return Math.min(BROWSER_ZOOM_MAX, Math.max(BROWSER_ZOOM_MIN, zoom));
+}
+
+/**
+ * Whether a panel's native browser child window is shown: the canvas has a real
+ * size (a hidden workspace measures 0), no gesture is under way (it would lag a
+ * frame behind), the panel is not a card, and it is the fullscreen panel or in
+ * view while nothing is fullscreen.
+ */
+export function browserLive(o: {
+  measured: boolean;
+  busy: boolean;
+  card: boolean;
+  isFullscreen: boolean;
+  anyFullscreen: boolean;
+  inView: boolean;
+}): boolean {
+  return o.measured && !o.busy && !o.card && (o.isFullscreen || (!o.anyFullscreen && o.inView));
+}
+
 /**
  * The view (zoom exactly 1) that shows `r` centred in `area`, or null when it
  * is larger than the area and cannot fit at 100%.
@@ -252,6 +301,19 @@ export function shrinkToArea(r: Rect, area: Size, margin: number): Rect {
 export function insideArea(v: CanvasView, r: Rect, area: Size): boolean {
   const s = rectToScreen(v, r);
   return s.x >= 0 && s.y >= 0 && s.x + s.w <= area.w && s.y + s.h <= area.h;
+}
+
+/**
+ * `insideArea`, and the panel's screen rect overlaps none of `avoid` (the
+ * canvas's own toolbar, minimap and align bar, which a native webview would
+ * paint over). Empty rects are ignored.
+ */
+export function insideAreaAvoiding(v: CanvasView, r: Rect, area: Size, avoid: readonly Rect[]): boolean {
+  if (!insideArea(v, r, area)) return false;
+  const s = rectToScreen(v, r);
+  return !avoid.some(
+    (a) => a.w > 0 && a.h > 0 && s.x < a.x + a.w && s.x + s.w > a.x && s.y < a.y + a.h && s.y + s.h > a.y,
+  );
 }
 
 export function isPanelShown(o: {

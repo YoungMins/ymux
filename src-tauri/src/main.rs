@@ -23,13 +23,7 @@ fn final_flush(app_handle: &AppHandle) {
     if FINAL_FLUSH_DONE.swap(true, Ordering::SeqCst) {
         return;
     }
-    // Close any child browser webviews first so they don't
-    // block the window close.
-    for (label, wv) in app_handle.webview_windows() {
-        if label.starts_with("browser-") {
-            let _ = wv.close();
-        }
-    }
+    ymux_lib::tray::save_window_state(app_handle);
     // Close embedded browser child webviews (eb-* labels).
     // These are Webview instances, not WebviewWindows, so they
     // don't appear in webview_windows() and need separate cleanup.
@@ -341,17 +335,12 @@ fn main() {
             ymux_lib::commands::git_diff_files,
             ymux_lib::commands::git_diff_file,
             ymux_lib::commands::agent_panes_for_root,
-            ymux_lib::webview::create_webview,
-            ymux_lib::webview::destroy_webview,
-            ymux_lib::webview::navigate_webview,
-            ymux_lib::webview::resize_webview,
-            ymux_lib::webview::zoom_webview,
-            ymux_lib::webview::set_webview_visible,
             ymux_lib::embedded_browser::create_embedded_browser,
             ymux_lib::embedded_browser::destroy_embedded_browser,
             ymux_lib::embedded_browser::navigate_embedded_browser,
             ymux_lib::embedded_browser::set_embedded_browser_bounds,
             ymux_lib::embedded_browser::set_embedded_browser_visible,
+            ymux_lib::embedded_browser::set_embedded_browser_zoom,
             ymux_lib::embedded_browser::forward_keystroke,
             ymux_lib::embedded_browser::child_webview_focused,
             ymux_lib::settings::load_syntax_theme,
@@ -371,6 +360,11 @@ fn main() {
             ymux_lib::tray::show_main_window,
         ])
         .plugin(tauri_plugin_notification::init())
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(ymux_lib::tray::WINDOW_STATE_FLAGS)
+                .build(),
+        )
         .plugin(ymux_lib::fspath::navigation_guard_plugin())
         // Close-to-tray: the main window's close button hides it; the real
         // quit goes through `tray::request_quit` (see `quit_gate`).

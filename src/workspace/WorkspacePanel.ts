@@ -1,3 +1,4 @@
+import { shouldResume } from "./autoResume";
 import type { WorkspaceManager } from "./WorkspaceManager";
 import {
   editableWorkspaceName,
@@ -600,6 +601,11 @@ export function mountWorkspacePanel(
         onSelect: () => manager.toggleFavorite(id),
       },
       { label: `${t("workspace.category")}…`, onSelect: () => showCategoryMenu(id, x, y) },
+      {
+        label: `${shouldResume(ws) ? "✓ " : "    "}${t("workspace.autoResume")}`,
+        title: t("workspace.autoResumeHint"),
+        onSelect: () => manager.setAutoResume(id, !shouldResume(ws)),
+      },
       {
         label: t("workspace.archiveAction"),
         disabled: visibleCount(manager.workspaces) <= 1,

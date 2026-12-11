@@ -9,7 +9,7 @@ import type { WorkspaceManager } from "../workspace/WorkspaceManager";
 import type { AgentLink } from "../types";
 import { INSTRUCTION_MAX, type LinkRefusal } from "./linkModel";
 import type { LinkState } from "./linkRouter";
-import { badgePoint, badgeText, linkAnchors, linkPath, type Pt } from "./linkGeometry";
+import { OPPOSITE, badgePoint, badgeText, linkAnchors, linkPath, type Pt, type Side } from "./linkGeometry";
 import type { WorkspaceCanvas } from "./WorkspaceCanvas";
 import { openLinkTimeline } from "./LinkTimeline";
 
@@ -66,7 +66,8 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
   });
   canvas.toolbar.appendChild(logBtn);
 
-  const handles = new Map<string, HTMLElement>();
+  const handles = new Map<string, HTMLElement[]>();
+  const SIDES: Side[] = ["right", "left", "top", "bottom"];
   let popover: { el: HTMLElement; close: () => void } | null = null;
   let disposed = false;
   let frame = 0;
@@ -78,11 +79,7 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
   };
 
   // ── connector handles ────────────────────────────────────────────────────
-  function panelIds(): string[] {
-    return [...canvas.element.querySelectorAll<HTMLElement>(".canvas-panel[data-panel-id]")].map((e) => e.dataset.panelId!);
-  }
-
-  function startConnect(from: string, handle: HTMLElement, down: PointerEvent): void {
+  function startConnect(from: string, handle: HTMLElement, side: Side, down: PointerEvent): void {
     down.preventDefault();
     down.stopPropagation();
     const temp = svg("path", "canvas-link canvas-link--drag", canvas.overlay);
@@ -90,7 +87,7 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
     const hr = handle.getBoundingClientRect();
     const o = canvas.overlay.getBoundingClientRect();
     const a: Pt = { x: hr.left + hr.width / 2 - o.left, y: hr.top + hr.height / 2 - o.top };
-    const draw = (b: Pt): void => temp.setAttribute("d", linkPath(a, b));
+    const draw = (b: Pt): void => temp.setAttribute("d", linkPath(a, b, side, OPPOSITE[side]));
     draw(local(down));
     let target: HTMLElement | null = null;
     const mark = (id: string | null): void => {
@@ -119,11 +116,20 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
     );
   }
 
-  function syncHandles(): void {
-    const ids = new Set(panelIds().filter((id) => manager.isLinkable(id)));
-    for (const [id, h] of handles) {
-      if (!ids.has(id) || !canvas.panelFrame(id)?.contains(h)) {
-        h.remove();
+  let handlesAt = -1;
+  // Panels that were not linkable at the last sync: a terminal pane can register after its panel was built.
+  let notYet: string[] = [];
+  /** Handles follow the panel set: only panels that were not linkable yet are queried while it is unchanged (`force` also after a link change). */
+  function syncHandles(force = false): void {
+    const version = canvas.structureVersion();
+    if (!force && version === handlesAt && !notYet.some((id) => manager.isLinkable(id))) return;
+    handlesAt = version;
+    const all = canvas.panelIds();
+    notYet = all.filter((id) => !manager.isLinkable(id));
+    const ids = new Set(all.filter((id) => !notYet.includes(id)));
+    for (const [id, hs] of handles) {
+      if (!ids.has(id) || !canvas.panelFrame(id)?.contains(hs[0])) {
+        for (const h of hs) h.remove();
         handles.delete(id);
       }
     }
@@ -131,52 +137,130 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
       if (handles.has(id)) continue;
       const frame = canvas.panelFrame(id);
       if (!frame) continue;
-      const h = document.createElement("div");
-      h.className = "canvas-link-handle";
-      h.title = t("links.connect");
-      h.addEventListener("pointerdown", (ev) => startConnect(id, h, ev));
-      frame.appendChild(h);
-      handles.set(id, h);
+      const hs = SIDES.map((side) => {
+        const h = document.createElement("div");
+        h.className = `canvas-link-handle canvas-link-handle--${side}`;
+        h.title = t("links.connect");
+        h.addEventListener("pointerdown", (ev) => startConnect(id, h, side, ev));
+        frame.appendChild(h);
+        return h;
+      });
+      handles.set(id, hs);
     }
   }
 
   // ── arrows ───────────────────────────────────────────────────────────────
+  // One node set per link id, updated in place. Paths are in the canvas's world
+  // layer, which the whole group is translated by (`applyOffset`), so a pan
+  // moves the arrows without recomputing them.
+  interface LinkNodes {
+    g: SVGGElement;
+    vis: SVGPathElement;
+    hit: SVGPathElement;
+    badge: SVGGElement;
+    text: SVGTextElement;
+    title: SVGTitleElement | null;
+    cls: string;
+    d: string;
+    at: string;
+    label: string;
+    tip: string;
+  }
+  const nodes = new Map<string, LinkNodes>();
+  let offsetKey = "";
+
+  function applyOffset(): void {
+    const o = canvas.worldOffset();
+    const key = `${o.x} ${o.y}`;
+    if (key === offsetKey) return;
+    offsetKey = key;
+    group.setAttribute("transform", `translate(${o.x} ${o.y})`);
+  }
+
+  function dropNodes(id: string): void {
+    nodes.get(id)?.g.remove();
+    nodes.delete(id);
+  }
+
+  function makeNodes(id: string): LinkNodes {
+    const g = svg("g", undefined, group);
+    const vis = svg("path", "", g);
+    vis.setAttribute("marker-end", `url(#${markerId})`);
+    const hit = svg("path", "canvas-link__hit", g);
+    hit.addEventListener("click", (ev) => openPopover(id, ev));
+    const badge = svg("g", "canvas-link__badge", g);
+    const text = svg("text", undefined, badge);
+    const n: LinkNodes = { g, vis, hit, badge, text, title: null, cls: "", d: "", at: "", label: "", tip: "" };
+    nodes.set(id, n);
+    return n;
+  }
+
   function draw(): void {
     frame = 0;
     if (disposed) return;
-    syncHandles();
     const links = manager.linksOf(wsId);
     stopBtn.disabled = links.length === 0;
-    group.replaceChildren();
+    if (links.length === 0) {
+      // Nothing to draw: no per-panel work at all while panning, moving or zooming.
+      for (const id of [...nodes.keys()]) dropNodes(id);
+      syncHandles();
+      return;
+    }
+    syncHandles();
     // Arrows over a fullscreen terminal are noise.
-    group.style.display = canvas.fullscreenId() === null ? "" : "none";
+    const display = canvas.fullscreenId() === null ? "" : "none";
+    if (group.style.display !== display) group.style.display = display;
+    applyOffset();
+    const seen = new Set<string>();
     for (const l of links) {
       const from = canvas.panelRect(l.from);
       const to = canvas.panelRect(l.to);
       if (!from || !to) continue;
-      const { a, b } = linkAnchors(from, to);
-      const d = linkPath(a, b);
+      seen.add(l.id);
+      const { a, b, sa, sb } = linkAnchors(from, to);
+      const d = linkPath(a, b, sa, sb);
       const view = manager.linkView(l.id);
-      const g = svg("g", undefined, group);
-      const vis = svg("path", `canvas-link canvas-link--${l.enabled ? view.state : "disabled"}`, g);
-      vis.setAttribute("d", d);
-      vis.setAttribute("marker-end", `url(#${markerId})`);
-      const hit = svg("path", "canvas-link__hit", g);
-      hit.setAttribute("d", d);
-      hit.addEventListener("click", (ev) => openPopover(l.id, ev));
-      const p = badgePoint(a, b);
-      const badge = svg("g", "canvas-link__badge", g);
-      badge.setAttribute("transform", `translate(${p.x} ${p.y})`);
-      const text = svg("text", undefined, badge);
-      text.textContent = badgeText(view, l.max_rounds, !!l.instruction);
+      const n = nodes.get(l.id) ?? makeNodes(l.id);
+      const cls = `canvas-link canvas-link--${l.enabled ? view.state : "disabled"}`;
+      if (n.cls !== cls) {
+        n.cls = cls;
+        n.vis.setAttribute("class", cls);
+      }
+      if (n.d !== d) {
+        n.d = d;
+        n.vis.setAttribute("d", d);
+        n.hit.setAttribute("d", d);
+      }
+      const p = badgePoint(a, b, sa, sb);
+      const at = `translate(${p.x} ${p.y})`;
+      if (n.at !== at) {
+        n.at = at;
+        n.badge.setAttribute("transform", at);
+      }
+      const label = badgeText(view, l.max_rounds, !!l.instruction);
+      if (n.label !== label) {
+        n.label = label;
+        n.text.textContent = label;
+      }
       const key =
         view.reason === "took-over"
           ? "links.state.tookOver"
           : view.reason === "unknown-recipient"
             ? "links.state.unknownRecipient"
             : STATE_KEY[view.state];
-      if (key) svg("title", undefined, badge).textContent = t(key);
+      const tip = key ? t(key) : "";
+      if (n.tip !== tip) {
+        n.tip = tip;
+        if (tip) {
+          n.title ??= svg("title", undefined, n.badge);
+          n.title.textContent = tip;
+        } else {
+          n.title?.remove();
+          n.title = null;
+        }
+      }
     }
+    for (const id of [...nodes.keys()]) if (!seen.has(id)) dropNodes(id);
   }
 
   function schedule(): void {
@@ -275,7 +359,22 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
     };
   }
 
-  const offs = [canvas.onViewChange(schedule), canvas.onGeometryChange(schedule), manager.onLinksChange(schedule)];
+  let lastZoom = canvas.view().zoom;
+  const offs = [
+    // A pan only moves the group; a zoom changes every panel's rect, so it redraws.
+    canvas.onViewChange((v) => {
+      applyOffset();
+      if (v.zoom !== lastZoom) {
+        lastZoom = v.zoom;
+        schedule();
+      }
+    }),
+    canvas.onGeometryChange(schedule),
+    manager.onLinksChange(() => {
+      syncHandles(true);
+      schedule();
+    }),
+  ];
   schedule();
 
   return () => {
@@ -284,8 +383,9 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
     for (const off of offs) off();
     cancelDrag?.();
     closePopover();
-    for (const h of handles.values()) h.remove();
+    for (const hs of handles.values()) for (const h of hs) h.remove();
     handles.clear();
+    nodes.clear();
     group.remove();
     defs.remove();
     stopBtn.remove();

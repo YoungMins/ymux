@@ -1,8 +1,8 @@
 // Embedded browser pane: uses Tauri 2's Window::add_child to embed a webview
-// as a true child of the main window. Unlike NativeBrowserPane (separate
-// WebviewWindow overlay), this approach:
+// as a true child of the main window. Compared with an iframe, this:
 //   - Bypasses X-Frame-Options / CSP (no iframe restrictions)
-//   - Requires no polling — ResizeObserver drives bounds updates
+//   - Is placed at the placeholder's real screen rect, so on a zoomed canvas it
+//     stays live and its page zoom follows the canvas zoom (setCanvasLive)
 //   - Preserves correct z-order, focus, and virtual-desktop behaviour
 
 import type { PaneSpec, Uuid } from "../types";
@@ -41,6 +41,9 @@ export class EmbeddedBrowserPane implements Pane {
   private historyIndex = -1;
   private hiddenForPopup = false;
   private hiddenForCanvas = false;
+  /// Page zoom the canvas wants (1 = none), and the one last sent.
+  private zoom = 1;
+  private lastZoom = 1;
   private unregisterBlur: (() => void) | null = null;
   /// Last bounds sent, as "x,y,w,h", so the position check below only
   /// talks to the backend when something moved.
@@ -185,7 +188,10 @@ export class EmbeddedBrowserPane implements Pane {
       setTimeout(() => {
         // An early hide may have been dropped too: repeat it while hidden.
         if (this.hiddenForPopup || this.hiddenForCanvas) this.applyVisibility();
-        else this.syncBounds(true);
+        else {
+          this.syncBounds(true);
+          this.syncZoom(true);
+        }
       }, ms);
     }
     // ResizeObserver only reports size changes; a pane that moves without
@@ -239,10 +245,19 @@ export class EmbeddedBrowserPane implements Pane {
     void api.setEmbeddedBrowserBounds(this.id, b.x, b.y, b.width, b.height).catch(() => {});
   }
 
-  /// Canvas: false hides the OS child window, true shows it again. Hidden
-  /// while either the popup blur or the canvas says so.
-  setCanvasLive(live: boolean): void {
+  /// Send the page zoom: always when `force`, otherwise only if it changed.
+  private syncZoom(force: boolean): void {
+    if (!this.spawned || this.hiddenForPopup || this.hiddenForCanvas) return;
+    if (!force && this.zoom === this.lastZoom) return;
+    this.lastZoom = this.zoom;
+    void api.setEmbeddedBrowserZoom(this.id, this.zoom).catch(() => {});
+  }
+
+  /// Canvas: false hides the OS child window, true shows it again at page
+  /// zoom `zoom`. Hidden while either the popup blur or the canvas says so.
+  setCanvasLive(live: boolean, zoom = 1): void {
     this.hiddenForCanvas = !live;
+    this.zoom = zoom;
     this.applyVisibility();
   }
 
@@ -260,6 +275,7 @@ export class EmbeddedBrowserPane implements Pane {
       // a no-op; the frontend must re-emit them.
       void api.setEmbeddedBrowserVisible(this.id, true).catch(() => {});
       this.syncBounds(true);
+      this.syncZoom(false);
     }
   }
 

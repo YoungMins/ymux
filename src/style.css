@@ -79,17 +79,26 @@ body,
   box-shadow: inset 0 0 0 2px var(--status-done, #22c55e);
 }
 
-.pane--status-attention {
+/* The ring is a static shadow on a pseudo-element whose opacity pulses:
+   animating box-shadow itself repaints the pane every frame, opacity is
+   composited. */
+.pane--status-attention::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 2px var(--status-attention, #f59e0b);
+  opacity: 0;
   animation: ymux-status-attention 1.2s ease-in-out infinite;
 }
 
 @keyframes ymux-status-attention {
   0%,
   100% {
-    box-shadow: inset 0 0 0 2px transparent;
+    opacity: 0;
   }
   50% {
-    box-shadow: inset 0 0 0 2px var(--status-attention, #f59e0b);
+    opacity: 1;
   }
 }
 
@@ -137,14 +146,46 @@ body,
   min-height: 0;
   overflow: hidden;
   background-color: var(--canvas-bg, var(--bg));
+}
+
+/* The dot grid: a layer one cell larger on every side, translated by the pan modulo the cell. */
+.canvas__grid {
+  --cell: 24px;
+  position: absolute;
+  top: calc(var(--cell) * -1);
+  left: calc(var(--cell) * -1);
+  right: calc(var(--cell) * -1);
+  bottom: calc(var(--cell) * -1);
+  pointer-events: none;
   background-image: radial-gradient(circle, var(--canvas-dots, var(--border)) 1px, transparent 1.5px);
-  background-size: calc(24px * var(--canvas-zoom, 1)) calc(24px * var(--canvas-zoom, 1));
-  background-position: var(--canvas-pan-x, 0px) var(--canvas-pan-y, 0px);
+  background-size: var(--cell) var(--cell);
+}
+
+/* Every panel frame lives here; a pan only translates this layer. Below the dividers (2), above the grid. */
+.canvas__world {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.canvas__world > .canvas-panel {
+  pointer-events: auto;
+}
+
+.canvas--panning .canvas__world,
+.canvas--panning .canvas__grid {
+  will-change: transform;
 }
 
 .canvas--panning,
 .canvas--space {
   cursor: grabbing;
+}
+
+/* Shadows are repainted every frame of a pan, wheel zoom or panel drag. */
+.canvas--panning .canvas-panel,
+.canvas--dragging .canvas-panel {
+  box-shadow: none;
 }
 
 .canvas__overlay {
@@ -1611,7 +1652,11 @@ body,
 
 .workspace-panel__ws[data-status="attention"] {
   --ws-edge: var(--status-attention);
-  animation: ymux-ws-attention-bg 1.2s ease-in-out infinite;
+  /* The 3px status edge is painted here, so ::before is free to pulse. */
+  background:
+    linear-gradient(var(--status-attention), var(--status-attention)) left top / 3px 100% no-repeat,
+    var(--status-attention-bg);
+  isolation: isolate;
 }
 
 /* The status edge: a plain bar down the left side. The button's rounded
@@ -1630,13 +1675,26 @@ body,
   pointer-events: none;
 }
 
+/* The pulse is the opacity of a stronger layer behind the label (and right of
+   the edge), not the row's background, which would repaint every frame. */
+.workspace-panel__ws[data-status="attention"]::before {
+  left: 3px;
+  right: 0;
+  width: auto;
+  z-index: -1;
+  border-radius: 0 6px 6px 0;
+  background: var(--status-attention-bg-strong);
+  opacity: 0;
+  animation: ymux-ws-attention-bg 1.2s ease-in-out infinite;
+}
+
 @keyframes ymux-ws-attention-bg {
   0%,
   100% {
-    background: var(--status-attention-bg);
+    opacity: 0;
   }
   50% {
-    background: var(--status-attention-bg-strong);
+    opacity: 1;
   }
 }
 
@@ -4631,9 +4689,11 @@ button.toast:hover { border-color: var(--accent); }
 .canvas-link--no-answer,
 .canvas-link--waiting-session { stroke: var(--status-warn); }
 .canvas-link--stopped { stroke: var(--fg-muted); }
+/* Marching dashes repaint the SVG every frame: run them for a few seconds
+   only, then leave the dashes standing (still different from a settled link). */
 .canvas-link--in-flight {
   stroke-dasharray: 8 6;
-  animation: canvas-link-pulse 0.8s linear infinite;
+  animation: canvas-link-pulse 0.8s linear 8;
 }
 
 @keyframes canvas-link-pulse {
@@ -4678,11 +4738,18 @@ button.toast:hover { border-color: var(--accent); }
   background: var(--bg);
   cursor: crosshair;
   opacity: 0;
+  /* Invisible handles (and their ::before bridge, which inherits this) must not steal clicks from neighbouring panels. */
+  pointer-events: none;
   z-index: 3;
 }
 
-.canvas-panel:hover .canvas-link-handle,
-.canvas-link-handle:hover { opacity: 1; }
+.canvas-link-handle--left { right: auto; left: -26px; }
+.canvas-link-handle--top,
+.canvas-link-handle--bottom { top: auto; left: 50%; margin-top: 0; margin-left: -7px; }
+.canvas-link-handle--top { bottom: auto; top: -26px; }
+.canvas-link-handle--bottom { bottom: -26px; }
+
+.canvas-panel:hover .canvas-link-handle { opacity: 1; pointer-events: auto; }
 
 .canvas-panel--fullscreen .canvas-link-handle { display: none; }
 
@@ -4841,6 +4908,12 @@ button.toast:hover { border-color: var(--accent); }
   width: 16px;
 }
 
+.canvas-link-handle--left::before { right: auto; left: 100%; }
+.canvas-link-handle--top::before,
+.canvas-link-handle--bottom::before { right: -8px; left: -8px; width: auto; height: 16px; }
+.canvas-link-handle--top::before { top: 100%; bottom: auto; }
+.canvas-link-handle--bottom::before { top: auto; bottom: 100%; }
+
 .canvas-panel--link-target { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 /* ---- Memo panels (pane_kind "note") ---- */
@@ -4955,6 +5028,9 @@ button.toast:hover { border-color: var(--accent); }
   overflow: auto;
   display: flex;
   background: repeating-conic-gradient(#1a2230 0% 25%, #131a24 0% 50%) 0 0 / 16px 16px;
+}
+.canvas--panning .image-pane__stage {
+  background: #131a24;
 }
 .image-pane__img {
   margin: auto;

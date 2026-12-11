@@ -567,6 +567,12 @@ pub struct Workspace {
     /// Hidden in the panel's archive; its panes keep running.
     #[serde(default)]
     pub archived: bool,
+    /// Resume the agents (Claude/Codex/...) the panes held when the workspace
+    /// is first opened. Off: panes open a plain shell; the saved agent session
+    /// records stay. Archiving turns it off; un-archiving does not turn it on.
+    /// Rides along inside the workspaces list (`merge_layouts_from`).
+    #[serde(default = "default_true")]
+    pub auto_resume: bool,
     /// `""` (follow `Config::default_layout_mode`), `"canvas"` or `"split"`.
     /// Rides along inside the workspaces list, so `merge_layouts_from`
     /// already carries it.
@@ -668,6 +674,7 @@ impl Workspace {
             category: String::new(),
             favorite: false,
             archived: false,
+            auto_resume: true,
             layout_mode: String::new(),
             split_layout: String::new(),
             panels: Vec::new(),
@@ -1226,6 +1233,7 @@ mod tests {
             category: String::new(),
             favorite: false,
             archived: false,
+            auto_resume: true,
             layout_mode: String::new(),
             split_layout: String::new(),
             panels: vec![],
@@ -1931,6 +1939,7 @@ mod tests {
                 category: String::new(),
                 favorite: false,
                 archived: false,
+                auto_resume: true,
                 layout_mode: String::new(),
                 split_layout: String::new(),
                 panels: vec![],
@@ -2302,6 +2311,7 @@ shell = "PowerShell 7"
                 category: String::new(),
                 favorite: false,
                 archived: false,
+                auto_resume: true,
                 layout_mode: String::new(),
                 split_layout: String::new(),
                 panels: vec![],
@@ -2764,6 +2774,7 @@ shell = "PowerShell 7"
                 category: String::new(),
                 favorite: false,
                 archived: false,
+                auto_resume: true,
                 layout_mode: String::new(),
                 split_layout: String::new(),
                 panels: vec![],
@@ -3105,22 +3116,23 @@ shell = "cmd"
         ws.category = "Work".into();
         ws.favorite = true;
         ws.archived = true;
+        ws.auto_resume = false;
         let toml_str = toml::to_string_pretty(&config).unwrap();
         let loaded: Config = toml::from_str(&toml_str).unwrap();
         let w = &loaded.workspaces[0];
         assert_eq!(w.category, "Work");
-        assert!(w.favorite && w.archived);
+        assert!(w.favorite && w.archived && !w.auto_resume);
 
         // The frontend's layout save carries them through the merge.
         let mut backend = Config::default();
         backend.merge_layouts_from(loaded);
         let w = &backend.workspaces[0];
         assert_eq!(w.category, "Work");
-        assert!(w.favorite && w.archived);
+        assert!(w.favorite && w.archived && !w.auto_resume);
 
         // A config written before the fields existed loads with defaults.
         let mut old = toml::to_string_pretty(&Config::default()).unwrap();
-        for key in ["category", "favorite", "archived"] {
+        for key in ["category", "favorite", "archived", "auto_resume"] {
             old = old
                 .lines()
                 .filter(|l| !l.trim_start().starts_with(key))
@@ -3131,6 +3143,7 @@ shell = "cmd"
         let w = &loaded.workspaces[0];
         assert_eq!(w.category, "");
         assert!(!w.favorite && !w.archived);
+        assert!(w.auto_resume, "missing field keeps resuming");
     }
 
     fn canvas_ws() -> Workspace {

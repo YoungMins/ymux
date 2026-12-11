@@ -37,6 +37,7 @@ export interface Pane {
   /// the returned box already matches the new font.
   setCanvasZoom?(zoom: number): { width: number; height: number } | null | "unmeasured";
   /// Native / embedded browser: false hides the OS child window, true shows it
-  /// and forces one bounds sync.
-  setCanvasLive?(live: boolean): void;
+  /// and forces one bounds sync. `zoom` is the page zoom to show it at (the
+  /// canvas zoom; 1 in fullscreen and split mode).
+  setCanvasLive?(live: boolean, zoom?: number): void;
 }

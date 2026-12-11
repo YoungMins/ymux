@@ -100,6 +100,9 @@ tauri-plugin-notification = { version = "2", optional = true }
 # off on purpose, so two ymux versions never both run (and race for the hook
 # port, CLAUDE.md rule 13). Behind `desktop`: on Linux it pulls zbus.
 tauri-plugin-single-instance = { version = "2.4", optional = true }
+# Remembers the main window's size, position and maximised state; saved
+# explicitly on close-to-tray and real quit (tray.rs).
+tauri-plugin-window-state = { version = "2", optional = true }
 
 # System-clipboard access, used to read a pasted screenshot as raw pixels.
 # `image-data` is the feature that exposes `get_image`; on Windows and macOS it
@@ -180,4 +183,4 @@ libc = "0.2"
 
 [features]
 default = ["desktop"]
-desktop = ["dep:tauri", "dep:tauri-build", "dep:reqwest", "dep:tauri-plugin-notification", "dep:tauri-plugin-single-instance", "dep:arboard", "dep:trash", "dep:tungstenite", "dep:rustls", "dep:webpki-roots"]
+desktop = ["dep:tauri", "dep:tauri-build", "dep:reqwest", "dep:tauri-plugin-notification", "dep:tauri-plugin-single-instance", "dep:tauri-plugin-window-state", "dep:arboard", "dep:trash", "dep:tungstenite", "dep:rustls", "dep:webpki-roots"]

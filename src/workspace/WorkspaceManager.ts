@@ -3,6 +3,7 @@
 // xterm instances, so scrollback survives — the tmux semantics the user
 // explicitly asked for.
 
+import { shouldResume } from "./autoResume";
 import type {
   CodexTurnEndedEvent,
   AccountProfile,
@@ -608,7 +609,9 @@ export class WorkspaceManager {
       titleOf: (id) => this.tabLabelFor(id) + queueSuffix(this.promptQueues.count(id)),
       cardInfo: (id) => {
         const lead = this._agents[id]?.lead ?? null;
-        const spec = this.getPaneSpec(id);
+        // This canvas's own workspace first: the minimap asks per panel, per frame.
+        const own = this.config.workspaces.find((w) => w.id === wsId);
+        const spec = (own ? findPanelSpec(own, id) : null) ?? this.getPaneSpec(id);
         return {
           kind: lead?.kind ?? spec?.pane_kind ?? "terminal",
           status: lead?.status ?? this.paneStatus.get(id) ?? "idle",
@@ -617,6 +620,7 @@ export class WorkspaceManager {
       },
       baseFontPx: () => this.fontSize,
       persist: () => this.persistDebounced(),
+      persistView: () => this.scheduleSave(),
       onFocusPanel: (id) => {
         this.focusedPaneId = id;
       },
@@ -768,6 +772,16 @@ export class WorkspaceManager {
     return done;
   }
 
+  /// Per-workspace switch: resume the agents the panes held when the workspace
+  /// is first opened. Off, the panes open a plain shell (saved sessions stay).
+  setAutoResume(id: number, on: boolean): boolean {
+    const w = this.config.workspaces.find((x) => x.id === id);
+    if (!w || shouldResume(w) === on) return false;
+    w.auto_resume = on;
+    this.listChanged();
+    return true;
+  }
+
   /// Set a workspace's category ("" = none). On a favourite it only changes
   /// where it goes when unstarred.
   setCategory(id: number, name: string): boolean {
@@ -822,7 +836,15 @@ export class WorkspaceManager {
     }
     this.broadcast.off(id);
     const done = this.applyList(putInList(this.config.workspaces, id, { archived: true }));
-    if (done) this.listChanged();
+    // An archived workspace is a finished project: it must not start agents
+    // when reopened. Restoring it does NOT turn this back on (the user may
+    // re-enable it from the workspace menu).
+    if (done) {
+      // Looked up again: applyList may have replaced the workspace object.
+      const archived = this.config.workspaces.find((w) => w.id === id);
+      if (archived) archived.auto_resume = false;
+      this.listChanged();
+    }
     return done;
   }
 
@@ -1129,6 +1151,7 @@ export class WorkspaceManager {
         account: this.getPaneSpec(spec.id)?.account ?? spec.account ?? "",
         workspaceAccount: this.workspaceAccountOfPane(spec.id),
       }),
+      autoResume: () => shouldResume(this.config.workspaces.find((w) => w.id === workspaceIdOfPane(this.config.workspaces, spec.id))),
       beforeSpawn: () => this.flushPendingSave(),
       onAccountChange: (account) => this.choosePaneAccount(spec.id, account),
       onAttention: (msg) => this.handleAttention(spec.id, msg),
@@ -4170,6 +4193,12 @@ export class WorkspaceManager {
   private persistDebounced(): void {
     // Every layout / pane-metadata mutation funnels through here — the tree follows it.
     this.notifyTree();
+    this.scheduleSave();
+  }
+
+  /// The debounced save alone, for changes the tree and the remote link do not
+  /// show (canvas pan and zoom).
+  private scheduleSave(): void {
     if (this.saveTimer !== null) {
       clearTimeout(this.saveTimer);
     }

@@ -2235,6 +2235,18 @@ const strings: Translations = {
     fr: "Archiver l'espace", ar: "أرشفة مساحة العمل", pt: "Arquivar espaço",
     ru: "Архивировать пространство", tr: "Çalışma alanını arşivle", de: "Arbeitsbereich archivieren", vi: "Lưu trữ không gian",
   },
+  "workspace.autoResume": {
+    en: "Resume agents on open", ko: "열 때 에이전트 자동 재개", ja: "開く時にエージェントを再開",
+    zh: "打开时恢复代理", hi: "खोलते समय एजेंट फिर शुरू करें", es: "Reanudar agentes al abrir",
+    fr: "Reprendre les agents à l'ouverture", ar: "استئناف الوكلاء عند الفتح", pt: "Retomar agentes ao abrir",
+    ru: "Возобновлять агентов при открытии", tr: "Açılışta ajanları sürdür", de: "Agenten beim Öffnen fortsetzen", vi: "Tiếp tục agent khi mở",
+  },
+  "workspace.autoResumeHint": {
+    en: "Off: panes open a plain shell instead of restarting their agent. Archiving turns this off.", ko: "끄면 에이전트를 다시 시작하지 않고 일반 셸로 엽니다. 보관하면 꺼집니다.", ja: "オフ: エージェントを再開せず通常のシェルで開きます。アーカイブするとオフになります。",
+    zh: "关闭后窗格只打开普通 shell，不重启代理。归档时会自动关闭。", hi: "बंद: पैन एजेंट की जगह सामान्य शेल खोलते हैं। संग्रहित करने पर यह बंद हो जाता है।", es: "Desactivado: los paneles abren un shell normal sin reiniciar su agente. Archivar lo desactiva.",
+    fr: "Désactivé : les volets ouvrent un shell simple sans relancer leur agent. L'archivage le désactive.", ar: "إيقاف: تفتح اللوحات صدفة عادية بدل إعادة تشغيل وكيلها. الأرشفة توقفه.", pt: "Desligado: os painéis abrem um shell simples sem reiniciar o agente. Arquivar desliga.",
+    ru: "Выкл.: панели открывают обычную оболочку без перезапуска агента. Архивация выключает это.", tr: "Kapalı: paneller ajanı yeniden başlatmadan düz bir kabuk açar. Arşivleme bunu kapatır.", de: "Aus: Bereiche öffnen eine normale Shell, ohne den Agenten neu zu starten. Archivieren schaltet dies aus.", vi: "Tắt: ô mở shell thường thay vì khởi động lại agent. Lưu trữ sẽ tắt mục này.",
+  },
   "workspace.restore": {
     en: "Restore", ko: "복원", ja: "元に戻す",
     zh: "恢复", hi: "पुनर्स्थापित करें", es: "Restaurar",

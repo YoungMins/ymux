@@ -3,8 +3,7 @@
 //! [`crate::quit_gate::QuitGate`]; this module only wires them to Tauri.
 //!
 //! - The main window's close request hides it (see [`on_close_requested`]);
-//!   the PTYs and agents keep running behind the tray icon. Native browser
-//!   windows (`browser-*`, owned by main) are hidden and re-shown with it.
+//!   the PTYs and agents keep running behind the tray icon.
 //! - Left-click on the tray icon shows the window; right-click opens the
 //!   menu (Open ymux / Quit). macOS Dock clicks (`RunEvent::Reopen`) show it
 //!   too (`main.rs`).
@@ -18,7 +17,6 @@
 //! frontend's i18n strings through `set_tray_labels` (rule 7) — the
 //! translations live in `src/i18n/i18n.ts` only.
 
-use std::sync::Mutex;
 use std::time::Instant;
 
 use tauri::ipc::Request;
@@ -47,10 +45,6 @@ pub const HIDDEN_EVENT: &str = "ymux://main-hidden";
 pub const SHOWN_EVENT: &str = "ymux://main-shown";
 
 const MAIN: &str = "main";
-
-/// Labels of the native browser windows `hide_main` hid, so `show_main`
-/// re-shows exactly those (not ones that were already hidden).
-static HIDDEN_BROWSERS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 fn menu(app: &AppHandle, open: &str, quit: &str) -> tauri::Result<Menu<tauri::Wry>> {
     let windows = cfg!(windows);
@@ -110,12 +104,6 @@ pub fn show_main(app: &AppHandle) {
     };
     let _ = w.unminimize();
     let _ = w.show();
-    let hidden = std::mem::take(&mut *HIDDEN_BROWSERS.lock().unwrap_or_else(|e| e.into_inner()));
-    for label in hidden {
-        if let Some(b) = app.get_webview_window(&label) {
-            let _ = b.show();
-        }
-    }
     let _ = w.set_focus();
     let _ = app.emit_to(MAIN, SHOWN_EVENT, ());
 }
@@ -125,19 +113,7 @@ fn hide_main(window: &Window) {
         tracing::warn!(error = %e, "failed to hide the main window");
         return;
     }
-    // Native browser windows are owned by main, and on Windows hiding the
-    // owner (SW_HIDE) leaves owned windows on screen: hide them too.
-    let app = window.app_handle();
-    {
-        let mut hidden = HIDDEN_BROWSERS.lock().unwrap_or_else(|e| e.into_inner());
-        for (label, b) in app.webview_windows() {
-            if label.starts_with("browser-") && b.is_visible().unwrap_or(false) && b.hide().is_ok()
-            {
-                hidden.push(label);
-            }
-        }
-    }
-    let _ = app.emit_to(MAIN, HIDDEN_EVENT, ());
+    let _ = window.app_handle().emit_to(MAIN, HIDDEN_EVENT, ());
 }
 
 /// The main page started (re)loading: its quit listener is gone until it
@@ -176,7 +152,24 @@ pub fn handle_menu_event(app: &AppHandle, id: &str) {
 }
 
 /// `WindowEvent::CloseRequested` on any window. Only the main window is
-/// kept alive; native browser windows (`browser-*`) close normally.
+/// kept alive.
+/// What the window-state plugin remembers: size, position, maximised.
+/// Never VISIBLE (a window hidden to the tray at quit would start hidden) and
+/// never FULLSCREEN/DECORATIONS. A saved position on a monitor that is gone is
+/// ignored by the plugin on restore (it checks the monitors).
+pub const WINDOW_STATE_FLAGS: tauri_plugin_window_state::StateFlags =
+    tauri_plugin_window_state::StateFlags::SIZE
+        .union(tauri_plugin_window_state::StateFlags::POSITION)
+        .union(tauri_plugin_window_state::StateFlags::MAXIMIZED);
+
+/// Write the main window's geometry now: close-to-tray and a real quit never
+/// reach the plugin's own close/exit hooks reliably.
+pub fn save_window_state(app: &AppHandle) {
+    use tauri_plugin_window_state::AppHandleExt;
+    if let Err(e) = app.save_window_state(WINDOW_STATE_FLAGS) {
+        tracing::warn!(error = %e, "window state not saved");
+    }
+}
 pub fn on_close_requested(window: &Window, api: &tauri::CloseRequestApi) {
     if window.label() != MAIN {
         return;
@@ -190,6 +183,7 @@ pub fn on_close_requested(window: &Window, api: &tauri::CloseRequestApi) {
         CloseAction::Ignore => api.prevent_close(),
         CloseAction::HideToTray => {
             api.prevent_close();
+            save_window_state(window.app_handle());
             hide_main(window);
         }
         CloseAction::Quit => {
