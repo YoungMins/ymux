@@ -158,6 +158,38 @@ describe("WorkspaceCanvas", () => {
     expect(live).toHaveBeenLastCalledWith(false);
   });
 
+  it("treats a zoom within 0.001 of 1 as 100% for the native browser", () => {
+    addPanel(ws, spec("w"), { x: 100, y: 100, w: 400, h: 300 });
+    make({ pan_x: 0, pan_y: 0, zoom: 0.99999 });
+    expect(panes.get("w")!.setCanvasLive!).toHaveBeenLastCalledWith(true);
+  });
+
+  it("clicking the paused overlay zooms to 100% and brings the panel into view", () => {
+    addPanel(ws, spec("w"), { x: 3000, y: 100, w: 400, h: 300 });
+    const c = make({ pan_x: 0, pan_y: 0, zoom: 0.5 });
+    const live = panes.get("w")!.setCanvasLive!;
+    expect(live).toHaveBeenLastCalledWith(false);
+    const o = c.panelFrame("w")!.querySelector<HTMLElement>(".canvas-panel__paused")!;
+    expect(o.getAttribute("role")).toBe("button");
+    expect(o.tabIndex).toBe(0);
+    const down = new Event("pointerdown", { bubbles: true });
+    const spy = vi.spyOn(down, "stopPropagation");
+    o.dispatchEvent(down);
+    expect(spy).toHaveBeenCalled();
+    o.click();
+    expect(c.view().zoom).toBe(1);
+    expect(live).toHaveBeenLastCalledWith(true);
+    o.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(host.onToggleFullscreen).not.toHaveBeenCalled();
+  });
+
+  it("clicking the overlay of a panel too big for the area toggles fullscreen", () => {
+    addPanel(ws, spec("w"), { x: 0, y: 0, w: 5000, h: 300 });
+    const c = make({ pan_x: 0, pan_y: 0, zoom: 0.5 });
+    c.panelFrame("w")!.querySelector<HTMLElement>(".canvas-panel__paused")!.click();
+    expect(host.onToggleFullscreen).toHaveBeenCalledWith("w");
+  });
+
   it("hitTestPanel picks the highest z", () => {
     addPanel(ws, spec("a"), { x: 0, y: 0, w: 400, h: 400 });
     addPanel(ws, spec("b"), { x: 100, y: 100, w: 400, h: 400 });

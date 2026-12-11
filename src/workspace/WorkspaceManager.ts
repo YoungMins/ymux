@@ -44,7 +44,7 @@ import type { HookDirIssue } from "../types";
 import { tabLabel } from "../terminal/tabLabel";
 import { ALIGN_ACTIONS, alignMinCount, type AlignAction } from "../canvas/align";
 import { WorkspaceCanvas, type CanvasHost } from "../canvas/WorkspaceCanvas";
-import { DEFAULT_PANEL, MEMO_PANEL, isPanelShown, placeAtCenter, placeBeside, type Point, type Rect, type Size } from "../canvas/geometry";
+import { DEFAULT_PANEL, MEMO_PANEL, isPanelShown, placeAtCenter, placeBeside, shrinkToArea, type Point, type Rect, type Size } from "../canvas/geometry";
 import { measureArea, migrateWorkspace } from "../canvas/migrate";
 import { panelMenuEntries } from "../canvas/panelMenu";
 import {
@@ -1591,7 +1591,7 @@ export class WorkspaceManager {
     const list = panelList(ws);
     const others: Rect[] = list.map((p) => ({ x: p.x, y: p.y, w: p.w, h: p.h }));
     const anchor = anchorId ? list.find((p) => p.spec.id === anchorId) : undefined;
-    const rect =
+    let rect =
       anchor && place !== "center"
         ? placeBeside({ x: anchor.x, y: anchor.y, w: anchor.w, h: anchor.h }, place, others)
         : placeAtCenter(
@@ -1599,6 +1599,10 @@ export class WorkspaceManager {
             at?.size ?? (anchor ? { w: anchor.w, h: anchor.h } : DEFAULT_PANEL),
             others,
           );
+    // A native browser is live only at 100% and fully in view: a brand-new one
+    // is made to fit the area so it opens live.
+    const nativeBrowser = spec.pane_kind === "native_browser" || spec.pane_kind === "embedded_browser";
+    if (nativeBrowser && !canvas.isSplit()) rect = shrinkToArea(rect, canvas.areaSize(), 24);
     addPanel(ws, spec, rect);
     // Split layout: the tile goes into the tree next to the anchor (right = a
     // horizontal split, below = vertical, centre = the anchor tile's longer side).
@@ -1611,7 +1615,8 @@ export class WorkspaceManager {
     // hand fullscreen over so what has focus is what is shown.
     const fs = fullscreenAfterInsert(canvas.fullscreenId(), spec.id);
     if (fs !== null) canvas.setFullscreen(fs);
-    canvas.ensureVisible(spec.id);
+    if (nativeBrowser) canvas.showAtFullZoom(spec.id);
+    else canvas.ensureVisible(spec.id);
     try {
       await pane.spawn();
       // The user may have switched workspace while the shell started.

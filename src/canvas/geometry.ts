@@ -222,6 +222,32 @@ export function intersectsArea(v: CanvasView, r: Rect, area: Size): boolean {
   return s.x < area.w && s.x + s.w > 0 && s.y < area.h && s.y + s.h > 0;
 }
 
+/** Zoom within this of 1 counts as 100% (wheel/fit leave floats like 0.99999). */
+export const ZOOM_FULL_EPS = 0.001;
+export function isFullZoom(zoom: number): boolean {
+  return Math.abs(zoom - 1) < ZOOM_FULL_EPS;
+}
+
+/**
+ * The view (zoom exactly 1) that shows `r` centred in `area`, or null when it
+ * is larger than the area and cannot fit at 100%.
+ */
+export function bringIntoView(r: Rect, area: Size): CanvasView | null {
+  if (r.w > area.w || r.h > area.h) return null;
+  return {
+    pan_x: area.w / 2 - (r.x + r.w / 2),
+    pan_y: area.h / 2 - (r.y + r.h / 2),
+    zoom: 1,
+  };
+}
+
+/** `r` shrunk (same centre) until it fits in `area` less `margin` per side. */
+export function shrinkToArea(r: Rect, area: Size, margin: number): Rect {
+  const w = Math.min(r.w, Math.max(1, area.w - 2 * margin));
+  const h = Math.min(r.h, Math.max(1, area.h - 2 * margin));
+  return { x: r.x + (r.w - w) / 2, y: r.y + (r.h - h) / 2, w, h };
+}
+
 /** Fully inside (the native browser rule). */
 export function insideArea(v: CanvasView, r: Rect, area: Size): boolean {
   const s = rectToScreen(v, r);

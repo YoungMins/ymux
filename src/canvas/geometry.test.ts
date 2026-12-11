@@ -3,6 +3,7 @@ import {
   ensureVisible, gridRects, isCard, isPanelShown, normalizeView, placeAtCenter, placeBeside,
   resizeRect, screenToWorld, worldToScreen, zoomAt, overlaps, sanitizeRect, panBy,
   rectToScreen, viewportCenterWorld, intersectsArea, insideArea, snapMove, snapResize,
+  isFullZoom, bringIntoView, shrinkToArea,
 } from "./geometry";
 
 const v0 = { pan_x: 0, pan_y: 0, zoom: 1 };
@@ -141,5 +142,31 @@ describe("snapping", () => {
     const r = snapResize({ x: 0, y: 0, w: 497, h: 398 }, "se", [{ x: 500, y: 400, w: 100, h: 100 }], 1);
     expect(r.rect).toEqual({ x: 0, y: 0, w: 500, h: 400 });
     expect(r.guides).toHaveLength(2);
+  });
+});
+
+describe("browser bring-into-view", () => {
+  it("isFullZoom tolerates float noise only", () => {
+    expect(isFullZoom(1)).toBe(true);
+    expect(isFullZoom(0.99999)).toBe(true);
+    expect(isFullZoom(1.0005)).toBe(true);
+    expect(isFullZoom(0.99)).toBe(false);
+  });
+  it("bringIntoView centres the panel at zoom 1, fully inside", () => {
+    const r = { x: 3000, y: -500, w: 800, h: 600 };
+    const v = bringIntoView(r, area)!;
+    expect(v.zoom).toBe(1);
+    expect(insideArea(v, r, area)).toBe(true);
+    expect(rectToScreen(v, r)).toEqual({ x: 400, y: 150, w: 800, h: 600 });
+  });
+  it("bringIntoView is null when the panel is larger than the area", () => {
+    expect(bringIntoView({ x: 0, y: 0, w: 1700, h: 100 }, area)).toBeNull();
+    expect(bringIntoView({ x: 0, y: 0, w: 100, h: 901 }, area)).toBeNull();
+    expect(bringIntoView({ x: 0, y: 0, w: 1600, h: 900 }, area)).not.toBeNull();
+  });
+  it("shrinkToArea keeps the centre and leaves a margin", () => {
+    const r = shrinkToArea({ x: 0, y: 0, w: 2000, h: 500 }, area, 20);
+    expect(r).toEqual({ x: 220, y: 0, w: 1560, h: 500 });
+    expect(shrinkToArea({ x: 5, y: 5, w: 100, h: 100 }, area, 20)).toEqual({ x: 5, y: 5, w: 100, h: 100 });
   });
 });

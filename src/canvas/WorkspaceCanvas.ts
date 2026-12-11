@@ -13,7 +13,7 @@ import { viewCenteredOn } from "./minimapModel";
 import { applyCanvasSurface, type CanvasSettings } from "./surface";
 import { ALIGN_ACTIONS, alignMinCount, moveGroup, runAlign, type AlignAction } from "./align";
 import {
-  FALLBACK_AREA, ensureVisible as ensureVisibleView, insideArea, isCard, normalizeView, panBy,
+  FALLBACK_AREA, bringIntoView, ensureVisible as ensureVisibleView, insideArea, isCard, isFullZoom, normalizeView, panBy,
   rectToScreen, resizeRect, screenToWorld, viewportCenterWorld, worldToScreen, zoomAt,
   snapResize,
   type Edge, type Point, type Rect, type SnapGuide, type Size,
@@ -487,6 +487,19 @@ export class WorkspaceCanvas {
     if (next !== v) this.setView(next);
   }
 
+  /**
+   * Zoom 1 and pan so the panel is fully in view (a native browser is live
+   * only then); when it cannot fit the area, make it fullscreen instead.
+   */
+  showAtFullZoom(id: Uuid): void {
+    if (this.split) return;
+    const p = panelList(this.ws).find((q) => q.spec.id === id);
+    if (!p) return;
+    const next = bringIntoView(p, this.areaSize());
+    if (next) this.setView(next);
+    else if (this.fs !== id) this.host.onToggleFullscreen(id);
+  }
+
   fullscreenId(): Uuid | null {
     return this.fs;
   }
@@ -665,7 +678,20 @@ export class WorkspaceCanvas {
     }
     const pane = this.host.paneOf(id);
     const paused = pane?.setCanvasLive ? el("div", "canvas-panel__paused", root) : null;
-    if (paused) paused.textContent = t("canvas.browserPaused");
+    if (paused) {
+      paused.textContent = t("canvas.browserPaused");
+      paused.setAttribute("role", "button");
+      paused.tabIndex = 0;
+      // A press here is not a panel drag or a pan.
+      paused.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+      paused.addEventListener("click", () => this.showAtFullZoom(id));
+      paused.addEventListener("keydown", (ev) => {
+        if (ev.key !== "Enter" && ev.key !== " ") return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        this.showAtFullZoom(id);
+      });
+    }
 
     root.addEventListener("pointerdown", (ev) => {
       this.focusPanel(id);
@@ -879,7 +905,7 @@ export class WorkspaceCanvas {
       const card = !this.split && isCard(this.host.baseFontPx(), v.zoom);
       const inView = this.split ? this.tiles.has(id) : insideArea(v, p, area);
       const live =
-        (this.split || v.zoom === 1) && !busy && !card &&
+        (this.split || isFullZoom(v.zoom)) && !busy && !card &&
         (this.fs === id || (this.fs === null && inView));
       f.el.classList.toggle("canvas-panel--paused", !live);
       if (f.live !== live) {
