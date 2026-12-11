@@ -61,11 +61,14 @@ beforeEach(() => {
 });
 
 describe("WorkspaceCanvas", () => {
-  it("sync creates one frame per panel at world*zoom+pan", () => {
+  it("sync creates one frame per panel at world*zoom inside the world layer, translated by the pan", () => {
     addPanel(ws, spec("b"), { x: 100, y: 50, w: 400, h: 200 });
     const c = make({ pan_x: 10, pan_y: 0, zoom: 0.5 });
     const f = c.panelFrame("b")!;
-    expect(f.style.left).toBe("60px");
+    expect(f.parentElement!.classList.contains("canvas__world")).toBe(true);
+    expect(f.parentElement!.style.transform).toBe("translate3d(10px, 0px, 0)");
+    expect(c.worldOffset()).toEqual({ x: 10, y: 0 });
+    expect(f.style.left).toBe("50px");
     expect(f.style.top).toBe("25px");
     expect(f.style.width).toBe("200px");
     expect(f.style.height).toBe("100px");
@@ -249,6 +252,75 @@ describe("WorkspaceCanvas", () => {
     expect(live).toHaveBeenLastCalledWith(true, 1);
     o.click();
     expect(c.view().zoom).toBe(1);
+  });
+
+  it("a pan moves the world layer and the grid only: no frame is laid out again", () => {
+    addPanel(ws, spec("a"), { x: 100, y: 100, w: 400, h: 300 });
+    const c = make();
+    const f = c.panelFrame("a")!;
+    const world = f.parentElement!;
+    const grid = c.element.querySelector<HTMLElement>(".canvas__grid")!;
+    // A sentinel in left/top: a layout pass would overwrite it.
+    f.style.left = "-999px";
+    c.setView({ pan_x: 31.4, pan_y: -7.6, zoom: 1 });
+    expect(f.style.left).toBe("-999px");
+    f.style.left = "100px";
+    expect(world.style.transform).toBe("translate3d(31px, -8px, 0)");
+    // The dot grid is the pan modulo one cell (24 px at zoom 1).
+    expect(grid.style.transform).toBe("translate3d(7px, 16px, 0)");
+    // Screen = layer + offset: a hit on the panel's on-screen position finds it.
+    expect(c.hitTestPanel(131 + 10, -8 + 110)).toBe("a");
+    expect(c.hitTestPanel(10, 10)).toBeNull();
+  });
+
+  it("zooming at the cursor keeps the world point under it: layer position * zoom + offset", () => {
+    addPanel(ws, spec("a"), { x: 200, y: 100, w: 400, h: 300 });
+    const c = make({ pan_x: 40, pan_y: 20, zoom: 1 });
+    const before = c.screenToWorld({ x: 300, y: 200 });
+    c.zoomTo(0.5, { x: 300, y: 200 });
+    const f = c.panelFrame("a")!;
+    expect(f.style.left).toBe("100px");
+    const off = c.worldOffset();
+    expect(f.parentElement!.style.transform).toBe(`translate3d(${off.x}px, ${off.y}px, 0)`);
+    const w = c.screenToWorld({ x: 300, y: 200 });
+    expect(w.x).toBeCloseTo(before.x, 6);
+    expect(w.y).toBeCloseTo(before.y, 6);
+    expect(100 + off.x).toBeCloseTo(c.worldToScreen({ x: 200, y: 100 }).x, 0);
+  });
+
+  it("the world layer is the identity in fullscreen and in split mode", () => {
+    addPanel(ws, spec("a"), { x: 100, y: 100, w: 400, h: 300 });
+    addPanel(ws, spec("b"), { x: 600, y: 100, w: 400, h: 300 });
+    const c = make({ pan_x: 55, pan_y: 33, zoom: 1 });
+    const world = c.panelFrame("a")!.parentElement!;
+    c.setFullscreen("a");
+    expect(world.style.transform).toBe("");
+    expect(c.worldOffset()).toEqual({ x: 0, y: 0 });
+    c.setFullscreen(null);
+    expect(world.style.transform).toBe("translate3d(55px, 33px, 0)");
+    c.setMode("split");
+    expect(world.style.transform).toBe("");
+    c.setMode("canvas");
+    expect(world.style.transform).toBe("translate3d(55px, 33px, 0)");
+  });
+
+  it("a panel move drag translates the frame and writes left/top once, on release", () => {
+    addPanel(ws, spec("a"), { x: 100, y: 100, w: 400, h: 300 });
+    const c = make();
+    const f = c.panelFrame("a")!;
+    f.style.left = "-999px";
+    const bar = f.querySelector<HTMLElement>(".canvas-panel__bar")!;
+    bar.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 10, clientY: 10 }));
+    window.dispatchEvent(new MouseEvent("pointermove", { buttons: 1, clientX: 60, clientY: 30 }));
+    expect(c.element.classList.contains("canvas--dragging")).toBe(true);
+    expect(f.style.left).toBe("-999px");
+    expect(f.style.transform).toMatch(/^translate3d\(/);
+    expect(c.panelRect("a")!.x).toBeGreaterThan(100);
+    window.dispatchEvent(new MouseEvent("pointerup", { clientX: 60, clientY: 30 }));
+    document.body.click();
+    expect(c.element.classList.contains("canvas--dragging")).toBe(false);
+    expect(f.style.transform).toBe("");
+    expect(f.style.left).toBe(`${findPanel(ws, "a")!.x}px`);
   });
 
   it("hitTestPanel picks the highest z", () => {

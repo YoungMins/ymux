@@ -146,8 +146,35 @@ body,
   min-height: 0;
   overflow: hidden;
   background-color: var(--canvas-bg, var(--bg));
+}
+
+/* The dot grid: a layer one cell larger on every side, translated by the pan modulo the cell. */
+.canvas__grid {
+  --cell: 24px;
+  position: absolute;
+  top: calc(var(--cell) * -1);
+  left: calc(var(--cell) * -1);
+  right: calc(var(--cell) * -1);
+  bottom: calc(var(--cell) * -1);
+  pointer-events: none;
   background-image: radial-gradient(circle, var(--canvas-dots, var(--border)) 1px, transparent 1.5px);
-  background-size: 24px 24px;
+  background-size: var(--cell) var(--cell);
+}
+
+/* Every panel frame lives here; a pan only translates this layer. Below the dividers (2), above the grid. */
+.canvas__world {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.canvas__world > .canvas-panel {
+  pointer-events: auto;
+}
+
+.canvas--panning .canvas__world,
+.canvas--panning .canvas__grid {
+  will-change: transform;
 }
 
 .canvas--panning,
@@ -155,8 +182,9 @@ body,
   cursor: grabbing;
 }
 
-/* Shadows are repainted every frame of a pan or wheel zoom. */
-.canvas--panning .canvas-panel {
+/* Shadows are repainted every frame of a pan, wheel zoom or panel drag. */
+.canvas--panning .canvas-panel,
+.canvas--dragging .canvas-panel {
   box-shadow: none;
 }
 

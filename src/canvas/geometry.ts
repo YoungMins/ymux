@@ -54,6 +54,31 @@ export function rectToScreen(v: CanvasView, r: Rect): Rect {
   return { x: o.x, y: o.y, w: r.w * v.zoom, h: r.h * v.zoom };
 }
 
+/**
+ * The world layer's translation: the pan, rounded to whole pixels so text in
+ * the (never repainted) panels stays crisp. Panels sit at world * zoom inside
+ * the layer; screen = layer position + this offset.
+ */
+export function layerOffset(v: CanvasView): Point {
+  return { x: Math.round(v.pan_x), y: Math.round(v.pan_y) };
+}
+
+/** A world rect as laid out inside the world layer (no pan). */
+export function rectToLayer(zoom: number, r: Rect): Rect {
+  return { x: r.x * zoom, y: r.y * zoom, w: r.w * zoom, h: r.h * zoom };
+}
+
+/** A rect inside the world layer, in the canvas element's own coordinates. */
+export function layerRectToScreen(r: Rect, off: Point): Rect {
+  return { x: r.x + off.x, y: r.y + off.y, w: r.w, h: r.h };
+}
+
+/** Where the dot grid's (cell-sized, one cell oversized on every side) layer sits: `off` modulo `cell`, in [0, cell). */
+export function gridOffset(off: Point, cell: number): Point {
+  const m = (n: number): number => (cell > 0 ? ((n % cell) + cell) % cell : 0);
+  return { x: m(off.x), y: m(off.y) };
+}
+
 /** `anchor` is in screen px; the world point under it stays put. */
 export function zoomAt(v: CanvasView, anchor: Point, nextZoom: number): CanvasView {
   const zoom = clampZoom(fin(nextZoom, v.zoom));

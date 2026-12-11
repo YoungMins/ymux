@@ -4,6 +4,7 @@ import {
   resizeRect, screenToWorld, worldToScreen, zoomAt, overlaps, sanitizeRect, panBy,
   rectToScreen, viewportCenterWorld, intersectsArea, insideArea, snapMove, snapResize,
   isFullZoom, bringIntoView, shrinkToArea, browserLive, browserPageZoom,
+  layerOffset, rectToLayer, layerRectToScreen, gridOffset,
 } from "./geometry";
 
 const v0 = { pan_x: 0, pan_y: 0, zoom: 1 };
@@ -186,5 +187,35 @@ describe("browserLive", () => {
   });
   it("page zoom is clamped to 0.25..5", () => {
     expect([browserPageZoom(0.1), browserPageZoom(1), browserPageZoom(9)]).toEqual([0.25, 1, 5]);
+  });
+});
+
+describe("world layer", () => {
+  it("the offset is the pan rounded to whole pixels", () => {
+    expect(layerOffset({ pan_x: 10.4, pan_y: -3.6, zoom: 2 })).toEqual({ x: 10, y: -4 });
+  });
+  it("a rect in the layer has no pan; screen = layer + offset equals rectToScreen up to the rounding", () => {
+    const v = { pan_x: 33.3, pan_y: -12.2, zoom: 0.5 };
+    const r = { x: 100, y: 40, w: 300, h: 200 };
+    const l = rectToLayer(v.zoom, r);
+    expect(l).toEqual({ x: 50, y: 20, w: 150, h: 100 });
+    const s = layerRectToScreen(l, layerOffset(v));
+    const t = rectToScreen(v, r);
+    expect(Math.abs(s.x - t.x)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(s.y - t.y)).toBeLessThanOrEqual(0.5);
+    expect([s.w, s.h]).toEqual([t.w, t.h]);
+  });
+  it("zooming at an anchor keeps the point under it (layer * zoom + offset)", () => {
+    const v = { pan_x: 40, pan_y: 20, zoom: 1 };
+    const next = zoomAt(v, { x: 300, y: 200 }, 0.5);
+    const o = layerOffset(next);
+    const w = screenToWorld(v, { x: 300, y: 200 });
+    expect(Math.abs(w.x * next.zoom + o.x - 300)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(w.y * next.zoom + o.y - 200)).toBeLessThanOrEqual(0.5);
+  });
+  it("the grid layer moves by the offset modulo one cell, never negative", () => {
+    expect(gridOffset({ x: 31, y: -8 }, 24)).toEqual({ x: 7, y: 16 });
+    expect(gridOffset({ x: -24, y: 48 }, 24)).toEqual({ x: 0, y: 0 });
+    expect(gridOffset({ x: 5, y: 5 }, 0)).toEqual({ x: 0, y: 0 });
   });
 });
