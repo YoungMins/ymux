@@ -1,6 +1,5 @@
 // Embedded browser pane: uses Tauri 2's Window::add_child to embed a webview
-// as a true child of the main window. Unlike NativeBrowserPane (separate
-// WebviewWindow overlay), this approach:
+// as a true child of the main window. Compared with an iframe, this:
 //   - Bypasses X-Frame-Options / CSP (no iframe restrictions)
 //   - Is placed at the placeholder's real screen rect, so on a zoomed canvas it
 //     stays live and its page zoom follows the canvas zoom (setCanvasLive)
