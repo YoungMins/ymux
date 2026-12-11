@@ -79,17 +79,26 @@ body,
   box-shadow: inset 0 0 0 2px var(--status-done, #22c55e);
 }
 
-.pane--status-attention {
+/* The ring is a static shadow on a pseudo-element whose opacity pulses:
+   animating box-shadow itself repaints the pane every frame, opacity is
+   composited. */
+.pane--status-attention::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 2px var(--status-attention, #f59e0b);
+  opacity: 0;
   animation: ymux-status-attention 1.2s ease-in-out infinite;
 }
 
 @keyframes ymux-status-attention {
   0%,
   100% {
-    box-shadow: inset 0 0 0 2px transparent;
+    opacity: 0;
   }
   50% {
-    box-shadow: inset 0 0 0 2px var(--status-attention, #f59e0b);
+    opacity: 1;
   }
 }
 
@@ -1615,6 +1624,21 @@ body,
 
 .workspace-panel__ws[data-status="attention"] {
   --ws-edge: var(--status-attention);
+  background: var(--status-attention-bg);
+  isolation: isolate;
+}
+
+/* The pulse is the opacity of a stronger layer behind the label, not the
+   row's background, which would repaint it every frame. */
+.workspace-panel__ws[data-status="attention"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--status-attention-bg-strong);
+  pointer-events: none;
+  opacity: 0;
   animation: ymux-ws-attention-bg 1.2s ease-in-out infinite;
 }
 
@@ -1637,10 +1661,10 @@ body,
 @keyframes ymux-ws-attention-bg {
   0%,
   100% {
-    background: var(--status-attention-bg);
+    opacity: 0;
   }
   50% {
-    background: var(--status-attention-bg-strong);
+    opacity: 1;
   }
 }
 
@@ -4635,9 +4659,11 @@ button.toast:hover { border-color: var(--accent); }
 .canvas-link--no-answer,
 .canvas-link--waiting-session { stroke: var(--status-warn); }
 .canvas-link--stopped { stroke: var(--fg-muted); }
+/* Marching dashes repaint the SVG every frame: run them for a few seconds
+   only, then leave the dashes standing (still different from a settled link). */
 .canvas-link--in-flight {
   stroke-dasharray: 8 6;
-  animation: canvas-link-pulse 0.8s linear infinite;
+  animation: canvas-link-pulse 0.8s linear 8;
 }
 
 @keyframes canvas-link-pulse {
