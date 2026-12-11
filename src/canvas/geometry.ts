@@ -228,6 +228,30 @@ export function isFullZoom(zoom: number): boolean {
   return Math.abs(zoom - 1) < ZOOM_FULL_EPS;
 }
 
+/** Page zoom range of a live native browser (mirrors the backend clamp). */
+export const BROWSER_ZOOM_MIN = 0.25;
+export const BROWSER_ZOOM_MAX = 5;
+export function browserPageZoom(zoom: number): number {
+  return Math.min(BROWSER_ZOOM_MAX, Math.max(BROWSER_ZOOM_MIN, zoom));
+}
+
+/**
+ * Whether a panel's native browser child window is shown: the canvas has a real
+ * size (a hidden workspace measures 0), no gesture is under way (it would lag a
+ * frame behind), the panel is not a card, and it is the fullscreen panel or in
+ * view while nothing is fullscreen.
+ */
+export function browserLive(o: {
+  measured: boolean;
+  busy: boolean;
+  card: boolean;
+  isFullscreen: boolean;
+  anyFullscreen: boolean;
+  inView: boolean;
+}): boolean {
+  return o.measured && !o.busy && !o.card && (o.isFullscreen || (!o.anyFullscreen && o.inView));
+}
+
 /**
  * The view (zoom exactly 1) that shows `r` centred in `area`, or null when it
  * is larger than the area and cannot fit at 100%.

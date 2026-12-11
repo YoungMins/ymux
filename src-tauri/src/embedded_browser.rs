@@ -379,11 +379,40 @@ pub fn forward_keystroke(
     Ok(())
 }
 
-// Hide / restore an embedded child webview by moving it off-screen and
-// shrinking it to 1x1 while a ymux popup is open. `Webview` (the
-// `add_child`-returned handle) has no portable `set_visible`, so we use
-// the position trick instead. On show, the frontend re-emits the real
-// bounds via `set_embedded_browser_bounds`.
+// Page zoom of an embedded child webview, so a browser panel on a zoomed
+// canvas shows its page scaled like the rest of the panel. Clamped to the
+// range the canvas offers; the frontend re-sends it whenever it changes.
+#[tauri::command]
+pub fn set_embedded_browser_zoom(
+    webview: Webview,
+    request: Request<'_>,
+    app: AppHandle,
+    id: String,
+    zoom: f64,
+) -> Result<(), String> {
+    guard_local(&webview, &request, "set_embedded_browser_zoom").map_err(|e| e.to_string())?;
+    if !zoom.is_finite() {
+        return Err("set_embedded_browser_zoom: zoom is not a number".into());
+    }
+    let zoom = zoom.clamp(0.25, 5.0);
+    let label = eb_label(&id);
+    let app2 = app.clone();
+    app.run_on_main_thread(move || {
+        if let Some(wv) = app2.get_webview(&label) {
+            if let Err(e) = wv.set_zoom(zoom) {
+                tracing::warn!(label = %label, error = %e, "embedded browser set_zoom failed");
+            }
+        }
+    })
+    .map_err(|e| format!("dispatch failed: {e}"))?;
+    Ok(())
+}
+
+// Hide / restore an embedded child webview. Hiding parks it off-screen at
+// 2x2 (so a platform where `hide` is a no-op still gets it out of the way)
+// and then really hides it, so a paused webview costs no painting. Showing
+// re-shows it; the frontend then re-emits the real bounds via
+// `set_embedded_browser_bounds`.
 #[tauri::command]
 pub fn set_embedded_browser_visible(
     webview: Webview,
@@ -393,17 +422,23 @@ pub fn set_embedded_browser_visible(
     visible: bool,
 ) -> Result<(), String> {
     guard_local(&webview, &request, "set_embedded_browser_visible").map_err(|e| e.to_string())?;
-    if visible {
-        // Frontend is expected to call set_embedded_browser_bounds()
-        // immediately after this to restore the real placement.
-        return Ok(());
-    }
     let label = eb_label(&id);
     let app2 = app.clone();
     app.run_on_main_thread(move || {
         if let Some(wv) = app2.get_webview(&label) {
-            // 2x2 physical: still at least one point on a Retina screen.
-            place(&wv, -32000, -32000, 2, 2);
+            if visible {
+                // Frontend calls set_embedded_browser_bounds() right after
+                // this to restore the real placement.
+                if let Err(e) = wv.show() {
+                    tracing::warn!(label = %label, error = %e, "embedded browser show failed");
+                }
+            } else {
+                // 2x2 physical: still at least one point on a Retina screen.
+                place(&wv, -32000, -32000, 2, 2);
+                if let Err(e) = wv.hide() {
+                    tracing::warn!(label = %label, error = %e, "embedded browser hide failed");
+                }
+            }
         }
     })
     .map_err(|e| format!("dispatch failed: {e}"))?;

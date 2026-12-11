@@ -353,6 +353,7 @@ fn main() {
             ymux_lib::embedded_browser::navigate_embedded_browser,
             ymux_lib::embedded_browser::set_embedded_browser_bounds,
             ymux_lib::embedded_browser::set_embedded_browser_visible,
+            ymux_lib::embedded_browser::set_embedded_browser_zoom,
             ymux_lib::embedded_browser::forward_keystroke,
             ymux_lib::embedded_browser::child_webview_focused,
             ymux_lib::settings::load_syntax_theme,
@@ -372,12 +373,12 @@ fn main() {
             ymux_lib::tray::show_main_window,
         ])
         .plugin(tauri_plugin_notification::init())
-        .plugin(ymux_lib::fspath::navigation_guard_plugin())
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(ymux_lib::tray::WINDOW_STATE_FLAGS)
                 .build(),
         )
+        .plugin(ymux_lib::fspath::navigation_guard_plugin())
         // Close-to-tray: the main window's close button hides it; the real
         // quit goes through `tray::request_quit` (see `quit_gate`).
         .on_window_event(|window, event| {

@@ -3,7 +3,7 @@ import {
   ensureVisible, gridRects, isCard, isPanelShown, normalizeView, placeAtCenter, placeBeside,
   resizeRect, screenToWorld, worldToScreen, zoomAt, overlaps, sanitizeRect, panBy,
   rectToScreen, viewportCenterWorld, intersectsArea, insideArea, snapMove, snapResize,
-  isFullZoom, bringIntoView, shrinkToArea,
+  isFullZoom, bringIntoView, shrinkToArea, browserLive, browserPageZoom,
 } from "./geometry";
 
 const v0 = { pan_x: 0, pan_y: 0, zoom: 1 };
@@ -168,5 +168,23 @@ describe("browser bring-into-view", () => {
     const r = shrinkToArea({ x: 0, y: 0, w: 2000, h: 500 }, area, 20);
     expect(r).toEqual({ x: 220, y: 0, w: 1560, h: 500 });
     expect(shrinkToArea({ x: 5, y: 5, w: 100, h: 100 }, area, 20)).toEqual({ x: 5, y: 5, w: 100, h: 100 });
+  });
+});
+
+describe("browserLive", () => {
+  const base = { measured: true, busy: false, card: false, isFullscreen: false, anyFullscreen: false, inView: true };
+  it("is live in view, at any zoom", () => expect(browserLive(base)).toBe(true));
+  it("is not live while unmeasured, busy, a card or out of view", () => {
+    expect(browserLive({ ...base, measured: false })).toBe(false);
+    expect(browserLive({ ...base, busy: true })).toBe(false);
+    expect(browserLive({ ...base, card: true })).toBe(false);
+    expect(browserLive({ ...base, inView: false })).toBe(false);
+  });
+  it("fullscreen: only the fullscreen panel", () => {
+    expect(browserLive({ ...base, anyFullscreen: true })).toBe(false);
+    expect(browserLive({ ...base, anyFullscreen: true, isFullscreen: true, inView: false })).toBe(true);
+  });
+  it("page zoom is clamped to 0.25..5", () => {
+    expect([browserPageZoom(0.1), browserPageZoom(1), browserPageZoom(9)]).toEqual([0.25, 1, 5]);
   });
 });

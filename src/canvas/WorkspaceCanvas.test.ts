@@ -34,7 +34,12 @@ function make(view = { pan_x: 0, pan_y: 0, zoom: 1 }): WorkspaceCanvas {
   return c;
 }
 
+// jsdom measures nothing; a canvas with no size counts as hidden (a workspace switched away from).
+let areaPx = 1600;
 beforeEach(() => {
+  areaPx = 1600;
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => areaPx);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => (areaPx > 0 ? 900 : 0));
   document.body.innerHTML = "";
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -147,28 +152,65 @@ describe("WorkspaceCanvas", () => {
     expect(panes.get("a")!.scheduleFit).toHaveBeenCalled();
   });
 
-  it("native browser is live only at 100% and fully inside the area", () => {
+  it("native browser is live at any zoom while in view, with the page zoom following", () => {
     addPanel(ws, spec("w"), { x: 100, y: 100, w: 400, h: 300 });
     const c = make({ pan_x: 0, pan_y: 0, zoom: 0.5 });
     const live = panes.get("w")!.setCanvasLive!;
-    expect(live).toHaveBeenLastCalledWith(false);
+    expect(live).toHaveBeenLastCalledWith(true, 0.5);
     c.setView({ pan_x: 0, pan_y: 0, zoom: 1 });
-    expect(live).toHaveBeenLastCalledWith(true);
-    c.setView({ pan_x: 1400, pan_y: 0, zoom: 1 });
-    expect(live).toHaveBeenLastCalledWith(false);
+    expect(live).toHaveBeenLastCalledWith(true, 1);
+    c.setView({ pan_x: 1800, pan_y: 0, zoom: 1 });
+    expect(live).toHaveBeenLastCalledWith(false, 1);
   });
 
-  it("treats a zoom within 0.001 of 1 as 100% for the native browser", () => {
+  it("a card is never live", () => {
     addPanel(ws, spec("w"), { x: 100, y: 100, w: 400, h: 300 });
-    make({ pan_x: 0, pan_y: 0, zoom: 0.99999 });
-    expect(panes.get("w")!.setCanvasLive!).toHaveBeenLastCalledWith(true);
+    make({ pan_x: 0, pan_y: 0, zoom: 0.25 });
+    expect(panes.get("w")!.setCanvasLive!).toHaveBeenLastCalledWith(false, 0.25);
+  });
+
+  it("an unmeasured (hidden) canvas hides its browsers and shows them again on resize", () => {
+    addPanel(ws, spec("w"), { x: 100, y: 100, w: 400, h: 300 });
+    const c = make();
+    const live = panes.get("w")!.setCanvasLive!;
+    expect(live).toHaveBeenLastCalledWith(true, 1);
+    areaPx = 0;
+    c.refitPanels(["w"]);
+    expect(live).toHaveBeenLastCalledWith(false, 1);
+    areaPx = 1600;
+    c.refitPanels(["w"]);
+    expect(live).toHaveBeenLastCalledWith(true, 1);
+  });
+
+  it("a fullscreen browser is shown at 100% whatever the canvas zoom", () => {
+    addPanel(ws, spec("w"), { x: 100, y: 100, w: 400, h: 300 });
+    const c = make({ pan_x: 0, pan_y: 0, zoom: 0.5 });
+    c.setFullscreen("w");
+    expect(panes.get("w")!.setCanvasLive!).toHaveBeenLastCalledWith(true, 1);
+  });
+
+  it("a panel move hides the browser for the gesture and shows it once on release", () => {
+    addPanel(ws, spec("w"), { x: 100, y: 100, w: 400, h: 300 });
+    addPanel(ws, spec("a"), { x: 700, y: 100, w: 400, h: 300 });
+    const c = make();
+    const live = panes.get("w")!.setCanvasLive!;
+    expect(live).toHaveBeenLastCalledWith(true, 1);
+    const bar = c.panelFrame("a")!.querySelector<HTMLElement>(".canvas-panel__bar")!;
+    bar.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 800, clientY: 110 }));
+    expect(live).toHaveBeenLastCalledWith(false, 1);
+    live.mockClear();
+    window.dispatchEvent(new MouseEvent("pointermove", { buttons: 1, clientX: 820, clientY: 130 }));
+    expect(live).not.toHaveBeenCalled();
+    window.dispatchEvent(new MouseEvent("pointerup", { clientX: 820, clientY: 130 }));
+    expect(live).toHaveBeenLastCalledWith(true, 1);
+    document.body.click(); // consume the click a finished drag swallows
   });
 
   it("clicking the paused overlay zooms to 100% and brings the panel into view", () => {
-    addPanel(ws, spec("w"), { x: 3000, y: 100, w: 400, h: 300 });
+    addPanel(ws, spec("w"), { x: 3300, y: 100, w: 400, h: 300 });
     const c = make({ pan_x: 0, pan_y: 0, zoom: 0.5 });
     const live = panes.get("w")!.setCanvasLive!;
-    expect(live).toHaveBeenLastCalledWith(false);
+    expect(live).toHaveBeenLastCalledWith(false, 0.5);
     const o = c.panelFrame("w")!.querySelector<HTMLElement>(".canvas-panel__paused")!;
     expect(o.getAttribute("role")).toBe("button");
     expect(o.tabIndex).toBe(0);
@@ -178,7 +220,7 @@ describe("WorkspaceCanvas", () => {
     expect(spy).toHaveBeenCalled();
     o.click();
     expect(c.view().zoom).toBe(1);
-    expect(live).toHaveBeenLastCalledWith(true);
+    expect(live).toHaveBeenLastCalledWith(true, 1);
     o.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     expect(host.onToggleFullscreen).not.toHaveBeenCalled();
   });
@@ -188,18 +230,17 @@ describe("WorkspaceCanvas", () => {
     const c = make({ pan_x: 0, pan_y: 0, zoom: 0.5 });
     (host.onToggleFullscreen as any).mockImplementation((id: string) => c.setFullscreen(id));
     const live = panes.get("w")!.setCanvasLive!;
-    expect(live).toHaveBeenLastCalledWith(false);
+    expect(live).toHaveBeenLastCalledWith(false, 0.5);
     const o = c.panelFrame("w")!.querySelector<HTMLElement>(".canvas-panel__paused")!;
     o.click();
     expect(host.onToggleFullscreen).toHaveBeenCalledWith("w");
     expect(c.view().zoom).toBe(1);
-    expect(live).toHaveBeenLastCalledWith(true);
-    // Already fullscreen at another zoom: a click still restores 100%.
+    expect(live).toHaveBeenLastCalledWith(true, 1);
+    // Fullscreen stays live at another canvas zoom, shown at 100%; a click still restores 100%.
     c.setView({ pan_x: 0, pan_y: 0, zoom: 0.5 });
-    expect(live).toHaveBeenLastCalledWith(false);
+    expect(live).toHaveBeenLastCalledWith(true, 1);
     o.click();
     expect(c.view().zoom).toBe(1);
-    expect(live).toHaveBeenLastCalledWith(true);
   });
 
   it("hitTestPanel picks the highest z", () => {

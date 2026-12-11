@@ -589,8 +589,12 @@ export const api = {
     height: number,
   ): Promise<void> => call("set_embedded_browser_bounds", { id, x, y, width, height }),
 
-  /// Show or hide an embedded child webview. `visible: false` moves it
-  /// off-screen and shrinks to 1×1; `visible: true` is a no-op (the
+  /// Page zoom of an embedded child webview (the backend clamps it to 0.25..5).
+  setEmbeddedBrowserZoom: (id: string, zoom: number): Promise<void> =>
+    call("set_embedded_browser_zoom", { id, zoom }),
+
+  /// Show or hide an embedded child webview. `visible: false` hides it (and
+  /// parks it off-screen at 2×2); `visible: true` shows it again (the
   /// frontend must re-emit real bounds via setEmbeddedBrowserBounds).
   setEmbeddedBrowserVisible: (id: string, visible: boolean): Promise<void> =>
     call("set_embedded_browser_visible", { id, visible }),

@@ -1,7 +1,7 @@
 // DOM renderer for one workspace's canvas: absolutely positioned panel frames
 // laid out from `ws.panels` + `ws.view` (screen = world * zoom + pan). Pane
 // elements are never transformed: terminals scale their font (grid pinned),
-// browsers go live only at 100%, everything below the card threshold shows a
+// browsers are live at any zoom (the page zoom follows), everything below the card threshold shows a
 // card over the still-mounted pane.
 import { t } from "../i18n/i18n";
 import { hasMod } from "../platform";
@@ -13,7 +13,7 @@ import { viewCenteredOn } from "./minimapModel";
 import { applyCanvasSurface, type CanvasSettings } from "./surface";
 import { ALIGN_ACTIONS, alignMinCount, moveGroup, runAlign, type AlignAction } from "./align";
 import {
-  FALLBACK_AREA, bringIntoView, ensureVisible as ensureVisibleView, insideArea, isCard, isFullZoom, normalizeView, panBy,
+  FALLBACK_AREA, bringIntoView, browserLive, browserPageZoom, ensureVisible as ensureVisibleView, insideArea, isCard, isFullZoom, normalizeView, panBy,
   rectToScreen, resizeRect, screenToWorld, viewportCenterWorld, worldToScreen, zoomAt,
   snapResize,
   type Edge, type Point, type Rect, type SnapGuide, type Size,
@@ -86,6 +86,8 @@ interface Frame {
   unmeasured: boolean;
   wasCard: boolean;
   live: boolean | null;
+  /** The page zoom last handed to the pane while live. */
+  liveZoom: number;
   retries: number;
   drawn: Rect;
   /** Split mode: the tile the pane was last fitted to (null = fit on the next layout). */
@@ -128,6 +130,8 @@ export class WorkspaceCanvas {
   private guideLayer: SVGGElement | null = null;
   private panning = false;
   private wheeling = false;
+  /** Pointer gestures under way (pan, move, resize, divider, band): a native browser is hidden meanwhile. */
+  private gesturing = 0;
   private wheelTimer: ReturnType<typeof setTimeout> | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private spaceDown = false;
@@ -493,8 +497,8 @@ export class WorkspaceCanvas {
   }
 
   /**
-   * Zoom 1 and pan so the panel is fully in view (a native browser is live
-   * only then); when it cannot fit the area, make it fullscreen instead.
+   * Zoom 1 and pan so the panel is fully in view; when it cannot fit the
+   * area, make it fullscreen instead.
    */
   showAtFullZoom(id: Uuid): void {
     if (this.split) return;
@@ -503,7 +507,7 @@ export class WorkspaceCanvas {
     const next = bringIntoView(p, this.areaSize());
     if (next) this.setView(next);
     else {
-      // Fullscreen is still paused unless the zoom is 100%.
+      // Fullscreen at 100%, as the paused overlay's click has always done.
       if (!isFullZoom(this.view().zoom)) this.zoomTo(1);
       if (this.fs !== id) this.host.onToggleFullscreen(id);
     }
@@ -728,7 +732,7 @@ export class WorkspaceCanvas {
 
     return {
       el: root, bar, title, body, card, paused, box: null, boxZoom: NaN, hold: false, reconcile: false, unmeasured: false,
-      wasCard: false, live: null, retries: 0, drawn: { x: 0, y: 0, w: 0, h: 0 }, lastSplit: null,
+      wasCard: false, live: null, liveZoom: 1, retries: 0, drawn: { x: 0, y: 0, w: 0, h: 0 }, lastSplit: null,
     };
   }
 
@@ -941,7 +945,8 @@ export class WorkspaceCanvas {
   private updateLive(): void {
     const v = this.view();
     const area = this.areaSize();
-    const busy = this.isPanning();
+    const busy = this.isPanning() || this.gesturing > 0;
+    const measured = this.element.clientWidth > 0 && this.element.clientHeight > 0;
     for (const p of panelList(this.ws)) {
       const id = p.spec.id;
       const f = this.frames.get(id);
@@ -949,13 +954,16 @@ export class WorkspaceCanvas {
       if (!f || !pane?.setCanvasLive) continue;
       const card = !this.split && isCard(this.host.baseFontPx(), v.zoom);
       const inView = this.split ? this.tiles.has(id) : insideArea(v, p, area);
-      const live =
-        (this.split || isFullZoom(v.zoom)) && !busy && !card &&
-        (this.fs === id || (this.fs === null && inView));
-      f.el.classList.toggle("canvas-panel--paused", !live);
-      if (f.live !== live) {
+      const live = browserLive({
+        measured, busy, card, isFullscreen: this.fs === id, anyFullscreen: this.fs !== null, inView,
+      });
+      // A fullscreen or tiled panel is drawn at 100%; a free one at the canvas zoom.
+      const pageZoom = this.split || this.fs === id ? 1 : browserPageZoom(v.zoom);
+      f.el.classList.toggle("canvas-panel--paused", !live && !busy);
+      if (f.live !== live || (live && f.liveZoom !== pageZoom)) {
         f.live = live;
-        pane.setCanvasLive(live);
+        f.liveZoom = pageZoom;
+        pane.setCanvasLive(live, pageZoom);
       }
     }
   }
@@ -1183,11 +1191,18 @@ export class WorkspaceCanvas {
       (ev) => {
         this.gestures.delete(cancel);
         if (frameId !== undefined && this.frameGestures.get(frameId) === cancel) this.frameGestures.delete(frameId);
-        if (!this.disposed) end(ev);
+        this.gesturing = Math.max(0, this.gesturing - 1);
+        if (!this.disposed) {
+          end(ev);
+          // Bounds are sent once, now the gesture is over.
+          this.updateLive();
+        }
       },
     );
     this.gestures.add(cancel);
     if (frameId !== undefined) this.frameGestures.set(frameId, cancel);
+    this.gesturing++;
+    this.updateLive();
   }
 
   private onKey(ev: KeyboardEvent, down: boolean): void {
