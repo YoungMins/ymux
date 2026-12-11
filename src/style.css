@@ -1624,22 +1624,11 @@ body,
 
 .workspace-panel__ws[data-status="attention"] {
   --ws-edge: var(--status-attention);
-  background: var(--status-attention-bg);
+  /* The 3px status edge is painted here, so ::before is free to pulse. */
+  background:
+    linear-gradient(var(--status-attention), var(--status-attention)) left top / 3px 100% no-repeat,
+    var(--status-attention-bg);
   isolation: isolate;
-}
-
-/* The pulse is the opacity of a stronger layer behind the label, not the
-   row's background, which would repaint it every frame. */
-.workspace-panel__ws[data-status="attention"]::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  background: var(--status-attention-bg-strong);
-  pointer-events: none;
-  opacity: 0;
-  animation: ymux-ws-attention-bg 1.2s ease-in-out infinite;
 }
 
 /* The status edge: a plain bar down the left side. The button's rounded
@@ -1656,6 +1645,19 @@ body,
   width: 3px;
   background: var(--ws-edge);
   pointer-events: none;
+}
+
+/* The pulse is the opacity of a stronger layer behind the label (and right of
+   the edge), not the row's background, which would repaint every frame. */
+.workspace-panel__ws[data-status="attention"]::before {
+  left: 3px;
+  right: 0;
+  width: auto;
+  z-index: -1;
+  border-radius: 0 6px 6px 0;
+  background: var(--status-attention-bg-strong);
+  opacity: 0;
+  animation: ymux-ws-attention-bg 1.2s ease-in-out infinite;
 }
 
 @keyframes ymux-ws-attention-bg {
