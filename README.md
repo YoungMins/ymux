@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-2.1.0-7fdbca?style=flat-square" alt="version 0.24.0" />
+  <img src="https://img.shields.io/badge/version-2.2.0-7fdbca?style=flat-square" alt="version 0.24.0" />
 </p>
 
 <p align="center">
@@ -135,6 +135,11 @@ xattr -dr com.apple.quarantine /Applications/ymux.app
 - **Favorites, categories, archive**: right-click a workspace row to star it, file it
   under a category or archive it; drag rows between sections. Archived workspaces
   keep running and come back from the panel's footer.
+- **Resume agents on open**: a workspace-row right-click switch (on by default)
+  decides whether that workspace's agents resume their sessions when ymux
+  starts; archiving a workspace turns it off.
+- **Remembered window**: the main window's size, position and maximized state
+  are restored on the next start.
 - **Memos**: sticky plain-text notes that sit on the canvas as panels, as many
   as you like per workspace, in seven colours (the dot in a memo's corner).
   `Ctrl+Alt+N` always adds a new one to the active workspace; so do the canvas
@@ -223,7 +228,7 @@ right one, so use it where an unattended wrong answer is cheap to undo.
 
 #### Agent links
 
-Drag from a panel's connector handle to another panel to draw an arrow: when
+Drag from any of a panel's four connector handles (one per edge) to another panel to draw an arrow: when
 the first agent finishes a turn, the receiver gets its last answer. Links are
 per workspace and need Claude Code, Codex or Antigravity CLI (`agy`) in both panes.
 
@@ -584,7 +589,7 @@ The editor also opens when you press Enter on a file in the side panel.
 | **Image** | Opened from the file browser: fit to panel or 100%, reload; one panel is reused for the next image |
 | **Editor** | Syntax-highlighted text editor: save, find/replace, go to line, CRLF/BOM preserved, unsaved-changes guard, crash-safety drafts, external-change detection |
 | **Git** | Commit graph, branch list and checkout, worktree add/remove (with confirmation), **Review changes** (diff review) |
-| **Browser** | Iframe browser with URL bar and back / forward / reload; the URL persists across switches and restarts |
+| **Browser** | Iframe browser with URL bar and back / forward / reload; the URL persists across switches and restarts. Stays visible at any canvas zoom (page zoom follows the canvas); hidden while you pan or drag, or when it would cover the canvas toolbar or minimap |
 
 > **Note:** the browser pane is an HTML `<iframe>`, so sites that refuse
 > embedding via `X-Frame-Options` or CSP `frame-ancestors` (for example
