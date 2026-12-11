@@ -23,6 +23,7 @@ export class Minimap {
   private readonly unsubs: Array<() => void> = [];
   private cancelDrag: (() => void) | null = null;
   private frame_: number | null = null;
+  private frameIsRaf = false;
   /** The map's frame while it is dragged, so it does not rescale under the pointer. */
   private frozen: { bounds: Rect; layout: ReturnType<typeof minimapLayout> } | null = null;
 
@@ -70,10 +71,8 @@ export class Minimap {
       this.frame_ = null;
       this.draw();
     };
-    this.frame_ =
-      typeof requestAnimationFrame === "function"
-        ? requestAnimationFrame(run)
-        : (setTimeout(run, 16) as unknown as number);
+    this.frameIsRaf = typeof requestAnimationFrame === "function";
+    this.frame_ = this.frameIsRaf ? requestAnimationFrame(run) : (setTimeout(run, 16) as unknown as number);
   }
 
   private draw(): void {
@@ -112,8 +111,8 @@ export class Minimap {
   dispose(): void {
     this.cancelDrag?.();
     if (this.frame_ !== null) {
-      if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(this.frame_);
-      clearTimeout(this.frame_);
+      if (this.frameIsRaf) cancelAnimationFrame(this.frame_);
+      else clearTimeout(this.frame_);
       this.frame_ = null;
     }
     if (this.timer) clearInterval(this.timer);

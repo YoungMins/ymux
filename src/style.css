@@ -4682,6 +4682,8 @@ button.toast:hover { border-color: var(--accent); }
   background: var(--bg);
   cursor: crosshair;
   opacity: 0;
+  /* Invisible handles (and their ::before bridge, which inherits this) must not steal clicks from neighbouring panels. */
+  pointer-events: none;
   z-index: 3;
 }
 
@@ -4691,8 +4693,7 @@ button.toast:hover { border-color: var(--accent); }
 .canvas-link-handle--top { bottom: auto; top: -26px; }
 .canvas-link-handle--bottom { bottom: -26px; }
 
-.canvas-panel:hover .canvas-link-handle,
-.canvas-link-handle:hover { opacity: 1; }
+.canvas-panel:hover .canvas-link-handle { opacity: 1; pointer-events: auto; }
 
 .canvas-panel--fullscreen .canvas-link-handle { display: none; }
 

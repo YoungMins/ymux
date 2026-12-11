@@ -785,6 +785,11 @@ export class WorkspaceCanvas {
     const fs = this.fs;
     const isFs = fs === id;
     const s = f.el.style;
+    // A wheel-tracking transform must never survive into a measurement or another mode.
+    if (s.transform && !(this.wheeling && !this.split && !isFs)) {
+      s.transform = "";
+      s.transformOrigin = "";
+    }
     if (this.split && !isFs) return this.layoutTile(id, f, pane);
     const card = !isFs && isCard(this.host.baseFontPx(), v.zoom);
 
@@ -819,6 +824,10 @@ export class WorkspaceCanvas {
             zoom: v.zoom,
           });
           if (act === "apply") {
+            if (s.transform) {
+              s.transform = "";
+              s.transformOrigin = "";
+            }
             const res = pane.setCanvasZoom(v.zoom);
             if (res === "unmeasured") {
               f.unmeasured = true;
@@ -969,6 +978,7 @@ export class WorkspaceCanvas {
       if (!this.panning) this.element.classList.remove("canvas--panning");
       // The one real zoom application of the gesture (tracking frames were only scaled).
       this.layoutAll();
+      this.emitGeometry();
     }, WHEEL_END_MS);
     this.setView(zoomAt(v, { x: ev.clientX - o.left, y: ev.clientY - o.top }, v.zoom * Math.exp(-ev.deltaY * 0.0015)));
   }
