@@ -4681,6 +4681,12 @@ button.toast:hover { border-color: var(--accent); }
   z-index: 3;
 }
 
+.canvas-link-handle--left { right: auto; left: -26px; }
+.canvas-link-handle--top,
+.canvas-link-handle--bottom { top: auto; left: 50%; margin-top: 0; margin-left: -7px; }
+.canvas-link-handle--top { bottom: auto; top: -26px; }
+.canvas-link-handle--bottom { bottom: -26px; }
+
 .canvas-panel:hover .canvas-link-handle,
 .canvas-link-handle:hover { opacity: 1; }
 
@@ -4840,6 +4846,12 @@ button.toast:hover { border-color: var(--accent); }
   bottom: -8px;
   width: 16px;
 }
+
+.canvas-link-handle--left::before { right: auto; left: 100%; }
+.canvas-link-handle--top::before,
+.canvas-link-handle--bottom::before { right: -8px; left: -8px; width: auto; height: 16px; }
+.canvas-link-handle--top::before { top: 100%; bottom: auto; }
+.canvas-link-handle--bottom::before { top: auto; bottom: 100%; }
 
 .canvas-panel--link-target { outline: 2px solid var(--accent); outline-offset: -2px; }
 

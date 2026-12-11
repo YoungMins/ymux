@@ -9,7 +9,7 @@ import type { WorkspaceManager } from "../workspace/WorkspaceManager";
 import type { AgentLink } from "../types";
 import { INSTRUCTION_MAX, type LinkRefusal } from "./linkModel";
 import type { LinkState } from "./linkRouter";
-import { badgePoint, badgeText, linkAnchors, linkPath, type Pt } from "./linkGeometry";
+import { OPPOSITE, badgePoint, badgeText, linkAnchors, linkPath, type Pt, type Side } from "./linkGeometry";
 import type { WorkspaceCanvas } from "./WorkspaceCanvas";
 import { openLinkTimeline } from "./LinkTimeline";
 
@@ -66,7 +66,8 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
   });
   canvas.toolbar.appendChild(logBtn);
 
-  const handles = new Map<string, HTMLElement>();
+  const handles = new Map<string, HTMLElement[]>();
+  const SIDES: Side[] = ["right", "left", "top", "bottom"];
   let popover: { el: HTMLElement; close: () => void } | null = null;
   let disposed = false;
   let frame = 0;
@@ -82,7 +83,7 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
     return [...canvas.element.querySelectorAll<HTMLElement>(".canvas-panel[data-panel-id]")].map((e) => e.dataset.panelId!);
   }
 
-  function startConnect(from: string, handle: HTMLElement, down: PointerEvent): void {
+  function startConnect(from: string, handle: HTMLElement, side: Side, down: PointerEvent): void {
     down.preventDefault();
     down.stopPropagation();
     const temp = svg("path", "canvas-link canvas-link--drag", canvas.overlay);
@@ -90,7 +91,7 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
     const hr = handle.getBoundingClientRect();
     const o = canvas.overlay.getBoundingClientRect();
     const a: Pt = { x: hr.left + hr.width / 2 - o.left, y: hr.top + hr.height / 2 - o.top };
-    const draw = (b: Pt): void => temp.setAttribute("d", linkPath(a, b));
+    const draw = (b: Pt): void => temp.setAttribute("d", linkPath(a, b, side, OPPOSITE[side]));
     draw(local(down));
     let target: HTMLElement | null = null;
     const mark = (id: string | null): void => {
@@ -121,9 +122,9 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
 
   function syncHandles(): void {
     const ids = new Set(panelIds().filter((id) => manager.isLinkable(id)));
-    for (const [id, h] of handles) {
-      if (!ids.has(id) || !canvas.panelFrame(id)?.contains(h)) {
-        h.remove();
+    for (const [id, hs] of handles) {
+      if (!ids.has(id) || !canvas.panelFrame(id)?.contains(hs[0])) {
+        for (const h of hs) h.remove();
         handles.delete(id);
       }
     }
@@ -131,12 +132,15 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
       if (handles.has(id)) continue;
       const frame = canvas.panelFrame(id);
       if (!frame) continue;
-      const h = document.createElement("div");
-      h.className = "canvas-link-handle";
-      h.title = t("links.connect");
-      h.addEventListener("pointerdown", (ev) => startConnect(id, h, ev));
-      frame.appendChild(h);
-      handles.set(id, h);
+      const hs = SIDES.map((side) => {
+        const h = document.createElement("div");
+        h.className = `canvas-link-handle canvas-link-handle--${side}`;
+        h.title = t("links.connect");
+        h.addEventListener("pointerdown", (ev) => startConnect(id, h, side, ev));
+        frame.appendChild(h);
+        return h;
+      });
+      handles.set(id, hs);
     }
   }
 
@@ -154,8 +158,8 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
       const from = canvas.panelRect(l.from);
       const to = canvas.panelRect(l.to);
       if (!from || !to) continue;
-      const { a, b } = linkAnchors(from, to);
-      const d = linkPath(a, b);
+      const { a, b, sa, sb } = linkAnchors(from, to);
+      const d = linkPath(a, b, sa, sb);
       const view = manager.linkView(l.id);
       const g = svg("g", undefined, group);
       const vis = svg("path", `canvas-link canvas-link--${l.enabled ? view.state : "disabled"}`, g);
@@ -164,7 +168,7 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
       const hit = svg("path", "canvas-link__hit", g);
       hit.setAttribute("d", d);
       hit.addEventListener("click", (ev) => openPopover(l.id, ev));
-      const p = badgePoint(a, b);
+      const p = badgePoint(a, b, sa, sb);
       const badge = svg("g", "canvas-link__badge", g);
       badge.setAttribute("transform", `translate(${p.x} ${p.y})`);
       const text = svg("text", undefined, badge);
@@ -284,7 +288,7 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
     for (const off of offs) off();
     cancelDrag?.();
     closePopover();
-    for (const h of handles.values()) h.remove();
+    for (const hs of handles.values()) for (const h of hs) h.remove();
     handles.clear();
     group.remove();
     defs.remove();
