@@ -1,6 +1,6 @@
 [package]
 name = "ymux"
-version = "2.0.1"
+version = "2.1.0"
 description = "A lightweight tmux-inspired terminal multiplexer for Windows and macOS"
 edition = "2021"
 license = "MIT"
