@@ -609,7 +609,9 @@ export class WorkspaceManager {
       titleOf: (id) => this.tabLabelFor(id) + queueSuffix(this.promptQueues.count(id)),
       cardInfo: (id) => {
         const lead = this._agents[id]?.lead ?? null;
-        const spec = this.getPaneSpec(id);
+        // This canvas's own workspace first: the minimap asks per panel, per frame.
+        const own = this.config.workspaces.find((w) => w.id === wsId);
+        const spec = (own ? findPanelSpec(own, id) : null) ?? this.getPaneSpec(id);
         return {
           kind: lead?.kind ?? spec?.pane_kind ?? "terminal",
           status: lead?.status ?? this.paneStatus.get(id) ?? "idle",
