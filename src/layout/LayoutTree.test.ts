@@ -67,6 +67,33 @@ describe("note_fields_survive_save_load", () => {
   });
 });
 
+// Same hand-written copies (rule 2) for `preview_path` (a browser panel's HTML file).
+describe("preview_path_survives_save_load", () => {
+  it("paneNode -> nodeToSpec keeps preview_path", () => {
+    const spec = newPane("", null);
+    spec.pane_kind = "embedded_browser";
+    spec.preview_path = "C:\\사이트\\index.html";
+    const back = nodeToSpec(paneNode(spec) as LayoutNode & { kind: "pane" });
+    expect(back.preview_path).toBe("C:\\사이트\\index.html");
+    expect(back.pane_kind).toBe("embedded_browser");
+  });
+
+  it("an image pane keeps its kind and file_path", () => {
+    const spec = newPane("", null);
+    spec.pane_kind = "image";
+    spec.file_path = "/pics/a.png";
+    const back = nodeToSpec(paneNode(spec) as LayoutNode & { kind: "pane" });
+    expect(back.pane_kind).toBe("image");
+    expect(back.file_path).toBe("/pics/a.png");
+  });
+
+  it("a pane written before preview_path existed reads back as empty, not undefined", () => {
+    const node = paneNode(newPane("bash")) as LayoutNode & { kind: "pane" };
+    delete (node as { preview_path?: string }).preview_path;
+    expect(nodeToSpec(node).preview_path).toBe("");
+  });
+});
+
 // Same three hand-written copies (rule 2) for `account`: a miss here makes a
 // pane silently lose its account on the next save.
 describe("account_survives_save_load", () => {

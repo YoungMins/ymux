@@ -7,7 +7,7 @@
 
 import type { PaneSpec, Uuid } from "../types";
 import type { Pane } from "../layout/Pane";
-import { api } from "../ipc/bridge";
+import { api, fsApi } from "../ipc/bridge";
 import { t, onLangChange } from "../i18n/i18n";
 import { isPopupOpen, registerBlurListener } from "./popupBlur";
 
@@ -116,9 +116,13 @@ export class EmbeddedBrowserPane implements Pane {
   async spawn(): Promise<void> {
     if (this.spawned) return;
 
-    const initial = this.url
+    // A preview panel (rule 20) asks for a fresh URL: the stored one holds a
+    // token from an earlier run.
+    const previewUrl = await this.freshPreviewUrl();
+    if (this.spawned) return;
+    const initial = previewUrl ?? (this.url
       ? normalizeUrl(this.url) ?? "https://www.bing.com"
-      : "https://www.bing.com";
+      : "https://www.bing.com");
     this.url = initial;
 
     // Wait for the placeholder to have non-zero dimensions before spawning.
@@ -173,6 +177,29 @@ export class EmbeddedBrowserPane implements Pane {
     // catches that.
     this.positionTimer = setInterval(() => this.syncBounds(false), 400);
     window.addEventListener("resize", this.onWindowResize);
+  }
+
+  /// The preview server's URL for this panel's `preview_path`, or null when
+  /// it has none or the server refuses (the file moved, its folder is too broad).
+  private async freshPreviewUrl(): Promise<string | null> {
+    const path = this.opts.spec.preview_path;
+    if (!path) return null;
+    try {
+      return await fsApi.htmlPreviewOpen(path);
+    } catch (e) {
+      console.warn("[EmbeddedBrowserPane] preview unavailable", e);
+      return null;
+    }
+  }
+
+  /// Show `raw` (an http(s) URL) now, as if typed in the address bar.
+  navigateTo(raw: string): void {
+    this.navigate(raw);
+  }
+
+  /// Reload the current page (preview live reload).
+  reload(): void {
+    this.doReload();
   }
 
   /// Send the placeholder's current bounds to the webview: always when

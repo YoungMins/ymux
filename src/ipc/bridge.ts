@@ -291,6 +291,16 @@ export const fsApi = {
     const buf = await callKind<ArrayBuffer | number[]>("fs_read_head", { path, maxBytes });
     return buf instanceof ArrayBuffer ? new Uint8Array(buf) : Uint8Array.from(buf);
   },
+  /// A whole image file (at most 32 MiB), refused unless its signature (or,
+  /// for `.svg`, its text) says image.
+  readImage: async (path: string): Promise<Uint8Array> => {
+    const buf = await callKind<ArrayBuffer | number[]>("fs_read_image", { path });
+    return buf instanceof ArrayBuffer ? new Uint8Array(buf) : Uint8Array.from(buf);
+  },
+  /// The loopback URL that shows an HTML file (rule 20); registers its
+  /// folder with the preview server. Rejects `too_broad` for a drive root or
+  /// the home folder.
+  htmlPreviewOpen: (path: string): Promise<string> => callKind("html_preview_open", { path }),
   peekDir: (path: string, showHidden: boolean): Promise<DirPeek> =>
     callKind("fs_peek_dir", { path, showHidden }),
   /// A text file for the editor: `\n`-only text, its line ending, BOM and

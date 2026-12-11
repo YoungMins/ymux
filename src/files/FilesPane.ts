@@ -26,6 +26,7 @@
 
 import type { Pane } from "../layout/Pane";
 import type { Uuid } from "../types";
+import { fileOpenTarget } from "./fileOpenTarget";
 import { fsApi, errorKind } from "../ipc/bridge";
 import { t, onLangChange } from "../i18n/i18n";
 import { IS_MAC, shortcutLabel } from "../platform";
@@ -99,6 +100,11 @@ export interface FilesPaneOptions {
   onDirChange?: (dir: string) => void;
   /// Open a text file in the host's viewer.
   openFile: (path: string) => void | Promise<void>;
+  /// Show an image in the host's image panel.
+  openImage: (path: string) => void | Promise<void>;
+  /// Show an HTML file's source and rendered page beside the pane. Rejects
+  /// when the preview server refuses its folder.
+  openHtml: (path: string) => void | Promise<void>;
   /// Open a terminal whose cwd is `dir`.
   openTerminal?: (dir: string) => void | Promise<void>;
 }
@@ -996,11 +1002,16 @@ export class FilesPane implements Pane {
     await this.openFile(e);
   }
 
-  /// A text file goes to the host's viewer; a binary one (the same 8 KiB
-  /// NUL sniff as the preview and the backend) to the OS default app, which
-  /// reveals rather than runs an executable (`fspath::should_reveal`).
+  /// An image goes to the image panel, an HTML file to the editor + live
+  /// preview pair (`fileOpenTarget`); a text file to the host's viewer; a binary
+  /// one (the same 8 KiB NUL sniff as the preview and the backend) to the OS
+  /// default app, which reveals rather than runs an executable
+  /// (`fspath::should_reveal`).
   private async openFile(e: FileEntry): Promise<void> {
     try {
+      const target = fileOpenTarget(e.path);
+      if (target === "image") return void (await this.opts.openImage(e.path));
+      if (target === "html") return void (await this.opts.openHtml(e.path));
       const head = await fsApi.readHead(e.path, BINARY_SNIFF_BYTES);
       if (isProbablyBinary(head)) await fsApi.openDefault(e.path);
       else await this.opts.openFile(e.path);

@@ -88,6 +88,9 @@ export function paneLabel(spec: PaneSpec, labels: TreeLabels): string {
   if ((spec.pane_kind ?? "terminal") === "terminal") {
     return spec.title || spec.shell || labels.terminal;
   }
+  if (spec.pane_kind === "image" && spec.file_path) return spec.title || fileName(spec.file_path);
+  // A preview browser is named by the HTML file it shows.
+  if (spec.preview_path && spec.pane_kind !== "terminal") return spec.title || fileName(spec.preview_path);
   // An editor pane is named by its file, like its tab.
   if (spec.pane_kind === "editor" && spec.file_path) {
     return spec.title || fileName(spec.file_path);

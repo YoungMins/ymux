@@ -19,6 +19,7 @@ export interface ShellProfile {
 /// `files` is a GUI file manager with no PTY; its directory is `cwd`.
 /// `editor` is a GUI text editor with no PTY; its file is `file_path`.
 /// `note` is a sticky memo with no PTY; its text is `note_text`, its colour `note_color`.
+/// `image` is a picture viewer with no PTY; its file is `file_path`.
 /// `git` is a GUI log / branch / worktree view with no PTY; its repo is found from `cwd`.
 export type PaneKind =
   | "terminal"
@@ -29,7 +30,8 @@ export type PaneKind =
   | "editor"
   | "git"
   | "token_usage"
-  | "note";
+  | "note"
+  | "image";
 
 export interface HotKeyDef {
   label: string;
@@ -66,6 +68,10 @@ export interface PaneSpec {
   note_text?: string;
   /// A `note` pane's colour name; "" = yellow. Plain string, rule 3.
   note_color?: string;
+  /// A browser panel showing a local HTML file through the preview server: that
+  /// file's path (the URL's token is per run, so a fresh one is asked for on
+  /// spawn). "" = an ordinary browser panel. Plain string, rule 3.
+  preview_path?: string;
 }
 
 /// One AI-CLI account: where Claude Code (`CLAUDE_CONFIG_DIR`) and Codex

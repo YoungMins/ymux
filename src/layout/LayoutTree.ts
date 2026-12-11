@@ -52,6 +52,7 @@ export function paneNode(spec: PaneSpec): LayoutNode {
     account: spec.account ?? "",
     note_text: spec.note_text ?? "",
     note_color: spec.note_color ?? "",
+    preview_path: spec.preview_path ?? "",
   };
 }
 
@@ -72,6 +73,7 @@ export function nodeToSpec(node: LayoutNode & { kind: "pane" }): PaneSpec {
     account: node.account ?? "",
     note_text: node.note_text ?? "",
     note_color: node.note_color ?? "",
+    preview_path: node.preview_path ?? "",
   };
 }
 

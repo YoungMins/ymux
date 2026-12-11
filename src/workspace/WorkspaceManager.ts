@@ -28,8 +28,10 @@ import { clampFontSize, DEFAULT_FONT_SIZE } from "./fontSize";
 import { BrowserPane } from "../browser/BrowserPane";
 import { EmbeddedBrowserPane } from "../browser/EmbeddedBrowserPane";
 import { FilesPane } from "../files/FilesPane";
-import { baseName } from "../files/fileModel";
+import { baseName, parentPath } from "../files/fileModel";
 import { EditorPane } from "../editor/EditorPane";
+import { ImagePane } from "../image/ImagePane";
+import { isPreviewUrl } from "../preview/previewUrl";
 import { NotePane } from "../note/NotePane";
 import { clipNoteText, noteTitle } from "../note/noteModel";
 import { browserLegacyStore, importLegacyNotes, removeLegacyKeys } from "../note/legacyNotes";
@@ -117,7 +119,7 @@ import {
   type ReadItem,
 } from "./inbox";
 import { pickActivePaneId } from "./activePane";
-import { viewerTabAction } from "./viewerTab";
+import { viewerAction, viewerKey, viewerKeyIsOf } from "./viewerTab";
 import { formatWorkspaceLabel, workspaceIdAtPosition, workspacePosition } from "./workspaceLabel";
 import type { PaneStatus } from "../terminal/paneStatus";
 import { ClosedPaneStack, PENDING_KEY, parsePending } from "./closedPanes";
@@ -185,7 +187,7 @@ export class WorkspaceManager {
   /// files pane's Enter reuses (spec §3.7). Runtime-only and deliberately not
   /// persisted: after a restart that panel reloads as an ordinary editor pane
   /// on its `file_path`, and the next Enter registers a new viewer.
-  private viewerTabs = new Map<Uuid, Uuid>();
+  private viewerTabs = new Map<string, Uuid>();
   /// Panes whose close is waiting on the unsaved-changes prompt, so a second
   /// Ctrl+Shift+W during the dialog cannot dispose the pane twice.
   private closing = new Set<Uuid>();
@@ -988,6 +990,22 @@ export class WorkspaceManager {
         },
       });
     }
+    if (spec.pane_kind === "image") {
+      return new ImagePane({
+        id: spec.id,
+        filePath: spec.file_path ?? "",
+        title: spec.title ?? null,
+        onFocus: () => {
+          this.focusedPaneId = spec.id;
+        },
+        onPathChange: (path) => {
+          this.updatePaneSpec(spec.id, (p) => {
+            p.file_path = path;
+          });
+          this.refreshTabChrome();
+        },
+      });
+    }
     if (spec.pane_kind === "browser") {
       return new BrowserPane({
         spec,
@@ -1014,6 +1032,9 @@ export class WorkspaceManager {
         onUrlChange: (url) => {
           this.updatePaneSpec(spec.id, (p) => {
             p.url = url;
+            // Navigating away from the preview server ends the panel's tie to
+            // its HTML file: a restart must not bring the preview back.
+            if (p.preview_path && !isPreviewUrl(url)) p.preview_path = "";
           });
         },
       });
@@ -1035,6 +1056,8 @@ export class WorkspaceManager {
         // The files pane is the focused pane when Enter is pressed, so the
         // viewer panel opens beside the file list (§3.7).
         openFile: (path) => this.openFileInViewerTab(path),
+        openImage: (path) => this.openImageViewer(path),
+        openHtml: (path) => this.openHtmlPreview(path),
         openTerminal: (dir) => this.splitTerminalAt(spec.id, dir),
       });
     }
@@ -1085,6 +1108,7 @@ export class WorkspaceManager {
           this.refreshTabChrome();
           this.notifyTree();
         },
+        onSaved: (path) => void this.reloadPreviewsOf(path),
       });
     }
     const resolvedShell = this.resolveShell(spec.shell);
@@ -1542,34 +1566,129 @@ export class WorkspaceManager {
   /// not in the active workspace falls back to `activePaneId()`.
   async openFileInViewerTab(path: string, anchorId?: Uuid): Promise<void> {
     if (!path) return;
-    const ws = this.active;
-    const targetId = anchorId && findPanelSpec(ws, anchorId) ? anchorId : this.activePaneId();
-    if (!targetId) return;
-    const cache = this.paneCaches.get(ws.id)!;
-    const action = viewerTabAction(this.viewerTabs.get(targetId), panelSpecs(ws).map((s) => s.id));
-    const viewer = action.kind === "reuse" ? cache.get(action.paneId) : undefined;
-    if (action.kind === "reuse" && viewer instanceof EditorPane) {
+    const target = this.viewerTarget(anchorId);
+    if (!target) return;
+    const { ws, targetId } = target;
+    const reuse = this.viewerToReuse(ws, targetId, "editor");
+    if (reuse instanceof EditorPane) {
       // Show the panel first, so the unsaved-changes prompt (if any) is asked
       // over the buffer it is about.
-      await this.focusPane(action.paneId);
-      await viewer.openFile(path);
+      await this.focusPane(reuse.id);
+      await reuse.openFile(path);
       return;
     }
     const spec = newPane("", null);
     spec.pane_kind = "editor";
     spec.file_path = path;
-    // Registered before the (async) spawn so a quick second Enter reuses it;
-    // `viewerTabAction` re-validates against the live panels either way.
-    this.viewerTabs.set(targetId, spec.id);
-    if (!(await this.insertPanel(ws, targetId, "right", spec, "viewer panel spawn failed"))) {
-      this.viewerTabs.delete(targetId);
+    await this.insertViewer(ws, targetId, "editor", spec, "viewer panel spawn failed");
+  }
+
+  /// An image from a files pane (double-click / Enter): shown in the image
+  /// panel beside the anchor, reused by the next image from the same anchor.
+  async openImageViewer(path: string, anchorId?: Uuid): Promise<void> {
+    if (!path) return;
+    const target = this.viewerTarget(anchorId);
+    if (!target) return;
+    const { ws, targetId } = target;
+    const reuse = this.viewerToReuse(ws, targetId, "image");
+    if (reuse instanceof ImagePane) {
+      await this.focusPane(reuse.id);
+      await reuse.openFile(path);
+      return;
     }
+    const spec = newPane("", null);
+    spec.pane_kind = "image";
+    spec.file_path = path;
+    await this.insertViewer(ws, targetId, "image", spec, "image panel spawn failed");
+  }
+
+  /// An HTML file from a files pane: its source in the editor panel and, to the
+  /// editor's right, a browser panel showing the page through the loopback
+  /// preview server (rule 20), scripts running. Both are reused per anchor.
+  /// Rejects (before opening anything) when the server refuses the file's
+  /// folder, so the files pane can say why.
+  async openHtmlPreview(path: string, anchorId?: Uuid): Promise<void> {
+    if (!path) return;
+    const url = await fsApi.htmlPreviewOpen(path);
+    await this.openFileInViewerTab(path, anchorId);
+    const target = this.viewerTarget(anchorId);
+    if (!target) return;
+    const { ws, targetId } = target;
+    const reuse = this.viewerToReuse(ws, targetId, "embedded_browser", "preview");
+    if (reuse instanceof EmbeddedBrowserPane) {
+      this.updatePaneSpec(reuse.id, (p) => {
+        p.url = url;
+        p.preview_path = path;
+      });
+      reuse.navigateTo(url);
+      return;
+    }
+    const spec = newPane("", null);
+    spec.pane_kind = "embedded_browser";
+    spec.url = url;
+    spec.preview_path = path;
+    const editorId = this.viewerTabs.get(viewerKey(targetId, "editor"));
+    const beside = editorId && findPanelSpec(ws, editorId) ? editorId : targetId;
+    await this.insertViewer(ws, beside, "preview", spec, "preview panel spawn failed", targetId);
+  }
+
+  /// Reload every preview panel whose HTML file's folder holds `saved` (an
+  /// editor just wrote it). Containment is decided in Rust (rule 15).
+  private async reloadPreviewsOf(saved: string): Promise<void> {
+    for (const [wsId, cache] of this.paneCaches) {
+      const ws = this.config.workspaces.find((w) => w.id === wsId);
+      if (!ws) continue;
+      for (const [id, pane] of cache) {
+        if (!(pane instanceof EmbeddedBrowserPane)) continue;
+        const dir = parentPath(findPanelSpec(ws, id)?.preview_path ?? "");
+        if (!dir) continue;
+        const inside = await fsApi.pathsWithin(dir, [saved]).catch(() => [false]);
+        if (inside[0]) pane.reload();
+      }
+    }
+  }
+
+  /// The workspace and anchor a viewer opens beside: `anchorId` when it is a
+  /// panel of the active workspace, else the active pane.
+  private viewerTarget(anchorId?: Uuid): { ws: Workspace; targetId: Uuid } | null {
+    const ws = this.active;
+    const targetId = anchorId && findPanelSpec(ws, anchorId) ? anchorId : this.activePaneId();
+    return targetId ? { ws, targetId } : null;
+  }
+
+  /// The live viewer pane registered for `targetId` under `slot` (default
+  /// `kind`) whose panel is still of `kind`, if any.
+  private viewerToReuse(ws: Workspace, targetId: Uuid, kind: string, slot: string = kind): Pane | undefined {
+    const action = viewerAction(
+      this.viewerTabs.get(viewerKey(targetId, slot)),
+      panelSpecs(ws).map((s) => s.id),
+      (id) => findPanelSpec(ws, id)?.pane_kind,
+      kind,
+    );
+    return action.kind === "reuse" ? this.paneCaches.get(ws.id)?.get(action.paneId) : undefined;
+  }
+
+  /// Insert a viewer panel to the right of `beside` and register it as
+  /// `targetId`'s `slot` viewer. Registered before the (async) spawn so a quick
+  /// second open reuses it; `viewerAction` re-validates against the live
+  /// panels either way.
+  private async insertViewer(
+    ws: Workspace,
+    beside: Uuid,
+    slot: string,
+    spec: PaneSpec,
+    failure: string,
+    targetId: Uuid = beside,
+  ): Promise<void> {
+    const key = viewerKey(targetId, slot);
+    this.viewerTabs.set(key, spec.id);
+    if (!(await this.insertPanel(ws, beside, "right", spec, failure))) this.viewerTabs.delete(key);
   }
 
   /// Forget viewer registrations that name a closed pane (as anchor or viewer).
   private forgetViewer(id: Uuid): void {
-    for (const [anchor, viewer] of [...this.viewerTabs]) {
-      if (anchor === id || viewer === id) this.viewerTabs.delete(anchor);
+    for (const [key, viewer] of [...this.viewerTabs]) {
+      if (viewerKeyIsOf(key, id) || viewer === id) this.viewerTabs.delete(key);
     }
   }
 
@@ -1645,6 +1764,12 @@ export class WorkspaceManager {
       if (pane instanceof GitPane) return pane.label();
       return spec.title || (spec.cwd ? baseName(spec.cwd) : t("git.title"));
     }
+    // An image pane: its file's name.
+    if (spec?.pane_kind === "image") {
+      return spec.title || (spec.file_path ? fileName(spec.file_path) : t("image.title"));
+    }
+    // A preview browser: the HTML file it shows.
+    if (spec?.preview_path && spec.pane_kind !== "terminal") return spec.title || fileName(spec.preview_path);
     // An editor pane: its file's name, marked while it has unsaved edits.
     if (spec?.pane_kind === "editor") {
       const base = spec.title || (spec.file_path ? fileName(spec.file_path) : t("editor.untitled"));
@@ -2368,7 +2493,7 @@ export class WorkspaceManager {
         let path: string | null = null;
         if (kind === "terminal") path = (await api.getPaneCwd(id).catch(() => null)) ?? spec.cwd ?? null;
         else if (kind === "files" || kind === "git") path = spec.cwd ?? null;
-        else if (kind === "editor") path = spec.file_path || null;
+        else if (kind === "editor" || kind === "image") path = spec.file_path || null;
         if (path) out.push({ label: `${ws.name}: ${this.tabLabelFor(id)}`, path });
       }
     }

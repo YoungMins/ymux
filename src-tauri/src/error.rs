@@ -82,6 +82,11 @@ pub enum YmuxError {
     #[error("forbidden: {0}")]
     Forbidden(String),
 
+    /// The folder an HTML preview would expose is too broad (a drive root or
+    /// the home folder itself); see [`crate::static_http`].
+    #[error("too broad to preview: {0}")]
+    TooBroad(String),
+
     #[error("{0}")]
     Other(String),
 }
@@ -109,6 +114,7 @@ impl YmuxError {
             YmuxError::Conflict(_) => "conflict",
             YmuxError::NotARepo(_) => "not_a_repo",
             YmuxError::Forbidden(_) => "forbidden",
+            YmuxError::TooBroad(_) => "too_broad",
             YmuxError::Other(_) => "other",
         }
     }

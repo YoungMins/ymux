@@ -61,6 +61,8 @@ export interface EditorPaneOptions {
   onPathChange?: (path: string) => void;
   /// The dirty state flipped (tab label marker).
   onDirtyChange?: () => void;
+  /// A buffer was written to `path` (HTML preview live reload).
+  onSaved?: (path: string) => void;
 }
 
 /// Quiet period before a dirty buffer's draft is written (spec §3.5).
@@ -548,6 +550,7 @@ export class EditorPane implements Pane {
     // draft is not this buffer's and is left for the user to answer.)
     if (draftFileAction(this.draftUnanswered(), this.dirty, this.deletedOnDisk) === "delete") void this.discardDraft();
     this.say(t("editor.saved"));
+    this.opts.onSaved?.(path);
     return true;
   }
 

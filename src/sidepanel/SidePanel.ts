@@ -123,6 +123,8 @@ class SidePanel {
       dir: null,
       docked: true,
       openFile: (path) => this.manager.openFileInViewerTab(path),
+      openImage: (path) => this.manager.openImageViewer(path),
+      openHtml: (path) => this.manager.openHtmlPreview(path),
       openTerminal: (dir) => this.manager.splitTerminalAt(null, dir),
     });
     const panes: Record<DockView, HTMLElement> = {

@@ -656,9 +656,7 @@ pub(crate) mod imp {
         let home = dirs::home_dir().and_then(|h| std::fs::canonicalize(h).ok());
         server.open(path, home.as_deref()).map_err(|e| match e {
             OpenError::NotAFile => YmuxError::NotFound(path.to_string()),
-            OpenError::TooBroad => YmuxError::Forbidden(format!(
-                "{path}: its folder is too broad to preview (a drive root or your home folder)"
-            )),
+            OpenError::TooBroad => YmuxError::TooBroad(path.to_string()),
             OpenError::Server => YmuxError::Other("preview server unavailable".into()),
         })
     }
