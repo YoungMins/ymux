@@ -23,6 +23,7 @@ fn final_flush(app_handle: &AppHandle) {
     if FINAL_FLUSH_DONE.swap(true, Ordering::SeqCst) {
         return;
     }
+    ymux_lib::tray::save_window_state(app_handle);
     // Close any child browser webviews first so they don't
     // block the window close.
     for (label, wv) in app_handle.webview_windows() {
@@ -372,6 +373,11 @@ fn main() {
         ])
         .plugin(tauri_plugin_notification::init())
         .plugin(ymux_lib::fspath::navigation_guard_plugin())
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(ymux_lib::tray::WINDOW_STATE_FLAGS)
+                .build(),
+        )
         // Close-to-tray: the main window's close button hides it; the real
         // quit goes through `tray::request_quit` (see `quit_gate`).
         .on_window_event(|window, event| {

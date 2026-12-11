@@ -177,6 +177,23 @@ pub fn handle_menu_event(app: &AppHandle, id: &str) {
 
 /// `WindowEvent::CloseRequested` on any window. Only the main window is
 /// kept alive; native browser windows (`browser-*`) close normally.
+/// What the window-state plugin remembers: size, position, maximised.
+/// Never VISIBLE (a window hidden to the tray at quit would start hidden) and
+/// never FULLSCREEN/DECORATIONS. A saved position on a monitor that is gone is
+/// ignored by the plugin on restore (it checks the monitors).
+pub const WINDOW_STATE_FLAGS: tauri_plugin_window_state::StateFlags =
+    tauri_plugin_window_state::StateFlags::SIZE
+        .union(tauri_plugin_window_state::StateFlags::POSITION)
+        .union(tauri_plugin_window_state::StateFlags::MAXIMIZED);
+
+/// Write the main window's geometry now: close-to-tray and a real quit never
+/// reach the plugin's own close/exit hooks reliably.
+pub fn save_window_state(app: &AppHandle) {
+    use tauri_plugin_window_state::AppHandleExt;
+    if let Err(e) = app.save_window_state(WINDOW_STATE_FLAGS) {
+        tracing::warn!(error = %e, "window state not saved");
+    }
+}
 pub fn on_close_requested(window: &Window, api: &tauri::CloseRequestApi) {
     if window.label() != MAIN {
         return;
@@ -190,6 +207,7 @@ pub fn on_close_requested(window: &Window, api: &tauri::CloseRequestApi) {
         CloseAction::Ignore => api.prevent_close(),
         CloseAction::HideToTray => {
             api.prevent_close();
+            save_window_state(window.app_handle());
             hide_main(window);
         }
         CloseAction::Quit => {
