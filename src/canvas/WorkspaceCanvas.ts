@@ -527,6 +527,13 @@ export class WorkspaceCanvas {
     if (id !== null) {
       const pane = this.host.paneOf(id);
       this.holdFrame(id);
+      // It may have been hidden (behind another fullscreen panel, or a card):
+      // a display:none box cannot be measured.
+      const fr = this.frames.get(id);
+      if (fr) {
+        this.setHidden(fr, false);
+        fr.body.style.display = "";
+      }
       pane?.setCanvasZoom?.(1);
       this.layoutAll();
       pane?.scheduleFit();
@@ -799,8 +806,10 @@ export class WorkspaceCanvas {
 
     f.el.classList.toggle("canvas-panel--fullscreen", isFs);
     f.el.classList.toggle("canvas-panel--card", card);
-    s.visibility = fs !== null && !isFs ? "hidden" : "";
-    f.body.style.visibility = card ? "hidden" : "";
+    this.setHidden(f, fs !== null && !isFs);
+    // A card covers the body: take it out of rendering altogether (xterm keeps
+    // painting a merely invisible one). Shown again before any measuring below.
+    f.body.style.display = card ? "none" : "";
 
     let unmeasured = false;
     let scaled = false;
@@ -888,14 +897,24 @@ export class WorkspaceCanvas {
     return unmeasured;
   }
 
+  /**
+   * Hide a frame behind a fullscreen panel / without a tile. `visibility` stays
+   * the flag the rest of the canvas reads; `display: none` also stops its
+   * terminal rendering. Shown again (both cleared) before it is measured.
+   */
+  private setHidden(f: Frame, hidden: boolean): void {
+    f.el.style.visibility = hidden ? "hidden" : "";
+    f.el.style.display = hidden ? "none" : "";
+  }
+
   /** Split mode: the frame fills its tile; the pane is fitted to it (rule 14). Never touches `ws.panels`. */
   private layoutTile(id: Uuid, f: Frame, pane: Pane | undefined): boolean {
     const tile = this.tiles.get(id);
     const s = f.el.style;
     f.el.classList.remove("canvas-panel--fullscreen", "canvas-panel--card");
-    f.body.style.visibility = "";
+    f.body.style.display = "";
     f.wasCard = false;
-    s.visibility = this.fs !== null || !tile ? "hidden" : "";
+    this.setHidden(f, this.fs !== null || !tile);
     if (!tile) return false;
     let unmeasured = false;
     if (f.boxZoom !== 1) {

@@ -96,6 +96,13 @@ describe("WorkspaceCanvas", () => {
     const c = make({ pan_x: 0, pan_y: 0, zoom: 0.25 });
     expect(c.panelFrame("a")!.classList.contains("canvas-panel--card")).toBe(true);
     expect(panes.get("a")!.element.isConnected).toBe(true);
+    // Out of rendering, not just invisible; shown (and refit pinned) when the card ends.
+    const body = c.panelFrame("a")!.querySelector<HTMLElement>(".canvas-panel__body")!;
+    expect(body.style.display).toBe("none");
+    panes.get("a")!.scheduleFit.mockClear();
+    c.setView({ pan_x: 0, pan_y: 0, zoom: 0.5 });
+    expect(body.style.display).toBe("");
+    expect(panes.get("a")!.scheduleFit).toHaveBeenCalledWith({ pinGrid: true });
   });
 
   it("ctrl+wheel zooms around the pointer and prevents default", () => {
@@ -119,6 +126,7 @@ describe("WorkspaceCanvas", () => {
     const c = make();
     c.setFullscreen("a");
     expect(c.panelFrame("b")!.style.visibility).toBe("hidden");
+    expect(c.panelFrame("b")!.style.display).toBe("none");
     expect(c.panelFrame("a")!.classList.contains("canvas-panel--fullscreen")).toBe(true);
     c.setFullscreen(null);
     expect(c.panelFrame("b")!.style.visibility).not.toBe("hidden");
