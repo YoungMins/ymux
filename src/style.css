@@ -138,13 +138,17 @@ body,
   overflow: hidden;
   background-color: var(--canvas-bg, var(--bg));
   background-image: radial-gradient(circle, var(--canvas-dots, var(--border)) 1px, transparent 1.5px);
-  background-size: calc(24px * var(--canvas-zoom, 1)) calc(24px * var(--canvas-zoom, 1));
-  background-position: var(--canvas-pan-x, 0px) var(--canvas-pan-y, 0px);
+  background-size: 24px 24px;
 }
 
 .canvas--panning,
 .canvas--space {
   cursor: grabbing;
+}
+
+/* Shadows are repainted every frame of a pan or wheel zoom. */
+.canvas--panning .canvas-panel {
+  box-shadow: none;
 }
 
 .canvas__overlay {
@@ -4967,6 +4971,9 @@ button.toast:hover { border-color: var(--accent); }
   overflow: auto;
   display: flex;
   background: repeating-conic-gradient(#1a2230 0% 25%, #131a24 0% 50%) 0 0 / 16px 16px;
+}
+.canvas--panning .image-pane__stage {
+  background: #131a24;
 }
 .image-pane__img {
   margin: auto;

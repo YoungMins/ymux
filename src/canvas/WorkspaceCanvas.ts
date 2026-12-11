@@ -446,9 +446,10 @@ export class WorkspaceCanvas {
   private applyViewVars(): void {
     const v = this.view();
     const s = this.element.style;
-    s.setProperty("--canvas-zoom", String(v.zoom));
-    s.setProperty("--canvas-pan-x", `${v.pan_x}px`);
-    s.setProperty("--canvas-pan-y", `${v.pan_y}px`);
+    // Set directly: inherited custom properties would restyle every panel below.
+    const cell = `${24 * v.zoom}px`;
+    s.backgroundSize = `${cell} ${cell}`;
+    s.backgroundPosition = `${v.pan_x}px ${v.pan_y}px`;
     this.zoomBtn.textContent = `${Math.round(v.zoom * 100)}%`;
   }
 
@@ -956,11 +957,13 @@ export class WorkspaceCanvas {
     const o = this.element.getBoundingClientRect();
     const v = this.view();
     this.wheeling = true;
+    this.element.classList.add("canvas--panning");
     if (this.wheelTimer) clearTimeout(this.wheelTimer);
     this.wheelTimer = setTimeout(() => {
       this.wheelTimer = null;
       this.wheeling = false;
       if (this.disposed) return;
+      if (!this.panning) this.element.classList.remove("canvas--panning");
       // The one real zoom application of the gesture (tracking frames were only scaled).
       this.layoutAll();
     }, WHEEL_END_MS);
