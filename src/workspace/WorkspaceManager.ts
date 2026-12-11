@@ -617,6 +617,7 @@ export class WorkspaceManager {
       },
       baseFontPx: () => this.fontSize,
       persist: () => this.persistDebounced(),
+      persistView: () => this.scheduleSave(),
       onFocusPanel: (id) => {
         this.focusedPaneId = id;
       },
@@ -4170,6 +4171,12 @@ export class WorkspaceManager {
   private persistDebounced(): void {
     // Every layout / pane-metadata mutation funnels through here — the tree follows it.
     this.notifyTree();
+    this.scheduleSave();
+  }
+
+  /// The debounced save alone, for changes the tree and the remote link do not
+  /// show (canvas pan and zoom).
+  private scheduleSave(): void {
     if (this.saveTimer !== null) {
       clearTimeout(this.saveTimer);
     }

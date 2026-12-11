@@ -32,6 +32,8 @@ export interface CanvasHost {
   cardInfo(id: Uuid): { kind: string; status: string; cwd: string };
   baseFontPx(): number;
   persist(): void;
+  /** Pan/zoom only: save later, but nothing else changed for the tree or remote. Falls back to `persist`. */
+  persistView?(): void;
   onFocusPanel(id: Uuid): void;
   onClosePanel(id: Uuid): void;
   onToggleFullscreen(id: Uuid): void;
@@ -389,7 +391,8 @@ export class WorkspaceCanvas {
     this.layoutAll();
     this.redoSnap?.(null);
     for (const cb of [...this.viewCbs]) cb(this.view());
-    this.host.persist();
+    if (this.host.persistView) this.host.persistView();
+    else this.host.persist();
   }
 
   zoomTo(zoom: number, anchor?: Point): void {

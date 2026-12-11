@@ -22,6 +22,7 @@ export class Minimap {
   private visible = false;
   private readonly unsubs: Array<() => void> = [];
   private cancelDrag: (() => void) | null = null;
+  private frame_: number | null = null;
   /** The map's frame while it is dragged, so it does not rescale under the pointer. */
   private frozen: { bounds: Rect; layout: ReturnType<typeof minimapLayout> } | null = null;
 
@@ -48,7 +49,7 @@ export class Minimap {
     this.visible = show;
     this.box.style.display = show ? "" : "none";
     if (show) {
-      this.update();
+      this.draw();
       if (!this.timer) this.timer = setInterval(() => this.update(), REFRESH_MS);
     } else if (this.timer) {
       clearInterval(this.timer);
@@ -56,7 +57,26 @@ export class Minimap {
     }
   }
 
+  /** Redraw at most once per animation frame, however many view/geometry events arrive. */
   update(): void {
+    // Showing or hiding is immediate; only the redraw is coalesced.
+    const want = this.host.minimapEnabled() && this.canvas.fullscreenId() === null && !this.canvas.isSplit();
+    if (want !== this.visible) {
+      this.setVisible(want);
+      return;
+    }
+    if (this.frame_ !== null) return;
+    const run = (): void => {
+      this.frame_ = null;
+      this.draw();
+    };
+    this.frame_ =
+      typeof requestAnimationFrame === "function"
+        ? requestAnimationFrame(run)
+        : (setTimeout(run, 16) as unknown as number);
+  }
+
+  private draw(): void {
     const want = this.host.minimapEnabled() && this.canvas.fullscreenId() === null && !this.canvas.isSplit();
     if (want !== this.visible) {
       this.setVisible(want);
@@ -91,6 +111,11 @@ export class Minimap {
 
   dispose(): void {
     this.cancelDrag?.();
+    if (this.frame_ !== null) {
+      if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(this.frame_);
+      clearTimeout(this.frame_);
+      this.frame_ = null;
+    }
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     for (const u of this.unsubs) u();
