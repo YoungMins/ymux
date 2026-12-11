@@ -1488,6 +1488,22 @@ mod tests {
         }
     }
 
+    /// The HTML preview server's origin (`http://127.0.0.1:<port>`, rule 20)
+    /// is never ymux's document, whatever port it got, so every `invoke` from
+    /// a previewed page is refused by `guard_local`.
+    #[test]
+    fn the_preview_servers_origin_is_never_local() {
+        for port in [0u16, 80, 1420, 1421, 4242, 49152, 65535] {
+            let origin = format!("http://127.0.0.1:{port}");
+            assert!(!origin_is_local(Some(&origin), APP_URLS), "{origin}");
+            assert!(
+                !origin_is_local(Some(&format!("{origin}/")), APP_URLS),
+                "{origin}/"
+            );
+        }
+        assert!(!origin_is_local(Some("http://127.0.0.1:1420"), APP_URLS));
+    }
+
     #[test]
     fn origin_rejects_host_and_port_near_misses() {
         let app = ["http://tauri.localhost/"];

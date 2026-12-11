@@ -24,6 +24,9 @@ pub mod auto_continue;
 // Loopback receiver for Claude Code's `type: "http"` hooks. Pure std and not
 // desktop-gated, so the auth decision and a real listener run on Linux CI.
 pub mod hook_http;
+// Loopback static server behind the HTML preview (rule 20). Pure std and not
+// desktop-gated, like `hook_http`, so it runs on Linux CI.
+pub mod static_http;
 // Local drafts of unsaved editor content (the editor pane's safety net).
 pub mod drafts;
 // Durable atomic file replacement (temp + fsync + rename) for state files (pure).

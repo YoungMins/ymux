@@ -139,6 +139,57 @@ pub fn is_within(dir: &str, path: &str) -> bool {
     p.len() > prefix.len() && p.starts_with(prefix) && p.as_bytes()[prefix.len()] == b'/'
 }
 
+/// Largest image `fs_read_image` returns.
+pub const MAX_IMAGE_BYTES: u64 = 32 * 1024 * 1024;
+
+/// The MIME type of image `bytes` by file signature (PNG, JPEG, GIF, WebP,
+/// BMP, ICO, AVIF), or of an SVG when `svg_ext` and the text is XML holding
+/// `<svg`. `None` means "not something to show": the extension never decides
+/// a raster type, so a renamed file is refused.
+pub fn sniff_image(bytes: &[u8], svg_ext: bool) -> Option<&'static str> {
+    let h = bytes;
+    if h.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Some("image/png");
+    }
+    if h.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return Some("image/jpeg");
+    }
+    if h.starts_with(b"GIF87a") || h.starts_with(b"GIF89a") {
+        return Some("image/gif");
+    }
+    if h.len() >= 12 && &h[0..4] == b"RIFF" && &h[8..12] == b"WEBP" {
+        return Some("image/webp");
+    }
+    if h.starts_with(b"BM") && h.len() >= 14 {
+        return Some("image/bmp");
+    }
+    if h.starts_with(&[0, 0, 1, 0]) && h.len() >= 6 {
+        return Some("image/x-icon");
+    }
+    if h.len() >= 12 && &h[4..8] == b"ftyp" && matches!(&h[8..12], b"avif" | b"avis") {
+        return Some("image/avif");
+    }
+    if svg_ext {
+        let text = std::str::from_utf8(&h[..h.len().min(64 * 1024)])
+            .ok()
+            .or_else(|| {
+                // A cut inside a multi-byte character is still text.
+                let cut = &h[..h.len().min(64 * 1024)];
+                std::str::from_utf8(&cut[..cut.len().saturating_sub(3)]).ok()
+            })?;
+        let t = text.trim_start_matches('\u{feff}').trim_start();
+        if (t.starts_with("<?xml")
+            || t.starts_with("<svg")
+            || t.starts_with("<!--")
+            || t.starts_with("<!DOCTYPE"))
+            && t.contains("<svg")
+        {
+            return Some("image/svg+xml");
+        }
+    }
+    None
+}
+
 /// [`is_within`]`(dir, p)` for each of `paths`, in order. The git pane asks
 /// this before removing a worktree: a pane working inside it (on Windows a
 /// shell's cwd cannot even be deleted) must move out first.
@@ -344,5 +395,52 @@ mod tests {
         assert!(is_within("/srv/app", "/srv/app/escape"));
         // A `..` segment is not resolved either.
         assert!(is_within("/srv/app", "/srv/app/../../etc/passwd"));
+    }
+
+    #[test]
+    fn sniff_image_by_signature() {
+        let png = b"\x89PNG\r\n\x1a\nxxxx";
+        assert_eq!(sniff_image(png, false), Some("image/png"));
+        assert_eq!(
+            sniff_image(&[0xFF, 0xD8, 0xFF, 0xE0, 0], false),
+            Some("image/jpeg")
+        );
+        assert_eq!(sniff_image(b"GIF89a....", false), Some("image/gif"));
+        assert_eq!(
+            sniff_image(b"RIFF\0\0\0\0WEBPVP8 ", false),
+            Some("image/webp")
+        );
+        assert_eq!(sniff_image(b"RIFF\0\0\0\0WAVEfmt ", false), None);
+        assert_eq!(
+            sniff_image(b"BM\0\0\0\0\0\0\0\0\0\0\0\0", false),
+            Some("image/bmp")
+        );
+        assert_eq!(
+            sniff_image(&[0, 0, 1, 0, 1, 0, 16], false),
+            Some("image/x-icon")
+        );
+        assert_eq!(
+            sniff_image(b"\0\0\0\x1cftypavif\0\0", false),
+            Some("image/avif")
+        );
+        assert_eq!(sniff_image(b"\0\0\0\x1cftypmp42\0\0", false), None);
+        assert_eq!(sniff_image(b"", false), None);
+        assert_eq!(sniff_image(b"MZ\x90\0", false), None);
+    }
+
+    #[test]
+    fn sniff_image_svg_needs_the_extension_and_an_svg_element() {
+        let svg = b"<?xml version=\"1.0\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
+        assert_eq!(sniff_image(svg, true), Some("image/svg+xml"));
+        assert_eq!(
+            sniff_image(b"\xEF\xBB\xBF<svg/>", true),
+            Some("image/svg+xml")
+        );
+        // Not an svg extension: text is never an image.
+        assert_eq!(sniff_image(svg, false), None);
+        // XML without <svg, plain text, binary.
+        assert_eq!(sniff_image(b"<?xml version=\"1.0\"?><html/>", true), None);
+        assert_eq!(sniff_image(b"hello <svg", true), None);
+        assert_eq!(sniff_image(&[0xFF, 0xFE, 0, 1], true), None);
     }
 }

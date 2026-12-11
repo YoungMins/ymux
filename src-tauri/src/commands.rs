@@ -314,6 +314,7 @@ pub fn spawn_pane(
         account: args.account,
         note_text: String::new(),
         note_color: String::new(),
+        preview_path: String::new(),
     };
 
     let spawned = state.pty.spawn(

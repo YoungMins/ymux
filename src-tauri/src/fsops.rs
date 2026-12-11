@@ -648,6 +648,50 @@ pub(crate) mod imp {
         Ok(buf)
     }
 
+    /// See [`super::html_preview_open`].
+    pub fn html_preview_open(path: &str) -> YmuxResult<String> {
+        use crate::static_http::{self, OpenError};
+        let server =
+            static_http::global().map_err(|e| YmuxError::Other(format!("preview server: {e}")))?;
+        let home = dirs::home_dir().and_then(|h| std::fs::canonicalize(h).ok());
+        server.open(path, home.as_deref()).map_err(|e| match e {
+            OpenError::NotAFile => YmuxError::NotFound(path.to_string()),
+            OpenError::TooBroad => YmuxError::Forbidden(format!(
+                "{path}: its folder is too broad to preview (a drive root or your home folder)"
+            )),
+            OpenError::Server => YmuxError::Other("preview server unavailable".into()),
+        })
+    }
+
+    /// A whole image file for the image panel: a regular file of at most
+    /// [`fsx::MAX_IMAGE_BYTES`] whose signature is an image (an `.svg` by
+    /// its text), else refused.
+    pub fn read_image(path: &str) -> YmuxResult<Vec<u8>> {
+        use std::io::Read;
+
+        let md = fs::metadata(path).map_err(|e| YmuxError::from_io(&e, path))?;
+        require_regular(&md, path)?;
+        if md.len() > fsx::MAX_IMAGE_BYTES {
+            return Err(YmuxError::TooLarge(path.to_string()));
+        }
+        let f = fs::File::open(path).map_err(|e| YmuxError::from_io(&e, path))?;
+        let mut buf = Vec::new();
+        // `take` again: the file may have grown since the `metadata` call.
+        f.take(fsx::MAX_IMAGE_BYTES + 1)
+            .read_to_end(&mut buf)
+            .map_err(|e| YmuxError::from_io(&e, path))?;
+        if buf.len() as u64 > fsx::MAX_IMAGE_BYTES {
+            return Err(YmuxError::TooLarge(path.to_string()));
+        }
+        let svg = std::path::Path::new(path)
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("svg"));
+        if fsx::sniff_image(&buf, svg).is_none() {
+            return Err(YmuxError::Other(format!("{path} is not an image")));
+        }
+        Ok(buf)
+    }
+
     /// The head of a directory for the preview: names and kinds only, no
     /// per-entry `stat`, walking at most [`MAX_PEEK_SCAN`] entries so a
     /// cursor resting on `node_modules` costs the same as on any folder.
@@ -904,6 +948,30 @@ pub fn fs_read_head(
 ) -> YmuxResult<tauri::ipc::Response> {
     guarded!(webview, request, "fs_read_head");
     imp::read_head(&path, max_bytes).map(tauri::ipc::Response::new)
+}
+
+/// The image's bytes, raw like [`fs_read_head`]. The type is decided by the
+/// file's signature (an `.svg` by its text), never the extension.
+#[tauri::command(async)]
+pub fn fs_read_image(
+    webview: tauri::Webview,
+    request: tauri::ipc::Request<'_>,
+    path: String,
+) -> YmuxResult<tauri::ipc::Response> {
+    guarded!(webview, request, "fs_read_image");
+    imp::read_image(&path).map(tauri::ipc::Response::new)
+}
+
+/// The URL the preview server shows `path` (an HTML file) at; registers the
+/// file's folder. Refuses a filesystem root and the home folder itself.
+#[tauri::command(async)]
+pub fn html_preview_open(
+    webview: tauri::Webview,
+    request: tauri::ipc::Request<'_>,
+    path: String,
+) -> YmuxResult<String> {
+    guarded!(webview, request, "html_preview_open");
+    imp::html_preview_open(&path)
 }
 
 #[tauri::command(async)]
@@ -1737,5 +1805,43 @@ mod tests {
         // A relative path never reaches the opener at all.
         assert!(imp::open_default("relative/x.txt").is_err());
         assert!(imp::reveal("--version").is_err());
+    }
+
+    #[test]
+    fn read_image_accepts_images_and_refuses_the_rest() {
+        let d = tmp();
+        let png = s(d.path().join("a.png"));
+        std::fs::write(&png, b"\x89PNG\r\n\x1a\nrest").unwrap();
+        assert_eq!(imp::read_image(&png).unwrap().len(), 12);
+        // Renamed text is not an image.
+        let fake = s(d.path().join("b.png"));
+        std::fs::write(&fake, "hello").unwrap();
+        assert!(imp::read_image(&fake).is_err());
+        // SVG by its text, only under an .svg name.
+        let svg = s(d.path().join("c.svg"));
+        std::fs::write(&svg, "<svg xmlns='x'/>").unwrap();
+        assert!(imp::read_image(&svg).is_ok());
+        let svg_txt = s(d.path().join("c.txt"));
+        std::fs::write(&svg_txt, "<svg xmlns='x'/>").unwrap();
+        assert!(imp::read_image(&svg_txt).is_err());
+        // A folder, and a missing file.
+        assert!(imp::read_image(&s(d.path().to_path_buf())).is_err());
+        assert!(imp::read_image(&s(d.path().join("nope.png"))).is_err());
+        // Over the cap.
+        let big = s(d.path().join("big.png"));
+        let f = std::fs::File::create(&big).unwrap();
+        f.set_len(fsx::MAX_IMAGE_BYTES + 1).unwrap();
+        assert_eq!(imp::read_image(&big).unwrap_err().kind(), "too_large");
+    }
+
+    #[test]
+    fn html_preview_open_refuses_a_missing_file() {
+        let d = tmp();
+        assert_eq!(
+            imp::html_preview_open(&s(d.path().join("no.html")))
+                .unwrap_err()
+                .kind(),
+            "not_found"
+        );
     }
 }

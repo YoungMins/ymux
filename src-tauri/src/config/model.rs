@@ -904,6 +904,9 @@ pub enum PaneKind {
     /// A sticky memo rendered by the frontend (`src/note/NotePane.ts`). It
     /// has no PTY. Its text is the pane's `note_text`, its colour `note_color`.
     Note,
+    /// A picture viewer rendered by the frontend (`src/image/ImagePane.ts`).
+    /// It has no PTY. The image it shows is the pane's `file_path`.
+    Image,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -970,6 +973,12 @@ pub struct PaneSpec {
     /// Colour name of a `Note` pane (`yellow`, `orange`, ...); empty = yellow.
     #[serde(default)]
     pub note_color: String,
+    /// For a browser pane showing a local HTML file through the preview
+    /// server (rule 20): that file's path. The URL holds a per-run token, so
+    /// it is not stored; on spawn the page asks `html_preview_open` for a new
+    /// one. Empty = an ordinary browser pane. A `String` for rule 3.
+    #[serde(default)]
+    pub preview_path: String,
 }
 
 impl PaneSpec {
@@ -990,6 +999,7 @@ impl PaneSpec {
             account: String::new(),
             note_text: String::new(),
             note_color: String::new(),
+            preview_path: String::new(),
         }
     }
 
@@ -1012,6 +1022,7 @@ impl PaneSpec {
             account: String::new(),
             note_text: String::new(),
             note_color: String::new(),
+            preview_path: String::new(),
         }
     }
 
@@ -1032,6 +1043,7 @@ impl PaneSpec {
             account: String::new(),
             note_text: String::new(),
             note_color: String::new(),
+            preview_path: String::new(),
         }
     }
 
@@ -1115,6 +1127,7 @@ mod tests {
             account: String::new(),
             note_text: String::new(),
             note_color: String::new(),
+            preview_path: String::new(),
         })
     }
 
@@ -1942,6 +1955,7 @@ mod tests {
                         account: String::new(),
                         note_text: String::new(),
                         note_color: String::new(),
+                        preview_path: String::new(),
                     })),
                     b: Box::new(LayoutNode::Pane(PaneSpec {
                         id: b,
@@ -1959,6 +1973,7 @@ mod tests {
                         account: String::new(),
                         note_text: String::new(),
                         note_color: String::new(),
+                        preview_path: String::new(),
                     })),
                 },
             }],
@@ -2274,6 +2289,7 @@ shell = "PowerShell 7"
             account: "acc1".to_string(),
             note_text: "한글 memo\nline two \"quoted\"".to_string(),
             note_color: "pink".to_string(),
+            preview_path: "C:\\site\\한글 index.html".to_string(),
         };
         let config = Config {
             version: CONFIG_VERSION,
@@ -2330,6 +2346,7 @@ shell = "PowerShell 7"
         assert!(loaded_spec.hotkeys[0].batch);
         assert_eq!(loaded_spec.note_text, spec.note_text);
         assert_eq!(loaded_spec.note_color, "pink");
+        assert_eq!(loaded_spec.preview_path, "C:\\site\\한글 index.html");
         assert_eq!(loaded_spec.bg_color, "#1a2b3c");
         assert_eq!(loaded_spec.worktree_path, "C:\\wt\\agent-1");
         assert_eq!(loaded_spec.file_path, "C:\\src\\작업\\main.rs");
@@ -2458,6 +2475,33 @@ shell = "PowerShell 7"
         assert_eq!(find(in_tabs.id).pane_kind, PaneKind::Editor);
         assert_eq!(find(in_tabs.id).file_path, "/home/me/notes.md");
         assert_eq!(find(untitled.id).file_path, "");
+    }
+
+    /// An image pane keeps its kind and file, and a browser pane its
+    /// `preview_path`, through TOML; an old config without the field loads.
+    #[test]
+    fn image_kind_and_preview_path_roundtrip() {
+        let mut config = Config::default();
+        let ws = config.workspace_mut(1);
+        if let LayoutNode::Pane(ref mut p) = ws.root {
+            p.pane_kind = PaneKind::Image;
+            p.file_path = "D:\\사진\\a.png".to_string();
+            p.preview_path = "D:\\site\\index.html".to_string();
+        }
+        let text = toml::to_string_pretty(&config).unwrap();
+        let loaded: Config = toml::from_str(&text).unwrap();
+        let p = &loaded.workspaces[0].panes()[0];
+        assert_eq!(p.pane_kind, PaneKind::Image);
+        assert_eq!(p.file_path, "D:\\사진\\a.png");
+        assert_eq!(p.preview_path, "D:\\site\\index.html");
+
+        let old: String = text
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("preview_path"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let loaded: Config = toml::from_str(&old).unwrap();
+        assert_eq!(loaded.workspaces[0].panes()[0].preview_path, "");
     }
 
     /// A config written before `file_path` existed loads with it empty.
