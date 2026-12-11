@@ -523,43 +523,6 @@ export const api = {
   /// rather than run. Rejected unless the path is absolute and exists.
   openPath: (path: string): Promise<void> => call("open_path", { path }),
 
-  /// Create a native child webview window positioned over a layout placeholder.
-  createWebview: (
-    id: string,
-    url: string,
-    x: number,
-    y: number,
-    width: number,
-    height: number,
-    userAgent?: string,
-  ): Promise<void> => call("create_webview", { id, url, x, y, width, height, user_agent: userAgent ?? null }),
-
-  /// Destroy (close) a native child webview.
-  destroyWebview: (id: string): Promise<void> =>
-    call("destroy_webview", { id }),
-
-  /// Navigate an existing native child webview to a new URL.
-  navigateWebview: (id: string, url: string): Promise<void> =>
-    call("navigate_webview", { id, url }),
-
-  /// Set the CSS zoom level of a native child webview (1.0 = 100%).
-  zoomWebview: (id: string, factor: number): Promise<void> =>
-    call("zoom_webview", { id, factor }),
-
-  /// Reposition and resize an existing native child webview.
-  resizeWebview: (
-    id: string,
-    x: number,
-    y: number,
-    width: number,
-    height: number,
-  ): Promise<void> => call("resize_webview", { id, x, y, width, height }),
-
-  /// Show or hide a native child webview (used to keep ymux popups visible
-  /// over browser panes — the child window otherwise paints above all HTML).
-  setWebviewVisible: (id: string, visible: boolean): Promise<void> =>
-    call("set_webview_visible", { id, visible }),
-
   /// Create an embedded child webview (Window::add_child). Position and size
   /// are in physical pixels relative to the main window's content area.
   createEmbeddedBrowser: (

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ensureVisible, gridRects, isCard, isPanelShown, normalizeView, placeAtCenter, placeBeside,
   resizeRect, screenToWorld, worldToScreen, zoomAt, overlaps, sanitizeRect, panBy,
-  rectToScreen, viewportCenterWorld, intersectsArea, insideArea, snapMove, snapResize,
+  rectToScreen, viewportCenterWorld, intersectsArea, insideArea, insideAreaAvoiding, snapMove, snapResize,
   isFullZoom, bringIntoView, shrinkToArea, browserLive, browserPageZoom,
   layerOffset, rectToLayer, layerRectToScreen, gridOffset,
 } from "./geometry";
@@ -73,6 +73,14 @@ describe("geometry", () => {
     expect(intersectsArea(v0, r, area)).toBe(true);
     expect(insideArea(v0, r, area)).toBe(false);
     expect(insideArea(v0, { x: 0, y: 0, w: 1600, h: 900 }, area)).toBe(true);
+  });
+  it("insideAreaAvoiding: a panel under the toolbar or minimap is not live", () => {
+    const r = { x: 100, y: 100, w: 400, h: 300 };
+    expect(insideAreaAvoiding(v0, r, area, [])).toBe(true);
+    expect(insideAreaAvoiding(v0, r, area, [{ x: 0, y: 0, w: 0, h: 0 }])).toBe(true);
+    expect(insideAreaAvoiding(v0, r, area, [{ x: 450, y: 350, w: 100, h: 100 }])).toBe(false);
+    expect(insideAreaAvoiding(v0, r, area, [{ x: 500, y: 100, w: 100, h: 100 }])).toBe(true);
+    expect(insideAreaAvoiding(v0, { x: 1500, y: 0, w: 400, h: 300 }, area, [])).toBe(false);
   });
   it("viewportCenterWorld", () => {
     expect(viewportCenterWorld({ pan_x: 100, pan_y: 0, zoom: 2 }, area)).toEqual({ x: 350, y: 225 });

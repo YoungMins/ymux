@@ -839,8 +839,12 @@ export class WorkspaceManager {
     // An archived workspace is a finished project: it must not start agents
     // when reopened. Restoring it does NOT turn this back on (the user may
     // re-enable it from the workspace menu).
-    if (done) target.auto_resume = false;
-    if (done) this.listChanged();
+    if (done) {
+      // Looked up again: applyList may have replaced the workspace object.
+      const archived = this.config.workspaces.find((w) => w.id === id);
+      if (archived) archived.auto_resume = false;
+      this.listChanged();
+    }
     return done;
   }
 

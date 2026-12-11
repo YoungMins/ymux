@@ -125,7 +125,7 @@ npx tsc --noEmit             # TypeScript type check
 ### 1. Feature Gate: `desktop`
 
 The `ymux` crate uses `#[cfg(feature = "desktop")]` for Tauri-dependent modules:
-- `commands.rs`, `updater.rs`, `sysmonitor.rs`, `webview.rs`,
+- `commands.rs`, `updater.rs`, `sysmonitor.rs`,
   `fsops.rs`, `clipboard_image.rs`, `embedded_browser.rs`, `settings.rs`,
   `tray.rs`, `links.rs`, `remote/locate.rs`
 

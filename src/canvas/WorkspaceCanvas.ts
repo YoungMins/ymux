@@ -16,7 +16,7 @@ import { viewCenteredOn } from "./minimapModel";
 import { applyCanvasSurface, type CanvasSettings } from "./surface";
 import { ALIGN_ACTIONS, alignMinCount, moveGroup, runAlign, type AlignAction } from "./align";
 import {
-  FALLBACK_AREA, bringIntoView, browserLive, browserPageZoom, ensureVisible as ensureVisibleView, gridOffset, insideArea, isCard, isFullZoom,
+  FALLBACK_AREA, bringIntoView, browserLive, browserPageZoom, ensureVisible as ensureVisibleView, gridOffset, insideAreaAvoiding, isCard, isFullZoom,
   layerOffset, layerRectToScreen, normalizeView, panBy, rectToLayer, resizeRect, screenToWorld, viewportCenterWorld, worldToScreen, zoomAt,
   snapResize,
   type Edge, type Point, type Rect, type SnapGuide, type Size,
@@ -377,6 +377,7 @@ export class WorkspaceCanvas {
     handle.classList.add("canvas__divider--drag");
     this.dragging = true;
     this.follow(
+      ev,
       (m) => {
         if (!this.tree) return;
         const pos = d.dir === "h" ? m.clientX - o.left : m.clientY - o.top;
@@ -409,7 +410,11 @@ export class WorkspaceCanvas {
     if (this.split || this.view().zoom !== prevZoom) this.layoutAll();
     else {
       // A pure pan moved the world layer only: nothing is laid out again.
-      if (!this.panning) this.updateLive();
+      if (!this.panning) {
+        this.updateLive();
+        // The webview is an OS window: it follows only when told (scheduleFit is one rAF-debounced send).
+        for (const [id, f] of this.frames) if (f.live) this.host.paneOf(id)?.scheduleFit();
+      }
       this.updateAlignBar();
     }
     this.redoSnap?.(null);
@@ -1013,18 +1018,33 @@ export class WorkspaceCanvas {
     }, RETRY_MS);
   }
 
+  /** The canvas's own floating UI in canvas coordinates: a native webview would paint over it. */
+  private ownUiRects(): Rect[] {
+    const o = this.element.getBoundingClientRect();
+    const els: (HTMLElement | null)[] = [this.toolbar, this.alignBar];
+    if (this.host.minimapEnabled()) els.push(this.minimap?.element ?? null);
+    const out: Rect[] = [];
+    for (const e of els) {
+      if (!e) continue;
+      const r = e.getBoundingClientRect();
+      out.push({ x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height });
+    }
+    return out;
+  }
+
   private updateLive(): void {
     const v = this.view();
     const area = this.areaSize();
-    const busy = this.isPanning() || this.gesturing > 0;
+    const busy = this.wheeling || this.gesturing > 0;
     const measured = this.element.clientWidth > 0 && this.element.clientHeight > 0;
+    const avoid = this.split ? [] : this.ownUiRects();
     for (const p of panelList(this.ws)) {
       const id = p.spec.id;
       const f = this.frames.get(id);
       const pane = this.host.paneOf(id);
       if (!f || !pane?.setCanvasLive) continue;
       const card = !this.split && isCard(this.host.baseFontPx(), v.zoom);
-      const inView = this.split ? this.tiles.has(id) : insideArea(v, p, area);
+      const inView = this.split ? this.tiles.has(id) : insideAreaAvoiding(v, p, area, avoid);
       const live = browserLive({
         measured, busy, card, isFullscreen: this.fs === id, anyFullscreen: this.fs !== null, inView,
       });
@@ -1050,16 +1070,21 @@ export class WorkspaceCanvas {
     this.wheeling = true;
     this.element.classList.add("canvas--panning");
     if (this.wheelTimer) clearTimeout(this.wheelTimer);
-    this.wheelTimer = setTimeout(() => {
-      this.wheelTimer = null;
-      this.wheeling = false;
-      if (this.disposed) return;
-      if (!this.panning) this.element.classList.remove("canvas--panning");
-      // The one real zoom application of the gesture (tracking frames were only scaled).
-      this.layoutAll();
-      this.emitGeometry();
-    }, WHEEL_END_MS);
+    this.wheelTimer = setTimeout(() => this.endWheel(), WHEEL_END_MS);
     this.setView(zoomAt(v, { x: ev.clientX - o.left, y: ev.clientY - o.top }, v.zoom * Math.exp(-ev.deltaY * 0.0015)));
+  }
+
+  /** Apply the zoom of a wheel gesture now (also when a drag starts inside its settle delay). */
+  private endWheel(): void {
+    if (this.wheelTimer) clearTimeout(this.wheelTimer);
+    this.wheelTimer = null;
+    if (!this.wheeling) return;
+    this.wheeling = false;
+    if (this.disposed) return;
+    if (!this.panning) this.element.classList.remove("canvas--panning");
+    // The one real zoom application of the gesture (tracking frames were only scaled).
+    this.layoutAll();
+    this.emitGeometry();
   }
 
   private onPanDown(ev: PointerEvent, bubble: boolean): void {
@@ -1084,17 +1109,18 @@ export class WorkspaceCanvas {
   private startPan(ev: PointerEvent): void {
     if (this.panning) return;
     this.panning = true;
-    this.element.classList.add("canvas--panning");
-    this.updateLive();
     const base = this.view();
     const x0 = ev.clientX;
     const y0 = ev.clientY;
     let moved = false;
     this.follow(
+      ev,
       (m) => {
         const dx = m.clientX - x0;
         const dy = m.clientY - y0;
         if (Math.abs(dx) + Math.abs(dy) > DRAG_SLOP) moved = true;
+        // A click is not a pan: the canvas looks idle until the pointer really moves.
+        if (moved) this.element.classList.add("canvas--panning");
         this.setView(panBy(base, dx, dy));
       },
       () => {
@@ -1112,6 +1138,7 @@ export class WorkspaceCanvas {
     const p = findPanel(this.ws, id);
     if (!p || ev.button !== 0 || this.fs === id || this.split) return;
     ev.preventDefault();
+    this.endWheel();
     // A selected panel drags the whole selection; anything else drags alone.
     const ids = this.selected.has(id) && this.selected.size > 1 ? this.selectedIds() : [id];
     const group = new Set(ids);
@@ -1156,6 +1183,7 @@ export class WorkspaceCanvas {
       apply();
     };
     this.follow(
+      ev,
       (m) => {
         last.x = m.clientX;
         last.y = m.clientY;
@@ -1227,6 +1255,7 @@ export class WorkspaceCanvas {
       apply();
     };
     this.follow(
+      ev,
       (m) => {
         moved = true;
         last.x = m.clientX;
@@ -1279,16 +1308,29 @@ export class WorkspaceCanvas {
   }
 
   /** followPointer whose gesture dies with the canvas (or the panel's frame). */
-  private follow(move: (ev: PointerEvent) => void, end: (ev: PointerEvent | null) => void, frameId?: Uuid): void {
+  private follow(
+    origin: PointerEvent,
+    move: (ev: PointerEvent) => void,
+    end: (ev: PointerEvent | null) => void,
+    frameId?: Uuid,
+  ): void {
     let cancel: () => void = () => {};
+    // A plain click is not a gesture: live browsers are hidden only once the pointer really moves.
+    let busy = false;
     cancel = followPointer(
       (m) => {
-        if (!this.disposed) move(m);
+        if (this.disposed) return;
+        if (!busy && Math.abs(m.clientX - origin.clientX) + Math.abs(m.clientY - origin.clientY) > DRAG_SLOP) {
+          busy = true;
+          this.gesturing++;
+          this.updateLive();
+        }
+        move(m);
       },
       (ev) => {
         this.gestures.delete(cancel);
         if (frameId !== undefined && this.frameGestures.get(frameId) === cancel) this.frameGestures.delete(frameId);
-        this.gesturing = Math.max(0, this.gesturing - 1);
+        if (busy) this.gesturing = Math.max(0, this.gesturing - 1);
         if (!this.disposed) {
           end(ev);
           // Bounds are sent once, now the gesture is over.
@@ -1298,8 +1340,6 @@ export class WorkspaceCanvas {
     );
     this.gestures.add(cancel);
     if (frameId !== undefined) this.frameGestures.set(frameId, cancel);
-    this.gesturing++;
-    this.updateLive();
   }
 
   private onKey(ev: KeyboardEvent, down: boolean): void {
@@ -1365,6 +1405,7 @@ export class WorkspaceCanvas {
     for (const id of [...this.selected]) if (!this.frames.has(id)) this.selected.delete(id);
     for (const [id, f] of this.frames) f.el.classList.toggle("canvas-panel--selected", this.selected.has(id));
     this.updateAlignBar();
+    this.updateLive(); // the align bar may now cover a browser
   }
 
   /** Floating bar above the selection's bounding box (screen space). */
@@ -1440,6 +1481,7 @@ export class WorkspaceCanvas {
     this.band = band;
     let moved = false;
     this.follow(
+      ev,
       (m) => {
         const x1 = m.clientX - o.left;
         const y1 = m.clientY - o.top;

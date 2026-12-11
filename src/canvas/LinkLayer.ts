@@ -117,12 +117,16 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
   }
 
   let handlesAt = -1;
-  /** Handles follow the panel set: nothing is queried while it is unchanged (`force` also after a link change). */
+  // Panels that were not linkable at the last sync: a terminal pane can register after its panel was built.
+  let notYet: string[] = [];
+  /** Handles follow the panel set: only panels that were not linkable yet are queried while it is unchanged (`force` also after a link change). */
   function syncHandles(force = false): void {
     const version = canvas.structureVersion();
-    if (!force && version === handlesAt) return;
+    if (!force && version === handlesAt && !notYet.some((id) => manager.isLinkable(id))) return;
     handlesAt = version;
-    const ids = new Set(canvas.panelIds().filter((id) => manager.isLinkable(id)));
+    const all = canvas.panelIds();
+    notYet = all.filter((id) => !manager.isLinkable(id));
+    const ids = new Set(all.filter((id) => !notYet.includes(id)));
     for (const [id, hs] of handles) {
       if (!ids.has(id) || !canvas.panelFrame(id)?.contains(hs[0])) {
         for (const h of hs) h.remove();

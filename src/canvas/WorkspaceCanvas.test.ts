@@ -208,13 +208,38 @@ describe("WorkspaceCanvas", () => {
     expect(live).toHaveBeenLastCalledWith(true, 1);
     const bar = c.panelFrame("a")!.querySelector<HTMLElement>(".canvas-panel__bar")!;
     bar.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 800, clientY: 110 }));
+    expect(live).toHaveBeenLastCalledWith(true, 1); // a press alone is not a gesture
+    window.dispatchEvent(new MouseEvent("pointermove", { buttons: 1, clientX: 820, clientY: 130 }));
     expect(live).toHaveBeenLastCalledWith(false, 1);
     live.mockClear();
-    window.dispatchEvent(new MouseEvent("pointermove", { buttons: 1, clientX: 820, clientY: 130 }));
+    window.dispatchEvent(new MouseEvent("pointermove", { buttons: 1, clientX: 840, clientY: 150 }));
     expect(live).not.toHaveBeenCalled();
-    window.dispatchEvent(new MouseEvent("pointerup", { clientX: 820, clientY: 130 }));
+    window.dispatchEvent(new MouseEvent("pointerup", { clientX: 840, clientY: 150 }));
     expect(live).toHaveBeenLastCalledWith(true, 1);
     document.body.click(); // consume the click a finished drag swallows
+  });
+
+  it("a click without movement on a bar or the background never hides a browser", () => {
+    addPanel(ws, spec("w"), { x: 100, y: 100, w: 400, h: 300 });
+    addPanel(ws, spec("a"), { x: 700, y: 100, w: 400, h: 300 });
+    const c = make();
+    const live = panes.get("w")!.setCanvasLive!;
+    live.mockClear();
+    const bar = c.panelFrame("a")!.querySelector<HTMLElement>(".canvas-panel__bar")!;
+    bar.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 800, clientY: 110 }));
+    window.dispatchEvent(new MouseEvent("pointerup", { clientX: 800, clientY: 110 }));
+    c.element.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 5, clientY: 5 }));
+    window.dispatchEvent(new MouseEvent("pointerup", { clientX: 5, clientY: 5 }));
+    expect(live).not.toHaveBeenCalledWith(false, expect.anything());
+  });
+
+  it("a pure pan re-sends the bounds of a live browser", () => {
+    addPanel(ws, spec("w"), { x: 100, y: 100, w: 400, h: 300 });
+    const c = make();
+    const fit = panes.get("w")!.scheduleFit;
+    fit.mockClear();
+    c.setView({ pan_x: 20, pan_y: 0, zoom: 1 });
+    expect(fit).toHaveBeenCalled();
   });
 
   it("clicking the paused overlay zooms to 100% and brings the panel into view", () => {

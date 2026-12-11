@@ -24,13 +24,6 @@ fn final_flush(app_handle: &AppHandle) {
         return;
     }
     ymux_lib::tray::save_window_state(app_handle);
-    // Close any child browser webviews first so they don't
-    // block the window close.
-    for (label, wv) in app_handle.webview_windows() {
-        if label.starts_with("browser-") {
-            let _ = wv.close();
-        }
-    }
     // Close embedded browser child webviews (eb-* labels).
     // These are Webview instances, not WebviewWindows, so they
     // don't appear in webview_windows() and need separate cleanup.
@@ -342,12 +335,6 @@ fn main() {
             ymux_lib::commands::git_diff_files,
             ymux_lib::commands::git_diff_file,
             ymux_lib::commands::agent_panes_for_root,
-            ymux_lib::webview::create_webview,
-            ymux_lib::webview::destroy_webview,
-            ymux_lib::webview::navigate_webview,
-            ymux_lib::webview::resize_webview,
-            ymux_lib::webview::zoom_webview,
-            ymux_lib::webview::set_webview_visible,
             ymux_lib::embedded_browser::create_embedded_browser,
             ymux_lib::embedded_browser::destroy_embedded_browser,
             ymux_lib::embedded_browser::navigate_embedded_browser,

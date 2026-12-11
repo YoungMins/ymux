@@ -92,11 +92,6 @@ pub mod links;
 #[cfg(feature = "desktop")]
 pub mod updater;
 
-// Native browser child webview management. Desktop-only because it uses
-// WebviewWindowBuilder and Manager traits from Tauri.
-#[cfg(feature = "desktop")]
-pub mod webview;
-
 // Embedded browser child webview panes via Window::add_child (Tauri unstable).
 #[cfg(feature = "desktop")]
 pub mod embedded_browser;

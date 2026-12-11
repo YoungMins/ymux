@@ -303,6 +303,19 @@ export function insideArea(v: CanvasView, r: Rect, area: Size): boolean {
   return s.x >= 0 && s.y >= 0 && s.x + s.w <= area.w && s.y + s.h <= area.h;
 }
 
+/**
+ * `insideArea`, and the panel's screen rect overlaps none of `avoid` (the
+ * canvas's own toolbar, minimap and align bar, which a native webview would
+ * paint over). Empty rects are ignored.
+ */
+export function insideAreaAvoiding(v: CanvasView, r: Rect, area: Size, avoid: readonly Rect[]): boolean {
+  if (!insideArea(v, r, area)) return false;
+  const s = rectToScreen(v, r);
+  return !avoid.some(
+    (a) => a.w > 0 && a.h > 0 && s.x < a.x + a.w && s.x + s.w > a.x && s.y < a.y + a.h && s.y + s.h > a.y,
+  );
+}
+
 export function isPanelShown(o: {
   v: CanvasView; r: Rect; area: Size; baseFontPx: number; fullscreenId: Uuid | null; id: Uuid;
 }): boolean {
