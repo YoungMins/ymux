@@ -65,4 +65,24 @@ describe("ipcFallback", () => {
     expect(spy).toHaveBeenCalledTimes(3);
     spy.mockRestore();
   });
+
+  it("postMessage wire shape: bytes become a number array, headers survive", () => {
+    // The replacer of tauri-2.13.0/scripts/process-ipc-message-fn.js (the
+    // fallback path's JSON encoding), copied here.
+    const replacer = (_k: string, val: unknown): unknown => {
+      if (val instanceof Map) return Object.fromEntries(val.entries());
+      if (val instanceof Uint8Array) return Array.from(val);
+      if (val instanceof ArrayBuffer) return Array.from(new Uint8Array(val));
+      return val;
+    };
+    const id = "11111111-1111-4111-8111-111111111111";
+    const wire = JSON.parse(
+      JSON.stringify(
+        { cmd: "write_pane", payload: new Uint8Array([1, 2]), options: { headers: { "x-ymux-pane": id } } },
+        replacer,
+      ),
+    );
+    expect(wire.payload).toEqual([1, 2]);
+    expect(wire.options.headers["x-ymux-pane"]).toBe(id);
+  });
 });

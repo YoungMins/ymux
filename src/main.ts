@@ -4,12 +4,12 @@
 
 // MUST be the first import: refuses to boot inside a frame (security).
 import "./bootGuard";
+import { startIpcFallbackWatch } from "./ipc/ipcFallback";
 import "./style.css";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { forwardedKeyInit } from "./browser/forwardedKeys";
 import { noteMainFocused } from "./browser/focusHandoff";
-import { startIpcFallbackWatch } from "./ipc/ipcFallback";
 import { api, onAgentsChanged, onAgentsScanned, onCodexTailEnded, onCodexTurnEnded, onPaneLabels } from "./ipc/bridge";
 import { WorkspaceManager, MAX_WORKSPACES } from "./workspace/WorkspaceManager";
 import { mountWorkspaceBar } from "./workspace/WorkspaceBar";
@@ -30,8 +30,9 @@ import { mountSidePanel, toggleFileDock } from "./sidepanel/SidePanel";
 import { runQuitGuard } from "./tray/quitGuard";
 import { flushAllScrollback } from "./terminal/scrollbackRegistry";
 
+startIpcFallbackWatch();
+
 async function main(): Promise<void> {
-  startIpcFallbackWatch();
   initLang();
 
   const app = document.getElementById("app");

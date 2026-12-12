@@ -824,7 +824,13 @@ export class TerminalPane implements Pane {
         registerResubscriber(async () => {
           if (this.disposed || !this.spawned) return;
           const old = this.dataUnlisten;
-          this.dataUnlisten = await onPaneData(this.id, this.onData);
+          const fresh = await onPaneData(this.id, this.onData);
+          // Torn down, exited or resubscribed meanwhile: this channel is stale.
+          if (this.disposed || !this.spawned || this.dataUnlisten !== old) {
+            fresh();
+            return;
+          }
+          this.dataUnlisten = fresh;
           old?.();
         }),
       );

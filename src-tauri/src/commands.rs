@@ -357,6 +357,8 @@ pub fn write_pane(
     state: State<'_, AppState>,
 ) -> YmuxResult<()> {
     guard_local(&webview, &request, "write_pane")?;
+    // When the transport switches, the failed write is re-sent over postMessage,
+    // so it can land after later writes, or twice if only the response was lost.
     let header = request
         .headers()
         .get(crate::pty::routes::PANE_HEADER)

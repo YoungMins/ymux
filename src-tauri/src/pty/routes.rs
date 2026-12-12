@@ -92,14 +92,13 @@ pub fn decode_write<'a>(
             Some((id, Cow::Owned(bytes)))
         }
         WriteBody::Json(value) => {
-            #[derive(serde::Deserialize)]
+            use serde::Deserialize;
+            #[derive(Deserialize)]
             struct Args {
                 id: Uuid,
                 data: Vec<u8>,
             }
-            let args = serde::Deserialize::deserialize(value.get("args")?)
-                .ok()
-                .map(|a: Args| a)?;
+            let args = Args::deserialize(value.get("args")?).ok()?;
             Some((args.id, Cow::Owned(args.data)))
         }
     }

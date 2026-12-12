@@ -58,7 +58,8 @@ export async function resubscribeAll(): Promise<void> {
 export function startIpcFallbackWatch(): () => void {
   return watchIpcFallback(console, (error) => {
     console.error("Tauri IPC fell back to postMessage; re-subscribing pane output", error);
-    void resubscribeAll();
+    // Tauri warns before it sets its fallback flag: go out after the switch.
+    setTimeout(() => void resubscribeAll(), 0);
   });
 }
 
@@ -69,6 +70,7 @@ export function reportWriteFailure(paneId: string, error: unknown): void {
   const msg = error instanceof Error ? error.message : String(error);
   const key = `${paneId}|${msg}`;
   if (reportedWrites.has(key)) return;
+  if (reportedWrites.size >= 256) reportedWrites.clear();
   reportedWrites.add(key);
   console.error(`terminal write failed (pane ${paneId})`, error);
 }
