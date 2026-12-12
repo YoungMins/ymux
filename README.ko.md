@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-2.2.1-7fdbca?style=flat-square" alt="version 2.2.1" />
+  <img src="https://img.shields.io/badge/version-2.2.2-7fdbca?style=flat-square" alt="version 2.2.2" />
 </p>
 
 <p align="center">
