@@ -681,7 +681,7 @@ send data to hosts the user names. The rules:
   `agy --conversation <id>` with only the startup flags `agent_sessions`
   knows, and no bypass flag is added. Because a disk-guessed agy conversation
   has no recorded cwd to check (agy records none), `chat::recorded_in` accepts it
-  for the canvas (`canvas_last_answer`); the phone never reads it.
+  for the canvas (`canvas_last_answer`) and the phone's `chat`.
 
   agy's turn
   end is the page's quiet-decay transition only (`canvas/turnEnd.ts`
@@ -853,8 +853,11 @@ editing or deleting links, or reading files (the only file op is
   text an agent's own TUI wraps stays split.
 - **`chat::last` (`canvas_last_answer`) serves the local canvas the same vetted file** (same `remote::locate` + `chat::resolve` checks), cleaned but not redacted, independent of `share_chat`; for an agy pane it reads `transcript_full.jsonl`, and a Disk-guessed agy conversation is served without a recorded-cwd check (agy records no cwd: the binding rules vouch for it); its text never leaves the machine (only to the `main` page and a local PTY; never logged, `Debug` shows lengths only).
 - **`chat` is answered by the desktop, never by the page.** For an agy pane
-  `chat` answers `{"conv":""}` and `image` answers `gone` without reading
-  anything (the phone never reads agy). After
+  `chat` reads `transcript_full.jsonl` under the same vetting (an exact
+  binding or rule 17's input-gated disk guess; `chat::agy_raw` shows the
+  `<USER_REQUEST>` text, planner text and one-line tool calls, never
+  `thinking`, tool output or system messages), and `image` answers `gone`
+  without reading anything (no pictures for agy). After
   `authorise` (capability `view`) the engine pushes `Out::Chat`;
   `Shared::handle` resolves it through `Host::chat` (no lock held) and hands the
   answer to `Engine::chat_reply`, which goes through the normal in-flight slot,

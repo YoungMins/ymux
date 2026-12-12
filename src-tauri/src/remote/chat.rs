@@ -269,10 +269,6 @@ pub fn answer(
     cached: &mut Option<PathBuf>,
     work: &mut u64,
 ) -> Option<Value> {
-    // The phone never reads an agy conversation (rule 19).
-    if b.agent == AgentKind::Agy {
-        return Some(none());
-    }
     match resolve(b, root, pane_cwd, cached) {
         Resolved::Open(opened) => match read_opened(
             Rd {
@@ -368,7 +364,7 @@ fn recorded_in(agent: AgentKind, file: &mut File, pane_cwd: &str) -> Result<bool
             .and_then(parse_codex_meta)
             .is_some_and(|m| ypath::same_path(&m.cwd, pane_cwd)),
         // agy records no cwd: the binding's own rules vouch for the id
-        // (deviation 3). Never reached for the phone, which refuses agy.
+        // (deviation 3), for the phone and the canvas alike.
         AgentKind::Agy => true,
     })
 }
@@ -494,8 +490,9 @@ fn is_wrapper(agent: AgentKind, text: &str) -> bool {
             "<ide_opened_file>",
             "<ide_selection>",
         ],
-        // Never read for the phone (it refuses agy).
-        AgentKind::Agy => &[],
+        // The harness's own turns and the metadata block that rides after the
+        // user's request.
+        AgentKind::Agy => &["<SYSTEM_MESSAGE>", "<ADDITIONAL_METADATA>"],
         AgentKind::Codex => &[
             "<environment_context>",
             "<user_instructions>",
@@ -660,6 +657,80 @@ fn join_texts<'a>(agent: AgentKind, texts: impl Iterator<Item = &'a str>) -> Opt
 
 fn block_type<'t>(b: &'t J<'_>) -> Option<&'t str> {
     b.get("type").and_then(J::as_str)
+}
+
+/// The user's own words of an agy `USER_INPUT` content: what sits inside
+/// `<USER_REQUEST>`, never the metadata block after it. Content without that
+/// tag is kept only when it is not itself harness markup.
+fn agy_user_text(content: &str) -> Option<&str> {
+    if let Some((_, rest)) = content.split_once("<USER_REQUEST>") {
+        let inner = rest.split_once("</USER_REQUEST>").map_or(rest, |(i, _)| i);
+        return Some(inner.trim()).filter(|t| !t.is_empty());
+    }
+    keep_text(AgentKind::Agy, content)
+}
+
+/// The main argument of an agy tool call as one short string: the first of the
+/// usual keys (agy spells them `CommandLine`, `AbsolutePath`, ...), any case.
+fn agy_summary(args: &J<'_>) -> String {
+    const KEYS: [&str; 11] = [
+        "commandline",
+        "command",
+        "cmd",
+        "absolutepath",
+        "filepath",
+        "targetfile",
+        "path",
+        "searchpath",
+        "query",
+        "pattern",
+        "url",
+    ];
+    let J::Obj(m) = args else {
+        return String::new();
+    };
+    for k in KEYS {
+        if let Some(s) = m
+            .iter()
+            .rev()
+            .find(|(n, _)| n.eq_ignore_ascii_case(k))
+            .and_then(|(_, v)| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+        {
+            return shell_words(s);
+        }
+    }
+    String::new()
+}
+
+/// One `transcript_full.jsonl` line of agy: the user's request, the planner's
+/// text and one line per tool call. `thinking`, tool output, system messages
+/// and a response still in progress are never shown.
+fn agy_raw<'t>(v: &'t J<'_>) -> Vec<Raw<'t>> {
+    if v.get("status").is_some_and(|s| s.as_str() != Some("DONE")) {
+        return Vec::new();
+    }
+    let content = v.get("content").and_then(J::as_str);
+    match v.get("type").and_then(J::as_str) {
+        Some("USER_INPUT") => content
+            .and_then(agy_user_text)
+            .map(|t| Raw::Text("user", t.to_string(), Vec::new()))
+            .into_iter()
+            .collect(),
+        Some("PLANNER_RESPONSE") => {
+            let mut out: Vec<Raw<'t>> = Vec::new();
+            if let Some(t) = content.and_then(|c| keep_text(AgentKind::Agy, c)) {
+                out.push(Raw::Text("assistant", t.to_string(), Vec::new()));
+            }
+            for c in v.get("tool_calls").and_then(J::as_array).unwrap_or(&[]) {
+                let name = c.get("name").and_then(J::as_str).unwrap_or("");
+                let summary = c.get("args").map(agy_summary).unwrap_or_default();
+                out.push(tool(name, &summary));
+            }
+            out
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// `images`: look for pictures (picture sharing is on).
@@ -898,15 +969,21 @@ fn with_items<R>(
             json::NODE_MAX
         },
     )?;
+    // agy stamps a line `created_at`, the others `timestamp`.
+    let ts_key = if agent == AgentKind::Agy {
+        "created_at"
+    } else {
+        "timestamp"
+    };
     let ts_ms = v
-        .get("timestamp")
+        .get(ts_key)
         .and_then(J::as_str)
         .and_then(rfc3339_ms)
         .unwrap_or(0);
     let raw = match agent {
         AgentKind::Claude => claude_raw(&v, images),
         AgentKind::Codex => codex_raw(&v, images),
-        AgentKind::Agy => Vec::new(),
+        AgentKind::Agy => agy_raw(&v),
     };
     let mut out: Vec<ItemP<'_>> = Vec::new();
     let mut bytes = 0usize;

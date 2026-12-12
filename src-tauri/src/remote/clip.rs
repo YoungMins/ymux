@@ -539,7 +539,7 @@ fn chat(data: &Value) -> Option<Value> {
     let agent = o
         .get("agent")?
         .as_str()
-        .filter(|a| matches!(*a, "claude" | "codex"))?;
+        .filter(|a| matches!(*a, "claude" | "codex" | "agy"))?;
     let raw = o.get("items")?.as_array()?;
     if raw.len() > CHAT_ITEMS_MAX {
         return None;
@@ -1229,6 +1229,10 @@ mod tests {
         };
         assert!(with(&|v| v["conv"] = json!("a b")).is_none());
         assert!(with(&|v| v["agent"] = json!("gemini")).is_none());
+        assert_eq!(
+            with(&|v| v["agent"] = json!("agy")).unwrap()["agent"],
+            "agy"
+        );
         assert!(with(&|v| v["items"][0]["role"] = json!("system")).is_none());
         assert!(with(&|v| v["items"][0]["id"] = json!("a.b")).is_none());
         assert!(with(&|v| v["items"][0]["id"] = json!("1".repeat(41))).is_none());
