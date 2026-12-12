@@ -221,7 +221,7 @@ Do NOT bump for additive fields with `#[serde(default)]` — they load transpare
 ### 9. Vendored WiX template
 
 `src-tauri/wix/main.wxs` is a **copy of Tauri's stock MSI template** (extracted from
-`@tauri-apps/cli` 2.10.1), wired in via `bundle.windows.wix.template`. It carries exactly
+`@tauri-apps/cli` 2.13.0), wired in via `bundle.windows.wix.template`. It carries exactly
 one deviation, marked by a comment: `ApplicationStartMenuShortcut` has no `Icon` attribute.
 
 Why: `Icon="ProductIcon"` writes `C:\Windows\Installer\{ProductCode}\ProductIcon` into the
