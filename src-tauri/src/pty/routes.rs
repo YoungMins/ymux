@@ -62,9 +62,105 @@ pub fn write_target(header: Option<&str>) -> Option<Uuid> {
     header.and_then(|h| Uuid::parse_str(h.trim()).ok())
 }
 
+/// What a `write_pane` request body looked like, without Tauri's types.
+pub enum WriteBody<'a> {
+    /// Custom-protocol IPC: the bytes themselves.
+    Raw(&'a [u8]),
+    /// `window.ipc.postMessage` IPC (Tauri falls back to it for good after
+    /// one failed custom-protocol fetch): the body went through JSON, so a
+    /// `Uint8Array` is a number array.
+    Json(&'a serde_json::Value),
+}
+
+/// Pane and bytes of a `write_pane` request. `header` is the
+/// [`PANE_HEADER`] value (headers survive both IPC paths). Accepted: raw
+/// bytes + header; a JSON array of integers 0..=255 + header; the older JSON
+/// `{ "args": { "id", "data" } }`. Anything else is `None`.
+pub fn decode_write<'a>(
+    body: WriteBody<'a>,
+    header: Option<&str>,
+) -> Option<(Uuid, std::borrow::Cow<'a, [u8]>)> {
+    use std::borrow::Cow;
+    match body {
+        WriteBody::Raw(bytes) => Some((write_target(header)?, Cow::Borrowed(bytes))),
+        WriteBody::Json(serde_json::Value::Array(items)) => {
+            let id = write_target(header)?;
+            let bytes = items
+                .iter()
+                .map(|v| v.as_u64().and_then(|n| u8::try_from(n).ok()))
+                .collect::<Option<Vec<u8>>>()?;
+            Some((id, Cow::Owned(bytes)))
+        }
+        WriteBody::Json(value) => {
+            #[derive(serde::Deserialize)]
+            struct Args {
+                id: Uuid,
+                data: Vec<u8>,
+            }
+            let args = serde::Deserialize::deserialize(value.get("args")?)
+                .ok()
+                .map(|a: Args| a)?;
+            Some((args.id, Cow::Owned(args.data)))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn decode_write_accepts_raw_array_and_args_bodies() {
+        let id = Uuid::new_v4();
+        let h = id.to_string();
+        let (i, b) = decode_write(WriteBody::Raw(b"ls\r"), Some(&h)).unwrap();
+        assert_eq!((i, &*b), (id, &b"ls\r"[..]));
+        let arr = json!([108, 115, 13, 0, 255]);
+        let (i, b) = decode_write(WriteBody::Json(&arr), Some(&h)).unwrap();
+        assert_eq!((i, &*b), (id, &[108u8, 115, 13, 0, 255][..]));
+        let empty = json!([]);
+        assert!(decode_write(WriteBody::Json(&empty), Some(&h)).is_some());
+        let args = json!({"args": {"id": h, "data": [1, 2]}});
+        let (i, b) = decode_write(WriteBody::Json(&args), None).unwrap();
+        assert_eq!((i, &*b), (id, &[1u8, 2][..]));
+    }
+
+    #[test]
+    fn decode_write_rejects_bad_headers_elements_and_shapes() {
+        let h = Uuid::new_v4().to_string();
+        assert!(decode_write(WriteBody::Raw(b"x"), None).is_none());
+        assert!(decode_write(WriteBody::Raw(b"x"), Some("nope")).is_none());
+        let ok = json!([1, 2]);
+        assert!(decode_write(WriteBody::Json(&ok), None).is_none());
+        assert!(decode_write(WriteBody::Json(&ok), Some("nope")).is_none());
+        for bad in [
+            json!([256]),
+            json!([-1]),
+            json!([1.5]),
+            json!(["a"]),
+            json!([null]),
+            json!([[1]]),
+        ] {
+            assert!(
+                decode_write(WriteBody::Json(&bad), Some(&h)).is_none(),
+                "{bad}"
+            );
+        }
+        for bad in [
+            json!(null),
+            json!("x"),
+            json!(7),
+            json!({}),
+            json!({"args": null}),
+            json!({"args": {"id": h}}),
+        ] {
+            assert!(
+                decode_write(WriteBody::Json(&bad), Some(&h)).is_none(),
+                "{bad}"
+            );
+        }
+    }
 
     #[test]
     fn write_target_needs_a_well_formed_pane_id() {
