@@ -90,7 +90,7 @@ describe("WorkspaceCanvas", () => {
     addPanel(ws, spec("a"), { x: 0, y: 0, w: 400, h: 200 });
     const c = make({ pan_x: 0, pan_y: 0, zoom: 0.5 });
     expect(panes.get("a")!.setCanvasZoom).toHaveBeenCalledWith(0.5);
-    expect(c.panelFrame("a")!.style.height).toBe("322px");
+    expect(c.panelFrame("a")!.style.height).toBe("324px");
     expect(panes.get("a")!.scheduleFit).not.toHaveBeenCalled();
   });
 
@@ -154,7 +154,7 @@ describe("WorkspaceCanvas", () => {
     addPanel(ws, spec("a"), { x: 0, y: 0, w: 400, h: 200 });
     addPanel(ws, spec("b"), { x: 500, y: 0, w: 800, h: 600 });
     const c = make();
-    expect(c.panelFrame("a")!.style.width).toBe("500px"); // cached box from setCanvasZoom
+    expect(c.panelFrame("a")!.style.width).toBe("502px"); // cached box from setCanvasZoom
     setPanelRect(ws, "a", { x: 500, y: 0, w: 800, h: 600 });
     setPanelRect(ws, "b", { x: 0, y: 0, w: 400, h: 200 });
     panes.get("a")!.scheduleFit.mockClear();
@@ -394,10 +394,10 @@ describe("WorkspaceCanvas", () => {
       const sz = panes.get("a")!.setCanvasZoom!;
       sz.mockReturnValue("unmeasured");
       c.setView({ pan_x: 0, pan_y: 0, zoom: 0.5 });
-      expect(c.panelFrame("a")!.style.height).toBe("322px"); // box from zoom 1 kept
+      expect(c.panelFrame("a")!.style.height).toBe("324px"); // box from zoom 1 kept
       sz.mockReturnValue({ width: 250, height: 150 });
       vi.advanceTimersByTime(250);
-      expect(c.panelFrame("a")!.style.height).toBe("172px");
+      expect(c.panelFrame("a")!.style.height).toBe("174px");
       sz.mockReturnValue("unmeasured");
       sz.mockClear();
       c.setView({ pan_x: 0, pan_y: 0, zoom: 0.75 });

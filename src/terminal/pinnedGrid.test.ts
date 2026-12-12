@@ -35,4 +35,21 @@ describe("pinnedGrid", () => {
               if (rows > 1) expect(proposeGrid(s.w, s.h - 1, m).rows).toBeLessThan(rows);
             }
   });
+  it("the grid a canvas frame leaves the host equals the pinned grid", () => {
+    // WorkspaceCanvas sizes a border-box frame as box + 2*border (width) and
+    // box + bar + 2*border (height); the host gets what is left after those
+    // and the pane chrome. Dropping the border costs a row and a column.
+    const BORDER = 1; // WorkspaceCanvas PANEL_BORDER / .canvas-panel border
+    const BAR = 22;
+    for (const cellH of [15.2, 17, 19.25])
+      for (const cols of [40, 133])
+        for (const rows of [10, 61]) {
+          const m = { cellW: 7.8, cellH, padH: 2, padV: 0, scrollbar: 14 };
+          const chrome = { w: 0, h: 26 }; // el minus host: the pane's own title row
+          const host = pinnedHostSize(cols, rows, m);
+          const frame = { w: host.w + chrome.w + 2 * BORDER, h: host.h + chrome.h + BAR + 2 * BORDER };
+          const left = { w: frame.w - 2 * BORDER, h: frame.h - BAR - 2 * BORDER - chrome.h };
+          expect(proposeGrid(left.w, left.h, m)).toEqual({ cols, rows });
+        }
+  });
 });

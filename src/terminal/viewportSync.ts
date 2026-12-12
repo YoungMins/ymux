@@ -46,3 +46,18 @@ export function resyncNudge(
   // order matters: from any `viewportY > 0` both steps really move.
   return [-1, 1];
 }
+
+/// Is the DOM scroll range one row (or more) shorter than the buffer needs?
+/// `scrollHeight - clientHeight` should span `baseY` rows; when xterm syncs
+/// its scroll area while the renderer's height is stale (a fit that ran with
+/// the renderer paused), the range ends above the last row and scrolling to
+/// the bottom stops short of the prompt.
+export function scrollRangeShort(
+  scrollH: number,
+  clientH: number,
+  rowH: number,
+  baseY: number,
+): boolean {
+  if (!(rowH > 0) || baseY <= 0) return false;
+  return Math.round((scrollH - clientH) / rowH) < baseY;
+}

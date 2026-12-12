@@ -56,6 +56,10 @@ export interface CanvasHost {
 }
 
 const BAR_H = 22;
+/** `.canvas-panel`'s CSS `border` width (style.css). The frame is border-box, so its size is the pane box + bar + 2 borders; keep in step with the CSS. */
+const PANEL_BORDER = 1;
+const CHROME_W = 2 * PANEL_BORDER;
+const CHROME_H = BAR_H + 2 * PANEL_BORDER;
 /** Split mode: the strip at the bottom that the toolbar sits in, so it never covers a tile's last rows. */
 const SPLIT_TOOLBAR_H = 36;
 const MIN_AREA_H = 80;
@@ -906,7 +910,7 @@ export class WorkspaceCanvas {
               f.boxZoom = v.zoom;
               f.retries = 0;
               if (v.zoom === 1 || f.reconcile) {
-                this.refreshWorldSize(p, res.width / v.zoom, (res.height + BAR_H) / v.zoom);
+                this.refreshWorldSize(p, (res.width + CHROME_W) / v.zoom, (res.height + CHROME_H) / v.zoom);
               }
               f.reconcile = false;
             } else {
@@ -919,16 +923,16 @@ export class WorkspaceCanvas {
             // Wheel gesture: scale the frame as it was last laid out; the
             // wheel-end pass applies the zoom once.
             const ratio = v.zoom / f.boxZoom;
-            w = f.box.width * ratio;
-            h = (f.box.height + BAR_H) * ratio;
+            w = (f.box.width + CHROME_W) * ratio;
+            h = (f.box.height + CHROME_H) * ratio;
             s.transformOrigin = "0 0";
             s.transform = `scale(${ratio})`;
             scaled = true;
-            natW = f.box.width;
-            natH = f.box.height + BAR_H;
+            natW = f.box.width + CHROME_W;
+            natH = f.box.height + CHROME_H;
           } else if (act !== "defer" && f.box) {
-            w = f.box.width;
-            h = f.box.height + BAR_H;
+            w = f.box.width + CHROME_W;
+            h = f.box.height + CHROME_H;
           }
         }
       } else if (f.boxZoom !== v.zoom) {

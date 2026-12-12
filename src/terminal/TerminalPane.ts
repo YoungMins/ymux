@@ -26,7 +26,7 @@ import {
   restoreRevealLines,
   shouldDeferRestoreReveal,
 } from "./restoreGuard";
-import { resyncNudge } from "./viewportSync";
+import { resyncNudge, scrollRangeShort } from "./viewportSync";
 import { anchorTransform, bufferAnchorOffset } from "./bottomAnchor";
 import { shouldSaveScrollback, isUserActivity, scrollbackSaveDelay } from "./scrollbackPersist";
 import { registerScrollbackFlusher } from "./scrollbackRegistry";
@@ -1652,7 +1652,11 @@ export class TerminalPane implements Pane {
       const pin = this.pinNextFit;
       this.pinNextFit = false;
       try {
-        if (!pin) this.fit.fit();
+        if (!pin) {
+          const rows = this.term.rows;
+          this.fit.fit();
+          this.settleScrollRange(rows !== this.term.rows);
+        }
         // Every caller of this method runs right after the pane became
         // visible again or was re-parented by a layout rebuild — both of
         // which reset the DOM scrollbar behind xterm's back.
@@ -1690,6 +1694,28 @@ export class TerminalPane implements Pane {
     this.restoreRevealDeferred = false;
     this.pendingRestoreReveal = restoreRevealLines(this.term.rows);
     this.revealRestored();
+  }
+
+  /// xterm 5.5 internals (`_core._renderService._pausedResizeTask`,
+  /// `_core.viewport.syncScrollArea`). A fit run while the renderer is paused
+  /// (panel off-screen, or `display: none` until this frame) defers the
+  /// renderer resize to an idle task, yet `_afterResize` already synced the
+  /// viewport with the stale canvas height, so the DOM scroll range ends a
+  /// row above the last buffer row until new output. Flush the paused resize
+  /// and re-sync when the grid changed or the range came out short.
+  private settleScrollRange(rowsChanged: boolean): void {
+    const core = (this.term as any)._core;
+    this.viewportEl ??=
+      this.termHost.querySelector<HTMLElement>(".xterm-viewport");
+    const vp = this.viewportEl;
+    const rowH = core?._renderService?.dimensions?.css?.cell?.height;
+    const short =
+      !!vp &&
+      typeof rowH === "number" &&
+      scrollRangeShort(vp.scrollHeight, vp.clientHeight, rowH, this.term.buffer.active.baseY);
+    if (!rowsChanged && !short) return;
+    core?._renderService?._pausedResizeTask?.flush?.();
+    core?.viewport?.syncScrollArea?.(true);
   }
 
   /// Put xterm's DOM scrollbar back in step with the buffer after a layout

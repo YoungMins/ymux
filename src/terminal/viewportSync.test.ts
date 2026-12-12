@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { Terminal } from "@xterm/headless";
-import { resyncNudge } from "./viewportSync";
+import { resyncNudge, scrollRangeShort } from "./viewportSync";
 
 function write(term: Terminal, data: string): Promise<void> {
   return new Promise((resolve) => term.write(data, resolve));
@@ -96,5 +96,16 @@ describe("applying the nudge to a real buffer", () => {
     expect(buf.baseY).toBe(0);
     expect(resyncNudge(buf.viewportY, buf.baseY, 0)).toEqual([]);
     term.dispose();
+  });
+});
+
+describe("scrollRangeShort", () => {
+  it("flags a range one row short and accepts a full one", () => {
+    expect(scrollRangeShort(4573, 348, 15.2, 279)).toBe(true);
+    expect(scrollRangeShort(4589, 348, 15.2, 279)).toBe(false);
+  });
+  it("is false for degenerate input", () => {
+    expect(scrollRangeShort(0, 0, 0, 5)).toBe(false);
+    expect(scrollRangeShort(100, 100, 15, 0)).toBe(false);
   });
 });
