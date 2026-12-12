@@ -364,7 +364,10 @@ pub fn forward_keystroke(
     let Some(key) = crate::ipc_guard::forwarded_shortcut_key(&code, ctrl, shift, alt) else {
         return Err("forward_keystroke: not a forwardable ymux shortcut".into());
     };
-    if let Some(main) = app.get_webview_window("main") {
+    // Focus the main *webview*, not the window: a window `set_focus` is a no-op
+    // when the window is already foreground, so OS focus would stay in the
+    // child webview that is about to be hidden.
+    if let Some(main) = app.get_webview("main") {
         let _ = main.set_focus();
     }
     let payload = serde_json::json!({
@@ -376,6 +379,22 @@ pub fn forward_keystroke(
     });
     app.emit("ymux:forwarded-key", payload)
         .map_err(|e| format!("emit failed: {e}"))?;
+    Ok(())
+}
+
+// Gives OS keyboard focus to the main webview. The page calls it right before
+// an embedded child that holds focus is hidden or destroyed, which would
+// otherwise strand focus on a hidden window.
+#[tauri::command]
+pub fn focus_main_webview(
+    webview: Webview,
+    request: Request<'_>,
+    app: AppHandle,
+) -> Result<(), String> {
+    guard_local(&webview, &request, "focus_main_webview").map_err(|e| e.to_string())?;
+    if let Some(main) = app.get_webview("main") {
+        main.set_focus().map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
