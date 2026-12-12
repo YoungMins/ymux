@@ -58,6 +58,18 @@ export function shouldRefocus(
   return after === before || after === null || after === body;
 }
 
+/// `afterHandBack` for a hide: the handoff is async, so `stillWantsHidden` is
+/// asked again once it is done, and a show that arrived meanwhile wins.
+export function hideAfterHandBack(
+  paneId: string,
+  stillWantsHidden: () => boolean,
+  hide: () => void,
+): void {
+  afterHandBack(paneId, () => {
+    if (stillWantsHidden()) hide();
+  });
+}
+
 async function handBack(): Promise<void> {
   holder = "main";
   const before = document.activeElement;

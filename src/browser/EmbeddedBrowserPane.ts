@@ -10,7 +10,7 @@ import type { Pane } from "../layout/Pane";
 import { api, fsApi } from "../ipc/bridge";
 import { t, onLangChange } from "../i18n/i18n";
 import { isPopupOpen, registerBlurListener } from "./popupBlur";
-import { afterHandBack } from "./focusHandoff";
+import { afterHandBack, hideAfterHandBack } from "./focusHandoff";
 import { previewUnavailableText } from "../preview/previewUrl";
 import { describeFsError } from "../files/FilesPane";
 
@@ -271,11 +271,14 @@ export class EmbeddedBrowserPane implements Pane {
     if (!this.spawned) return;
     if (this.hiddenForPopup || this.hiddenForCanvas) {
       // A child that holds keyboard focus hands it back before it hides.
-      afterHandBack(this.id, () => {
-        // The handoff is async: the pane may have been shown again meanwhile.
-        if (!this.spawned || !(this.hiddenForPopup || this.hiddenForCanvas)) return;
-        void api.setEmbeddedBrowserVisible(this.id, false).catch(() => {});
-      });
+      // The handoff is async: the pane may have been shown again meanwhile.
+      hideAfterHandBack(
+        this.id,
+        () => this.spawned && (this.hiddenForPopup || this.hiddenForCanvas),
+        () => {
+          void api.setEmbeddedBrowserVisible(this.id, false).catch(() => {});
+        },
+      );
     } else {
       // Restore the real bounds — Rust's set_embedded_browser_visible(true) is
       // a no-op; the frontend must re-emit them.
