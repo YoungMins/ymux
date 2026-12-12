@@ -9,6 +9,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { forwardedKeyInit } from "./browser/forwardedKeys";
 import { noteMainFocused } from "./browser/focusHandoff";
+import { startIpcFallbackWatch } from "./ipc/ipcFallback";
 import { api, onAgentsChanged, onAgentsScanned, onCodexTailEnded, onCodexTurnEnded, onPaneLabels } from "./ipc/bridge";
 import { WorkspaceManager, MAX_WORKSPACES } from "./workspace/WorkspaceManager";
 import { mountWorkspaceBar } from "./workspace/WorkspaceBar";
@@ -30,6 +31,7 @@ import { runQuitGuard } from "./tray/quitGuard";
 import { flushAllScrollback } from "./terminal/scrollbackRegistry";
 
 async function main(): Promise<void> {
+  startIpcFallbackWatch();
   initLang();
 
   const app = document.getElementById("app");
