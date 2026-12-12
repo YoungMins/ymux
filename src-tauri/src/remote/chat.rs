@@ -664,67 +664,82 @@ fn block_type<'t>(b: &'t J<'_>) -> Option<&'t str> {
 /// tag is kept only when it is not itself harness markup.
 fn agy_user_text(content: &str) -> Option<&str> {
     if let Some((_, rest)) = content.split_once("<USER_REQUEST>") {
-        let inner = rest.split_once("</USER_REQUEST>").map_or(rest, |(i, _)| i);
+        // A missing closing tag ends the request at the metadata that follows.
+        let end = [
+            "</USER_REQUEST>",
+            "<ADDITIONAL_METADATA>",
+            "<USER_SETTINGS_CHANGE>",
+        ]
+        .iter()
+        .filter_map(|e| rest.find(e))
+        .min()
+        .unwrap_or(rest.len());
+        let inner = rest.get(..end).unwrap_or("");
         return Some(inner.trim()).filter(|t| !t.is_empty());
     }
     keep_text(AgentKind::Agy, content)
 }
 
 /// The main argument of an agy tool call as one short string: the first of the
-/// usual keys (agy spells them `CommandLine`, `AbsolutePath`, ...), any case.
-fn agy_summary(args: &J<'_>) -> String {
-    const KEYS: [&str; 11] = [
+/// usual keys (agy spells them `CommandLine`, `Path`, ...), any case. An MCP
+/// call (`call_mcp_tool`) shows `ServerName.ToolName` only, never `Arguments`.
+fn agy_summary(name: &str, args: &J<'_>) -> String {
+    const KEYS: [&str; 6] = [
         "commandline",
         "command",
-        "cmd",
-        "absolutepath",
-        "filepath",
-        "targetfile",
         "path",
         "searchpath",
         "query",
-        "pattern",
         "url",
     ];
     let J::Obj(m) = args else {
         return String::new();
     };
-    for k in KEYS {
-        if let Some(s) = m
-            .iter()
+    let field = |k: &str| {
+        m.iter()
             .rev()
             .find(|(n, _)| n.eq_ignore_ascii_case(k))
             .and_then(|(_, v)| v.as_str())
             .filter(|s| !s.trim().is_empty())
-        {
-            return shell_words(s);
-        }
+    };
+    if name == "call_mcp_tool" {
+        return match (field("ServerName"), field("ToolName")) {
+            (Some(s), Some(t)) => format!("{s}.{t}"),
+            (None, Some(t)) => t.to_string(),
+            _ => String::new(),
+        };
     }
-    String::new()
+    KEYS.iter()
+        .find_map(|k| field(k))
+        .map(shell_words)
+        .unwrap_or_default()
 }
 
 /// One `transcript_full.jsonl` line of agy: the user's request, the planner's
 /// text and one line per tool call. `thinking`, tool output, system messages
 /// and a response still in progress are never shown.
 fn agy_raw<'t>(v: &'t J<'_>) -> Vec<Raw<'t>> {
-    if v.get("status").is_some_and(|s| s.as_str() != Some("DONE")) {
-        return Vec::new();
-    }
+    let status = v.get("status").map(|s| s.as_str());
+    let done = matches!(status, None | Some(Some("DONE")));
     let content = v.get("content").and_then(J::as_str);
     match v.get("type").and_then(J::as_str) {
-        Some("USER_INPUT") => content
+        Some("USER_INPUT") if done => content
             .and_then(agy_user_text)
             .map(|t| Raw::Text("user", t.to_string(), Vec::new()))
             .into_iter()
             .collect(),
-        Some("PLANNER_RESPONSE") => {
+        // A cancelled or failed response was still on the user's screen.
+        Some("PLANNER_RESPONSE") if done || matches!(status, Some(Some("CANCELED" | "ERROR"))) => {
             let mut out: Vec<Raw<'t>> = Vec::new();
             if let Some(t) = content.and_then(|c| keep_text(AgentKind::Agy, c)) {
                 out.push(Raw::Text("assistant", t.to_string(), Vec::new()));
             }
             for c in v.get("tool_calls").and_then(J::as_array).unwrap_or(&[]) {
                 let name = c.get("name").and_then(J::as_str).unwrap_or("");
-                let summary = c.get("args").map(agy_summary).unwrap_or_default();
+                let summary = c
+                    .get("args")
+                    .map(|a| agy_summary(name, a))
+                    .unwrap_or_default();
                 out.push(tool(name, &summary));
             }
             out

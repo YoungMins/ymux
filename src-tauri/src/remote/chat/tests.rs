@@ -1295,6 +1295,79 @@ fn agy_system_generic_and_unfinished_lines_are_dropped() {
 }
 
 #[test]
+fn agy_cancelled_and_failed_responses_are_shown() {
+    for st in ["CANCELED", "ERROR"] {
+        let line = agy_line(
+            "PLANNER_RESPONSE",
+            "2026-12-09T10:00:00Z",
+            json!({"content":"partial","status":st,
+                   "tool_calls":[{"name":"view_file","args":{"Path":"/w/a.rs"}}]}),
+        );
+        let got = items(AgentKind::Agy, &line);
+        assert_eq!(got.len(), 2, "{st}");
+        assert_eq!(got[0], ("assistant", "partial".to_string()));
+    }
+}
+
+#[test]
+fn agy_user_text_stops_at_metadata_when_the_closing_tag_is_missing() {
+    for tail in [
+        "\n<ADDITIONAL_METADATA>\nlocal time",
+        "\n<USER_SETTINGS_CHANGE>\nx",
+        "",
+    ] {
+        let line = agy_line(
+            "USER_INPUT",
+            "2026-12-09T10:00:00Z",
+            json!({"content": format!("<USER_REQUEST>\nhello{tail}")}),
+        );
+        assert_eq!(
+            items(AgentKind::Agy, &line),
+            vec![("user", "hello".to_string())]
+        );
+    }
+}
+
+#[test]
+fn agy_mcp_calls_show_server_and_tool_never_the_arguments() {
+    let line = agy_line(
+        "PLANNER_RESPONSE",
+        "2026-12-09T10:00:00Z",
+        json!({"tool_calls":[{"name":"call_mcp_tool",
+            "args":{"ServerName":"srv","ToolName":"search","Arguments":"topsecretvalue"}}]}),
+    );
+    let got = items(AgentKind::Agy, &line);
+    assert_eq!(got.len(), 1);
+    assert!(got[0].1.contains("srv.search"), "{got:?}");
+    assert!(!got[0].1.contains("topsecretvalue"));
+}
+
+#[test]
+fn agy_texts_are_redacted() {
+    let key = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
+    let t = "2026-12-09T10:00:00Z";
+    for line in [
+        agy_line(
+            "USER_INPUT",
+            t,
+            json!({"content": format!("<USER_REQUEST>\nuse {key}\n</USER_REQUEST>")}),
+        ),
+        agy_line(
+            "PLANNER_RESPONSE",
+            t,
+            json!({"content": format!("token {key}")}),
+        ),
+    ] {
+        let d = TempDir::new().unwrap();
+        agy_file(d.path(), &[line]);
+        let b = bind(AgentKind::Agy, "", IdSource::Hook);
+        let v = answer(&b, d.path(), "/w", "", None, &mut None).unwrap();
+        assert!(!v.to_string().contains(key), "{v}");
+        assert_eq!(v["items"].as_array().unwrap().len(), 1);
+    }
+}
+
+#[test]
 fn agy_files_page_with_stable_ids() {
     let d = TempDir::new().unwrap();
     let lines: Vec<String> = (0..6)
