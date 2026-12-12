@@ -36,8 +36,21 @@ function make(view = { pan_x: 0, pan_y: 0, zoom: 1 }): WorkspaceCanvas {
 
 // jsdom measures nothing; a canvas with no size counts as hidden (a workspace switched away from).
 let areaPx = 1600;
+// A terminal's first layout holds the frame until a real fit lands (next frame); tests run that frame by hand.
+let raf: Array<() => void> = [];
+afterEach(() => vi.unstubAllGlobals());
+const flush = (): void => {
+  const run = raf;
+  raf = [];
+  for (const cb of run) cb();
+};
 beforeEach(() => {
   areaPx = 1600;
+  raf = [];
+  vi.stubGlobal("requestAnimationFrame", (cb: () => void) => {
+    raf.push(cb);
+    return raf.length;
+  });
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => areaPx);
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => (areaPx > 0 ? 900 : 0));
   document.body.innerHTML = "";
@@ -90,8 +103,9 @@ describe("WorkspaceCanvas", () => {
     addPanel(ws, spec("a"), { x: 0, y: 0, w: 400, h: 200 });
     const c = make({ pan_x: 0, pan_y: 0, zoom: 0.5 });
     expect(panes.get("a")!.setCanvasZoom).toHaveBeenCalledWith(0.5);
+    flush(); // the first layout's real fit has landed: the box is measured
     expect(c.panelFrame("a")!.style.height).toBe("324px");
-    expect(panes.get("a")!.scheduleFit).not.toHaveBeenCalled();
+    expect(panes.get("a")!.scheduleFit).toHaveBeenCalledTimes(1); // that first fit only; later zoom never fits
   });
 
   it("zoom 0.25 shows a card while the pane element stays mounted", () => {
@@ -154,6 +168,7 @@ describe("WorkspaceCanvas", () => {
     addPanel(ws, spec("a"), { x: 0, y: 0, w: 400, h: 200 });
     addPanel(ws, spec("b"), { x: 500, y: 0, w: 800, h: 600 });
     const c = make();
+    flush();
     expect(c.panelFrame("a")!.style.width).toBe("502px"); // cached box from setCanvasZoom
     setPanelRect(ws, "a", { x: 500, y: 0, w: 800, h: 600 });
     setPanelRect(ws, "b", { x: 0, y: 0, w: 400, h: 200 });
@@ -391,6 +406,7 @@ describe("WorkspaceCanvas", () => {
     try {
       addPanel(ws, spec("a"), { x: 0, y: 0, w: 400, h: 200 });
       const c = make();
+      vi.advanceTimersByTime(20); // fake timers own requestAnimationFrame here
       const sz = panes.get("a")!.setCanvasZoom!;
       sz.mockReturnValue("unmeasured");
       c.setView({ pan_x: 0, pan_y: 0, zoom: 0.5 });
@@ -567,6 +583,54 @@ describe("WorkspaceCanvas", () => {
   });
 });
 
+describe("first layout of a terminal panel", () => {
+  it("at zoom != 1 draws the stored rect, fits for real, and never shrinks the stored rect to xterm's 80x24", () => {
+    const a = panes.get("a")!;
+    a.setCanvasZoom!.mockReturnValue({ width: 100, height: 60 }); // xterm's default grid before any fit
+    addPanel(ws, spec("a"), { x: 0, y: 0, w: 1293, h: 700 });
+    const c = make({ pan_x: 0, pan_y: 0, zoom: 0.945 });
+    expect(a.setCanvasZoom).toHaveBeenCalledWith(0.945);
+    expect(a.scheduleFit).toHaveBeenCalledTimes(1);
+    expect(a.scheduleFit).toHaveBeenCalledWith();
+    const p = findPanel(ws, "a")!;
+    expect(p.w).toBe(1293);
+    expect(p.h).toBe(700);
+    expect(parseFloat(c.panelFrame("a")!.style.width)).toBeCloseTo(1293 * 0.945, 0);
+    // The real fit lands, then the settled grid is measured.
+    a.setCanvasZoom!.mockReturnValue({ width: 1200, height: 640 });
+    flush();
+    expect(c.panelFrame("a")!.style.width).toBe("1202px");
+  });
+
+  it("at zoom 1 leaves the stored rect alone", () => {
+    const a = panes.get("a")!;
+    a.setCanvasZoom!.mockReturnValue({ width: 100, height: 60 });
+    addPanel(ws, spec("a"), { x: 0, y: 0, w: 1293, h: 700 });
+    const c = make();
+    const p = findPanel(ws, "a")!;
+    expect(p.w).toBe(1293);
+    expect(p.h).toBe(700);
+    expect(parseFloat(c.panelFrame("a")!.style.width)).toBe(1293);
+    expect(a.scheduleFit).toHaveBeenCalledWith();
+  });
+
+  it("after the first fit a zoom change takes the normal path: no second real fit", () => {
+    const a = panes.get("a")!;
+    addPanel(ws, spec("a"), { x: 0, y: 0, w: 400, h: 200 });
+    const c = make({ pan_x: 0, pan_y: 0, zoom: 0.8 });
+    flush();
+    expect(a.scheduleFit).toHaveBeenCalledTimes(1);
+    a.setCanvasZoom!.mockClear();
+    a.setCanvasZoom!.mockReturnValue({ width: 250, height: 150 });
+    c.setView({ pan_x: 0, pan_y: 0, zoom: 0.6 });
+    flush();
+    expect(a.setCanvasZoom).toHaveBeenCalledWith(0.6);
+    expect(a.scheduleFit).toHaveBeenCalledTimes(1);
+    expect(c.panelFrame("a")!.style.width).toBe("252px");
+    expect(raf.length).toBe(0);
+  });
+});
+
 describe("minimap", () => {
   let enabled: boolean;
   let c: WorkspaceCanvas;
@@ -666,7 +730,7 @@ describe("minimap", () => {
   it("dispose_clears_the_minimap_timer", () => {
     vi.useFakeTimers();
     try {
-      addPanel(ws, spec("a"), { x: 0, y: 0, w: 400, h: 200 });
+      addPanel(ws, spec("b"), { x: 0, y: 0, w: 400, h: 200 });
       build();
       c = make();
       const m = c.minimapElement()!;
@@ -689,7 +753,9 @@ describe("selection", () => {
     addPanel(ws, spec("a"), { x: 0, y: 0, w: 400, h: 200 });
     addPanel(ws, spec("b"), { x: 600, y: 0, w: 400, h: 200 });
     addPanel(ws, spec("w"), { x: 0, y: 400, w: 400, h: 200 });
-    return make();
+    const c = make();
+    flush();
+    return c;
   };
 
   it("shift+click on a title bar toggles; plain click on the background clears", () => {

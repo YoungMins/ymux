@@ -85,6 +85,8 @@ interface Frame {
   /** Last box the terminal reported at `boxZoom`. */
   box: { width: number; height: number } | null;
   boxZoom: number;
+  /** A real fit at the stored rect was requested since the pane's grid last stopped being trusted. */
+  fitted: boolean;
   /** Size comes from rect * zoom while true (resize drag, post-refit settle). */
   hold: boolean;
   /** The next measured box also refreshes the panel's world w/h (after a real fit). */
@@ -794,7 +796,7 @@ export class WorkspaceCanvas {
     close.addEventListener("click", () => this.host.onClosePanel(id));
 
     return {
-      el: root, bar, title, body, card, paused, box: null, boxZoom: NaN, hold: false, reconcile: false, unmeasured: false,
+      el: root, bar, title, body, card, paused, box: null, boxZoom: NaN, fitted: false, hold: false, reconcile: false, unmeasured: false,
       wasCard: false, live: null, liveZoom: 1, retries: 0, drawn: { x: 0, y: 0, w: 0, h: 0 }, lastSplit: null,
       laid: { x: 0, y: 0 },
     };
@@ -904,6 +906,14 @@ export class WorkspaceCanvas {
             if (res === "unmeasured") {
               f.unmeasured = true;
               unmeasured = true;
+            } else if (res && !f.fitted && f.box === null) {
+              // First measurement on this canvas: the grid may still be xterm's
+              // 80x24 default (spawn's fit comes later), so don't size the
+              // frame to it. Font only, then a real fit at the stored rect.
+              f.unmeasured = false;
+              f.retries = 0;
+              f.fitted = true;
+              this.refit(id);
             } else if (res) {
               f.unmeasured = false;
               f.box = res;
@@ -986,6 +996,7 @@ export class WorkspaceCanvas {
         f.unmeasured = false;
         f.boxZoom = 1;
         f.box = null;
+        f.fitted = false;
       }
     }
     s.left = `${tile.x}px`;
