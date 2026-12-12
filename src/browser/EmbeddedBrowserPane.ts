@@ -272,6 +272,8 @@ export class EmbeddedBrowserPane implements Pane {
     if (this.hiddenForPopup || this.hiddenForCanvas) {
       // A child that holds keyboard focus hands it back before it hides.
       afterHandBack(this.id, () => {
+        // The handoff is async: the pane may have been shown again meanwhile.
+        if (!this.spawned || !(this.hiddenForPopup || this.hiddenForCanvas)) return;
         void api.setEmbeddedBrowserVisible(this.id, false).catch(() => {});
       });
     } else {

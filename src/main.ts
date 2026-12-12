@@ -8,6 +8,7 @@ import "./style.css";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { forwardedKeyInit } from "./browser/forwardedKeys";
+import { noteMainFocused } from "./browser/focusHandoff";
 import { api, onAgentsChanged, onAgentsScanned, onCodexTailEnded, onCodexTurnEnded, onPaneLabels } from "./ipc/bridge";
 import { WorkspaceManager, MAX_WORKSPACES } from "./workspace/WorkspaceManager";
 import { mountWorkspaceBar } from "./workspace/WorkspaceBar";
@@ -131,6 +132,8 @@ async function main(): Promise<void> {
   void listen<unknown>("ymux:forwarded-key", (ev) => {
     const init = forwardedKeyInit(ev.payload);
     if (!init) return;
+    // forward_keystroke already moved focus to the main webview.
+    noteMainFocused();
     window.dispatchEvent(new KeyboardEvent("keydown", init));
   }).catch((e) => console.warn("forwarded-key listen failed:", e));
 

@@ -47,14 +47,26 @@ export function afterHandBack(paneId: string, action: () => void): void {
   void handBack().then(action);
 }
 
+/// After the handoff IPC, focus may go back to a terminal only if the page did
+/// not put it somewhere on purpose meanwhile (a palette or dialog input):
+/// the active element is unchanged, or nothing real (null / body) holds it.
+export function shouldRefocus(
+  before: Element | null,
+  after: Element | null,
+  body: Element | null,
+): boolean {
+  return after === before || after === null || after === body;
+}
+
 async function handBack(): Promise<void> {
   holder = "main";
+  const before = document.activeElement;
   try {
     await api.focusMainWebview();
   } catch {
     // Best effort: the child is going away regardless.
   }
-  refocus?.();
+  if (shouldRefocus(before, document.activeElement, document.body)) refocus?.();
 }
 
 /// Tracks clicks and keys in the main document as "main holds focus".
