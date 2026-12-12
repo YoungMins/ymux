@@ -562,6 +562,10 @@ export const api = {
   setEmbeddedBrowserVisible: (id: string, visible: boolean): Promise<void> =>
     call("set_embedded_browser_visible", { id, visible }),
 
+  /// Move OS keyboard focus to the main webview (before an embedded browser
+  /// child that holds it is hidden or destroyed).
+  focusMainWebview: (): Promise<void> => call("focus_main_webview"),
+
   /// What a pane should do as it comes up: resume its agent, say that a
   /// recent session's transcript is gone, or nothing.
   /// Asked before `spawn()` decides whether to replay scrollback: a pane that

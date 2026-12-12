@@ -28,6 +28,7 @@ import { TerminalPane, type PendingPromptState } from "../terminal/TerminalPane"
 import { clampFontSize, DEFAULT_FONT_SIZE } from "./fontSize";
 import { BrowserPane } from "../browser/BrowserPane";
 import { EmbeddedBrowserPane } from "../browser/EmbeddedBrowserPane";
+import { noteChildFocused, setRefocus, watchMainFocus } from "../browser/focusHandoff";
 import { FilesPane, describeFsError } from "../files/FilesPane";
 import { baseName, parentPath } from "../files/fileModel";
 import { EditorPane } from "../editor/EditorPane";
@@ -202,6 +203,9 @@ export class WorkspaceManager {
   // child webviews own keyboard focus, which means CSS `:focus-within`
   // never activates on the `.pane` DOM element.
   private _focusedPaneId: Uuid | null = null;
+  /// The terminal that last had focus: where focus returns when an embedded
+  /// browser that held it goes away (see browser/focusHandoff.ts).
+  private lastTerminalPaneId: Uuid | null = null;
   private saveTimer: number | null = null;
   private inflightSave: Promise<boolean> | null = null;
   /// A save failed and the user was told; cleared by the next successful save.
@@ -418,6 +422,9 @@ export class WorkspaceManager {
         ?.classList.remove("pane--focused");
     }
     this._focusedPaneId = id;
+    if (id !== null && this.findPaneById(id) instanceof TerminalPane) {
+      this.lastTerminalPaneId = id;
+    }
     if (id !== null) {
       const el = this.host.querySelector<HTMLElement>(
         `.pane[data-pane-id="${id}"]`,
@@ -581,8 +588,14 @@ export class WorkspaceManager {
         spec.pane_kind === "browser"
       ) {
         this.focusedPaneId = id;
+        noteChildFocused(id);
       }
     }).catch((e) => console.warn("listen ymux:child-focused failed:", e));
+    watchMainFocus();
+    setRefocus(() => {
+      const id = this.lastTerminalPaneId;
+      if (id) this.paneCaches.get(this.activeId)?.get(id)?.focus();
+    });
 
     await this.activate(this.activeId);
     void this.sweepOrphanDrafts();

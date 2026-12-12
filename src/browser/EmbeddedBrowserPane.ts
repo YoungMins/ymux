@@ -10,6 +10,7 @@ import type { Pane } from "../layout/Pane";
 import { api, fsApi } from "../ipc/bridge";
 import { t, onLangChange } from "../i18n/i18n";
 import { isPopupOpen, registerBlurListener } from "./popupBlur";
+import { afterHandBack } from "./focusHandoff";
 import { previewUnavailableText } from "../preview/previewUrl";
 import { describeFsError } from "../files/FilesPane";
 
@@ -269,7 +270,10 @@ export class EmbeddedBrowserPane implements Pane {
   private applyVisibility(): void {
     if (!this.spawned) return;
     if (this.hiddenForPopup || this.hiddenForCanvas) {
-      void api.setEmbeddedBrowserVisible(this.id, false).catch(() => {});
+      // A child that holds keyboard focus hands it back before it hides.
+      afterHandBack(this.id, () => {
+        void api.setEmbeddedBrowserVisible(this.id, false).catch(() => {});
+      });
     } else {
       // Restore the real bounds — Rust's set_embedded_browser_visible(true) is
       // a no-op; the frontend must re-emit them.
@@ -315,7 +319,10 @@ export class EmbeddedBrowserPane implements Pane {
     }
     if (this.spawned) {
       this.spawned = false;
-      void api.destroyEmbeddedBrowser(this.id).catch(() => {});
+      const id = this.id;
+      afterHandBack(id, () => {
+        void api.destroyEmbeddedBrowser(id).catch(() => {});
+      });
     }
     this.element.remove();
   }

@@ -340,6 +340,7 @@ fn main() {
             ymux_lib::embedded_browser::navigate_embedded_browser,
             ymux_lib::embedded_browser::set_embedded_browser_bounds,
             ymux_lib::embedded_browser::set_embedded_browser_visible,
+            ymux_lib::embedded_browser::focus_main_webview,
             ymux_lib::embedded_browser::set_embedded_browser_zoom,
             ymux_lib::embedded_browser::forward_keystroke,
             ymux_lib::embedded_browser::child_webview_focused,
