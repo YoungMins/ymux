@@ -595,7 +595,7 @@ describe("first layout of a terminal panel", () => {
     const p = findPanel(ws, "a")!;
     expect(p.w).toBe(1293);
     expect(p.h).toBe(700);
-    expect(parseFloat(c.panelFrame("a")!.style.width)).toBeCloseTo(1293 * 0.945, 0);
+    expect(parseFloat(c.panelFrame("a")!.style.width)).toBeCloseTo(1293 * 0.945 + 0.5, 3);
     // The real fit lands, then the settled grid is measured.
     a.setCanvasZoom!.mockReturnValue({ width: 1200, height: 640 });
     flush();
@@ -610,7 +610,7 @@ describe("first layout of a terminal panel", () => {
     const p = findPanel(ws, "a")!;
     expect(p.w).toBe(1293);
     expect(p.h).toBe(700);
-    expect(parseFloat(c.panelFrame("a")!.style.width)).toBe(1293);
+    expect(parseFloat(c.panelFrame("a")!.style.width)).toBe(1293.5); // held with half a pixel of slack
     expect(a.scheduleFit).toHaveBeenCalledWith();
   });
 
@@ -628,6 +628,86 @@ describe("first layout of a terminal panel", () => {
     expect(a.scheduleFit).toHaveBeenCalledTimes(1);
     expect(c.panelFrame("a")!.style.width).toBe("252px");
     expect(raf.length).toBe(0);
+  });
+
+  it("does not fit while the pane has no layout box; the next visible apply does", () => {
+    const a = panes.get("a")!;
+    a.setCanvasZoom!.mockReturnValue({ width: 100, height: 60 });
+    addPanel(ws, spec("a"), { x: 0, y: 0, w: 1293, h: 700 });
+    areaPx = 0;
+    const c = make({ pan_x: 0, pan_y: 0, zoom: 0.9 });
+    flush();
+    expect(a.scheduleFit).not.toHaveBeenCalled();
+    expect(findPanel(ws, "a")!.w).toBe(1293);
+    areaPx = 1600;
+    c.setView({ pan_x: 0, pan_y: 0, zoom: 0.8 });
+    expect(a.scheduleFit).toHaveBeenCalledTimes(1);
+    expect(findPanel(ws, "a")!.w).toBe(1293);
+  });
+
+  it("does not fit while wheeling; the wheel-end pass does", () => {
+    const a = panes.get("a")!;
+    addPanel(ws, spec("a"), { x: 0, y: 0, w: 400, h: 200 });
+    const c = make({ pan_x: 0, pan_y: 0, zoom: 0.9 });
+    flush();
+    // A fresh canvas whose first layout happens mid-wheel.
+    document.body.innerHTML = "";
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    a.scheduleFit.mockClear();
+    ws.panels = [];
+    addPanel(ws, spec("a"), { x: 0, y: 0, w: 400, h: 200 });
+    ws.view = { pan_x: 0, pan_y: 0, zoom: 0.9 };
+    const c2 = new WorkspaceCanvas(container, ws, host);
+    (c2 as any).wheeling = true;
+    c2.sync();
+    expect(a.scheduleFit).not.toHaveBeenCalled();
+    (c2 as any).wheeling = false;
+    c2.setView({ pan_x: 0, pan_y: 0, zoom: 0.8 });
+    expect(a.scheduleFit).toHaveBeenCalledTimes(1);
+    c.dispose();
+  });
+
+  it.each([7.25, 7.3, 8.4, 9.05, 7.7, 8.0121])("a rect saved from a fitted grid fits to the same grid after a restart (cell %s px)", (cellW) => {
+    const zoom = 0.9447331054820292;
+    const cellH = 17;
+    const a = panes.get("a")!;
+    let calls = 0;
+    // FitAddon's floor over the frame's current body; the first call is before any size is set.
+    const grid = (c: WorkspaceCanvas): { cols: number; rows: number } => {
+      const fr = c.panelFrame("a")!;
+      return {
+        cols: Math.floor((parseFloat(fr.style.width) - 2) / cellW),
+        rows: Math.floor((parseFloat(fr.style.height) - 24) / cellH),
+      };
+    };
+    const session = (rect: { w: number; h: number }): { cols: number; rows: number; w: number; h: number } => {
+      document.body.innerHTML = "";
+      container = document.createElement("div");
+      document.body.appendChild(container);
+      ws.panels = [];
+      addPanel(ws, spec("a"), { x: 0, y: 0, ...rect });
+      calls = 0;
+      let c!: WorkspaceCanvas;
+      a.setCanvasZoom!.mockImplementation(() => {
+        if (calls++ === 0) return { width: 580, height: 408 }; // 80x24, before the fit
+        const g = grid(c);
+        return { width: g.cols * cellW, height: g.rows * cellH };
+      });
+      c = make({ pan_x: 0, pan_y: 0, zoom });
+      flush();
+      const p = findPanel(ws, "a")!;
+      return { ...grid(c), w: p.w, h: p.h };
+    };
+    const first = session({ w: 1293, h: 700 });
+    const second = session({ w: first.w, h: first.h });
+    const third = session({ w: second.w, h: second.h });
+    expect(second.cols).toBe(first.cols);
+    expect(second.rows).toBe(first.rows);
+    expect(third.cols).toBe(first.cols);
+    expect(third.rows).toBe(first.rows);
+    expect(second.w).toBeCloseTo(first.w, 6);
+    expect(third.h).toBeCloseTo(first.h, 6);
   });
 });
 

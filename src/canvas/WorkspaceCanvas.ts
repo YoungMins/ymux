@@ -87,6 +87,8 @@ interface Frame {
   boxZoom: number;
   /** A real fit at the stored rect was requested since the pane's grid last stopped being trusted. */
   fitted: boolean;
+  /** The first real fit is in flight: the held frame gets sub-cell slack (see layoutFrame). */
+  firstFit: boolean;
   /** Size comes from rect * zoom while true (resize drag, post-refit settle). */
   hold: boolean;
   /** The next measured box also refreshes the panel's world w/h (after a real fit). */
@@ -630,6 +632,7 @@ export class WorkspaceCanvas {
     const done = (): void => {
       if (this.disposed || this.frames.get(id) !== f) return;
       f.hold = false;
+      f.firstFit = false;
       f.reconcile = true;
       f.boxZoom = NaN;
       this.layoutAll();
@@ -796,7 +799,7 @@ export class WorkspaceCanvas {
     close.addEventListener("click", () => this.host.onClosePanel(id));
 
     return {
-      el: root, bar, title, body, card, paused, box: null, boxZoom: NaN, fitted: false, hold: false, reconcile: false, unmeasured: false,
+      el: root, bar, title, body, card, paused, box: null, boxZoom: NaN, fitted: false, firstFit: false, hold: false, reconcile: false, unmeasured: false,
       wasCard: false, live: null, liveZoom: 1, retries: 0, drawn: { x: 0, y: 0, w: 0, h: 0 }, lastSplit: null,
       laid: { x: 0, y: 0 },
     };
@@ -911,9 +914,16 @@ export class WorkspaceCanvas {
               // 80x24 default (spawn's fit comes later), so don't size the
               // frame to it. Font only, then a real fit at the stored rect.
               f.unmeasured = false;
-              f.retries = 0;
-              f.fitted = true;
-              this.refit(id);
+              // Not while wheeling (the wheel-end pass fits) or while the pane has
+              // no layout box (a workspace switched away from): fitting then would
+              // reconcile the rect from the default grid. boxZoom intentionally
+              // stays NaN here, so the next visible apply comes back to this branch.
+              if (!this.wheeling && pane.element.clientWidth > 0 && pane.element.clientHeight > 0) {
+                f.retries = 0;
+                f.fitted = true;
+                f.firstFit = true;
+                this.refit(id);
+              }
             } else if (res) {
               f.unmeasured = false;
               f.box = res;
@@ -948,6 +958,14 @@ export class WorkspaceCanvas {
       } else if (f.boxZoom !== v.zoom) {
         f.boxZoom = v.zoom;
         pane?.setCanvasZoom?.(v.zoom);
+      }
+      if (f.hold && f.firstFit) {
+        // rect = (box + chrome) / zoom was saved by a previous run; rect * zoom
+        // can land an ulp below box + chrome, and FitAddon floors
+        // (avail - pad) / cellW, so a column would go missing on every launch.
+        // Half a pixel is far under a cell, so it never adds one either.
+        w += 0.5;
+        h += 0.5;
       }
       s.left = `${r.x}px`;
       s.top = `${r.y}px`;
