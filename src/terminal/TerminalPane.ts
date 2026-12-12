@@ -17,6 +17,7 @@ import { ReadyGate, deliveryCheck, enterDecision, plainWriteAllowed, shellReady 
 import { detectBlockingScreen, SCAN_ROWS, type BlockKind } from "../fanout/blockingScreen";
 import type { Pane } from "../layout/Pane";
 import { api, describeError, onPaneCwd, onPaneData, onPaneExit } from "../ipc/bridge";
+import { registerResubscriber, reportWriteFailure } from "../ipc/ipcFallback";
 import { HotKeyBar } from "./HotKeyBar";
 import { t, onLangChange } from "../i18n/i18n";
 import { PaneStatusMachine, type PaneStatus } from "./paneStatus";
@@ -177,6 +178,20 @@ export class TerminalPane implements Pane {
   private searchBar: HTMLElement | null = null;
   private searchInput: HTMLInputElement | null = null;
   private unlisteners: UnlistenFn[] = [];
+  /// The current output-channel unsubscribe (replaced by a re-subscribe).
+  private dataUnlisten: UnlistenFn | null = null;
+
+  /// PTY output: into xterm. The write callback fires once xterm has parsed
+  /// this chunk, so a reveal scheduled here happens strictly after the
+  /// shell's opening burst (with its `\x1b[2J` clear) has been applied —
+  /// scrolling any earlier would be undone by that clear.
+  private readonly onData = (bytes: Uint8Array): void => {
+    this.term.write(bytes, () => this.revealRestored());
+    this.statusMachine.onOutput(Date.now());
+    this.lastOutputAt = Date.now();
+    this.scheduleScrollbackSave();
+  };
+
   private spawned = false;
   /// A PTY has started for this pane at least once. Until then a failed start
   /// retries the first-spawn path (scrollback restore, agent resume) and no
@@ -573,7 +588,7 @@ export class TerminalPane implements Pane {
       if (data.includes("\r")) this.markSubmit();
       if (!this.spawned) return;
       const bytes = ENCODER.encode(data);
-      void api.writePane(this.id, bytes);
+      void api.writePane(this.id, bytes).catch((e) => reportWriteFailure(this.id, e));
       if (mirrorableInput(data)) {
         this.userInputAt = Date.now();
         this.opts.onUserInput?.(data);
@@ -801,16 +816,22 @@ export class TerminalPane implements Pane {
     // is pushed as soon as it exists, so the catch tears down whatever was
     // registered before the failure and a retry never double-subscribes.
     try {
+      this.dataUnlisten = await onPaneData(this.id, this.onData);
+      this.unlisteners.push(() => this.dataUnlisten?.());
+      // Tauri's IPC fell back to postMessage: the output channel may have lost
+      // a message and stalls behind it, so subscribe a fresh one.
       this.unlisteners.push(
-        await onPaneData(this.id, (bytes) => {
-          // The write callback fires once xterm has parsed this chunk, so a reveal
-          // scheduled here happens strictly after the shell's opening burst (with
-          // its `\x1b[2J` clear) has been applied — scrolling any earlier would be
-          // undone by that clear.
-          this.term.write(bytes, () => this.revealRestored());
-          this.statusMachine.onOutput(Date.now());
-          this.lastOutputAt = Date.now();
-          this.scheduleScrollbackSave();
+        registerResubscriber(async () => {
+          if (this.disposed || !this.spawned) return;
+          const old = this.dataUnlisten;
+          const fresh = await onPaneData(this.id, this.onData);
+          // Torn down, exited or resubscribed meanwhile: this channel is stale.
+          if (this.disposed || !this.spawned || this.dataUnlisten !== old) {
+            fresh();
+            return;
+          }
+          this.dataUnlisten = fresh;
+          old?.();
         }),
       );
       this.unlisteners.push(
@@ -914,7 +935,7 @@ export class TerminalPane implements Pane {
           // xterm's onData, so tell the status machine a command started or
           // the pane would sit at `idle` while the command runs.
           this.markSubmit();
-          void api.writePane(this.id, ENCODER.encode(`${startup}\r`));
+          void api.writePane(this.id, ENCODER.encode(`${startup}\r`)).catch((e) => reportWriteFailure(this.id, e));
         });
       }
     } catch (e) {
@@ -1594,7 +1615,7 @@ export class TerminalPane implements Pane {
   /// Used by the file drag-and-drop handler to insert dropped paths.
   typeText(text: string): void {
     if (!this.spawned || !text) return;
-    void api.writePane(this.id, ENCODER.encode(text));
+    void api.writePane(this.id, ENCODER.encode(text)).catch((e) => reportWriteFailure(this.id, e));
     this.opts.onUserAction?.();
     // Text with its Enter is a prompt (a remote send); a menu key is not.
     if (text.length > 1 && text.endsWith("\r") && !text.startsWith("\x1b")) this.lastSentText = text.slice(0, -1);

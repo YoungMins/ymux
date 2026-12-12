@@ -78,12 +78,6 @@ pub struct ResizeArgs {
     pub pixel_height: u16,
 }
 
-#[derive(Debug, Deserialize)]
-pub struct WriteArgs {
-    pub id: Uuid,
-    pub data: Vec<u8>,
-}
-
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BootstrapPayload {
@@ -351,8 +345,11 @@ pub fn spawn_pane(
 ///
 /// The bytes arrive as the raw request body with the pane id in the
 /// [`crate::pty::routes::PANE_HEADER`] header, so they are not spelled out
-/// as a JSON number array. A JSON body `{ "args": { "id", "data" } }` is
-/// still accepted.
+/// as a JSON number array. Tauri's page IPC drops to `window.ipc.postMessage`
+/// for good after one failed custom-protocol fetch, and there the same call
+/// arrives as a JSON number array (header intact); a JSON body
+/// `{ "args": { "id", "data" } }` is accepted too. See
+/// [`crate::pty::routes::decode_write`].
 #[tauri::command]
 pub fn write_pane(
     webview: Webview,
@@ -360,26 +357,21 @@ pub fn write_pane(
     state: State<'_, AppState>,
 ) -> YmuxResult<()> {
     guard_local(&webview, &request, "write_pane")?;
-    match request.body() {
-        tauri::ipc::InvokeBody::Raw(bytes) => {
-            let header = request
-                .headers()
-                .get(crate::pty::routes::PANE_HEADER)
-                .and_then(|v| v.to_str().ok());
-            let id = crate::pty::routes::write_target(header)
-                .ok_or_else(|| YmuxError::Pty("write_pane: missing or bad pane header".into()))?;
-            state.pty.write(id, bytes)?;
-            note_submit(&state, id, bytes);
-            Ok(())
-        }
-        tauri::ipc::InvokeBody::Json(value) => {
-            let args =
-                WriteArgs::deserialize(value.get("args").unwrap_or(&serde_json::Value::Null))?;
-            state.pty.write(args.id, &args.data)?;
-            note_submit(&state, args.id, &args.data);
-            Ok(())
-        }
-    }
+    // When the transport switches, the failed write is re-sent over postMessage,
+    // so it can land after later writes, or twice if only the response was lost.
+    let header = request
+        .headers()
+        .get(crate::pty::routes::PANE_HEADER)
+        .and_then(|v| v.to_str().ok());
+    let body = match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) => crate::pty::routes::WriteBody::Raw(bytes),
+        tauri::ipc::InvokeBody::Json(value) => crate::pty::routes::WriteBody::Json(value),
+    };
+    let (id, bytes) = crate::pty::routes::decode_write(body, header)
+        .ok_or_else(|| YmuxError::Pty("write_pane: missing or bad pane header or body".into()))?;
+    state.pty.write(id, &bytes)?;
+    note_submit(&state, id, &bytes);
+    Ok(())
 }
 
 /// Remember when a submit (not a terminal reply) last reached the pane: an

@@ -4,6 +4,7 @@
 
 // MUST be the first import: refuses to boot inside a frame (security).
 import "./bootGuard";
+import { startIpcFallbackWatch } from "./ipc/ipcFallback";
 import "./style.css";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -28,6 +29,8 @@ import { isModalOverlayOpen } from "./ui/modalOpen";
 import { mountSidePanel, toggleFileDock } from "./sidepanel/SidePanel";
 import { runQuitGuard } from "./tray/quitGuard";
 import { flushAllScrollback } from "./terminal/scrollbackRegistry";
+
+startIpcFallbackWatch();
 
 async function main(): Promise<void> {
   initLang();
