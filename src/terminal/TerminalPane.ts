@@ -1708,6 +1708,7 @@ export class TerminalPane implements Pane {
     this.viewportEl ??=
       this.termHost.querySelector<HTMLElement>(".xterm-viewport");
     const vp = this.viewportEl;
+    if (vp && vp.clientHeight === 0) return;
     const rowH = core?._renderService?.dimensions?.css?.cell?.height;
     const short =
       !!vp &&
