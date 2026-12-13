@@ -138,7 +138,7 @@ import type { ProviderUsage } from "../tokenmonitor/model";
 import { shouldFocusAfterSend } from "./backgroundSend";
 import { showToast, STICKY_TOAST } from "../ui/Toast";
 import type { RemoteHost } from "../remote/remoteOps";
-import type { HostLink, ManagerHost } from "../manager/managerOps";
+import { escapeManagerPane, type HostLink, type ManagerHost } from "../manager/managerOps";
 import { DIALOG_ROWS, DialogDebounce, screenShowsDialog } from "../remote/dialogState";
 import { answerNotesSubmit, buildPaneList, queuePhase, remotePhase, type RemoteListInput } from "../remote/remoteModel";
 import { StatusClock } from "../remote/statusClock";
@@ -2870,6 +2870,35 @@ export class WorkspaceManager {
   /// needs them to see its agents.
   agentTrackingOn(): boolean {
     return this.config.agent_tracking === true;
+  }
+
+  /// The running manager's pane, null when none runs.
+  managerPaneId(): Uuid | null {
+    return this.managerPane;
+  }
+
+  /// The manager agent's status (the lead's, `working`, `waiting`, ...), or null.
+  managerPaneStatus(): string | null {
+    const id = this.managerPane;
+    return id ? (this._agents[id]?.lead?.status ?? null) : null;
+  }
+
+  /// `Config.manager.agent` ("claude" or "codex").
+  managerAgentId(): string {
+    return this.config.manager?.agent ?? "claude";
+  }
+
+  /// Choose the agent CLI the next Start runs (copied by the backend on save).
+  setManagerAgent(agent: string): void {
+    const m = this.config.manager ?? { agent: "claude", flags: "", workspace_id: 0, work_root: "" };
+    this.config.manager = { ...m, agent };
+    this.persistDebounced();
+  }
+
+  /// "Stop everything": Escape to the manager's own pane, and every link chain.
+  interruptManager(): void {
+    escapeManagerPane(this.managerHost());
+    this.stopAllLinks();
   }
 
   /// `Config.manager.workspace_id` (0 = none yet).

@@ -103,6 +103,12 @@ export interface ManagerHost {
 
 /// What the manager has made and still holds open. A panel closed by anyone
 /// frees its slot; a chain frees its slot when it ends.
+/// "Stop everything", first half: Escape into the manager's own pane.
+export function escapeManagerPane(host: ManagerHost): void {
+  const id = host.managerPaneId();
+  if (id) host.terminal(id)?.typeText("\x1b");
+}
+
 export class ManagerCaps {
   private panels = new Set<Uuid>();
   private chains = new Set<Uuid>();

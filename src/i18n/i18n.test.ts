@@ -17,6 +17,11 @@ describe("i18n completeness (rule 7)", () => {
     expect(translationGaps("links.")).toEqual([]);
   });
 
+  it("has every manager string in all 13 languages", () => {
+    expect(t("manager.title")).toBe("Manager");
+    expect(translationGaps("manager.")).toEqual([]);
+  });
+
   it("has every files pane string in all 13 languages", () => {
     expect(t("files.title")).toBe("Files");
     expect(translationGaps("files.")).toEqual([]);

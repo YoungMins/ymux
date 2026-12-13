@@ -155,3 +155,16 @@ describe("clampDockWidth", () => {
     expect(clampDockWidth(Number.NaN, 1000)).toBe(DOCK_MIN_WIDTH);
   });
 });
+
+describe("manager view", () => {
+  it("parses manager view and cycles files→usage→manager", () => {
+    const raw = JSON.stringify({ open: true, width: 440, view: "manager", v: DOCK_STATE_VERSION });
+    expect(parseDockState(raw).view).toBe("manager");
+    let s = parseDockState(null);
+    s = nextDockState(s, "usage", false);
+    expect(s.view).toBe("usage");
+    s = nextDockState(s, "manager", false);
+    expect(s.view).toBe("manager");
+    expect(nextDockState(s, "manager", true).open).toBe(false);
+  });
+});
