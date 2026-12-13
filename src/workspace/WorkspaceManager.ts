@@ -63,6 +63,7 @@ import {
   removePanelKeepingOne,
   sanitizePanels,
   setPanelRect,
+  workspaceIdOfPanel,
   swapPanelRects,
   worktreePathsOf,
 } from "../canvas/panels";
@@ -102,8 +103,7 @@ import {
   normalize as normalizeSections,
   put as putInList,
   removeCategory as removeCategoryInList,
-  sameSection,
-  sectionOf,
+  moveToSectionEnd,
   renameCategory as renameCategoryInList,
   visible as visibleWorkspaces,
   visibleCount,
@@ -1765,6 +1765,8 @@ export class WorkspaceManager {
     spec: PaneSpec,
     failure: string,
     at?: { size?: Size; center?: Point },
+    /// Opened for the manager: no scroll into view, no focus.
+    background = false,
   ): Promise<boolean> {
     const canvas = this.canvases.get(ws.id);
     if (!canvas) return false;
@@ -1796,11 +1798,11 @@ export class WorkspaceManager {
     const fs = fullscreenAfterInsert(canvas.fullscreenId(), spec.id);
     if (fs !== null) canvas.setFullscreen(fs);
     if (nativeBrowser) canvas.showAtFullZoom(spec.id);
-    else canvas.ensureVisible(spec.id);
+    else if (!background) canvas.ensureVisible(spec.id);
     try {
       await pane.spawn();
       // The user may have switched workspace while the shell started.
-      if (this.activeId === ws.id) pane.focus();
+      if (this.activeId === ws.id && !background) pane.focus();
     } catch (e) {
       console.error(failure, e);
     }
@@ -2333,7 +2335,8 @@ export class WorkspaceManager {
         /* the spec's own cwd stands */
       }
     }
-    const wsId = this.workspaceOfPane(id);
+    // From the model: a workspace never shown this run has no live panes.
+    const wsId = this.panelWorkspace(id);
     const ws = this.config.workspaces.find((w) => w.id === wsId);
     if (!ws) return false;
     const isActive = ws.id === this.activeId;
@@ -2884,8 +2887,7 @@ export class WorkspaceManager {
   /// Which workspace holds panel `id` (by the model, so a workspace not yet
   /// shown this run counts), or null.
   private panelWorkspace(id: Uuid): number | null {
-    for (const ws of this.config.workspaces) if (findPanelSpec(ws, id)) return ws.id;
-    return null;
+    return workspaceIdOfPanel(this.config.workspaces, id);
   }
 
   /// A new workspace named `name` at the lowest free id, without switching to
@@ -2913,50 +2915,36 @@ export class WorkspaceManager {
   /// uncategorised workspace is the end of the visible list (the
   /// `config.workspaces` order invariant of sections.ts holds).
   keepLast(wsId: number): void {
-    const list = this.config.workspaces;
-    const i = list.findIndex((w) => w.id === wsId);
-    if (i < 0) return;
-    const ws = list[i];
-    let last = i;
-    list.forEach((w, j) => {
-      if (sameSection(sectionOf(w), sectionOf(ws))) last = j;
-    });
-    if (last === i) return;
-    list.splice(i, 1);
-    list.splice(last, 0, ws);
-    this.listChanged();
+    const next = moveToSectionEnd(this.config.workspaces, wsId);
+    if (next) {
+      this.config.workspaces.splice(0, this.config.workspaces.length, ...next);
+      this.listChanged();
+    }
   }
 
   /// Add `spec` as a panel of workspace `wsId` without activating the
-  /// workspace or switching what is on screen; `rect` places it exactly.
-  ///
-  /// A workspace that was shown this run takes the normal `insertPanel` path
-  /// (the pane is built and spawned at once, in its hidden container). One
-  /// never shown this run has no panes yet and `hydrateWorkspace` will build
-  /// one for every panel of the model, so building one here would give the
-  /// spec two panes: the panel only goes into the model and is saved, and its
-  /// pane spawns when the workspace is first shown. Null for an unknown
-  /// workspace.
+  /// workspace, switching what is on screen, moving focus or panning the
+  /// view; `rect` places it exactly. A workspace never shown this run is
+  /// hydrated first, still hidden (its saved panes spawn; the first show
+  /// refits them: rule 14), so the new pane is live either way. Null for an
+  /// unknown workspace.
   async spawnPanelIn(wsId: number, spec: PaneSpec, rect?: Rect): Promise<Uuid | null> {
     const ws = this.config.workspaces.find((w) => w.id === wsId);
     if (!ws || !this.canvases.has(wsId)) return null;
-    if (this.hydrated.has(wsId)) {
-      if (!(await this.insertPanel(ws, null, "center", spec, "manager panel spawn failed"))) return null;
-      if (rect) this.movePanel(spec.id, rect);
-      return spec.id;
+    if (!this.hydrated.has(wsId)) {
+      this.hydrated.add(wsId);
+      await this.hydrateWorkspace(ws);
     }
-    const list = panelList(ws);
-    const others: Rect[] = list.map((p) => ({ x: p.x, y: p.y, w: p.w, h: p.h }));
+    const others: Rect[] = panelList(ws).map((p) => ({ x: p.x, y: p.y, w: p.w, h: p.h }));
     const last = others[others.length - 1];
-    addPanel(
-      ws,
-      spec,
+    const want =
       rect ??
-        (last
-          ? placeBeside(last, "right", others)
-          : placeAtCenter({ x: DEFAULT_PANEL.w / 2, y: DEFAULT_PANEL.h / 2 }, DEFAULT_PANEL, others)),
-    );
-    this.persistDebounced();
+      (last
+        ? placeBeside(last, "right", others)
+        : placeAtCenter({ x: DEFAULT_PANEL.w / 2, y: DEFAULT_PANEL.h / 2 }, DEFAULT_PANEL, others));
+    const at = { size: { w: want.w, h: want.h }, center: { x: want.x + want.w / 2, y: want.y + want.h / 2 } };
+    if (!(await this.insertPanel(ws, null, "center", spec, "manager panel spawn failed", at, true))) return null;
+    if (rect) this.movePanel(spec.id, rect);
     return spec.id;
   }
 
@@ -2964,6 +2952,18 @@ export class WorkspaceManager {
   isDirtyEditor(id: Uuid): boolean {
     const pane = this.findPaneById(id);
     return pane instanceof EditorPane && pane.isDirty();
+  }
+
+  /// Whether closing editor `id` would lose work: unsaved edits in a live
+  /// editor, or a crash-safety draft left on disk for one never opened this
+  /// run. False for anything that is not an editor.
+  async hasUnsavedEditor(id: Uuid): Promise<boolean> {
+    if (this.isDirtyEditor(id)) return true;
+    if (this.findPaneById(id)) return false;
+    const wsId = this.panelWorkspace(id);
+    const spec = this.config.workspaces.find((w) => w.id === wsId);
+    if (!spec || findPanelSpec(spec, id)?.pane_kind !== "editor") return false;
+    return coldDraftEntry(await api.loadEditorDraft(id).catch(() => "")) !== null;
   }
 
   /// Move and resize panel `paneId` of a canvas workspace. A split workspace
@@ -3072,7 +3072,7 @@ export class WorkspaceManager {
         return id === null ? { err: "failed" } : { id };
       },
       closePanel: (id) => this.closePanelById(id),
-      isDirtyEditor: (id) => this.isDirtyEditor(id),
+      isDirtyEditor: (id) => this.hasUnsavedEditor(id),
       movePanel: (id, r) => this.movePanel(id, r),
       layoutOrigin: (wsId) => {
         const ws = this.config.workspaces.find((w) => w.id === wsId);

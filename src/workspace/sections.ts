@@ -58,6 +58,24 @@ export function sameSection(a: SectionRef, b: SectionRef): boolean {
   return a.kind === b.kind && (a.name ?? "") === (b.name ?? "");
 }
 
+/// `list` with `id` moved to the end of its own section (after its last
+/// sibling), so the display-order invariant still holds; null when it is
+/// already there or unknown.
+export function moveToSectionEnd<T extends SectionItem>(list: readonly T[], id: number): T[] | null {
+  const i = list.findIndex((w) => w.id === id);
+  if (i < 0) return null;
+  const ref = sectionOf(list[i]);
+  let last = i;
+  list.forEach((w, j) => {
+    if (sameSection(sectionOf(w), ref)) last = j;
+  });
+  if (last === i) return null;
+  const out = [...list];
+  const [moved] = out.splice(i, 1);
+  out.splice(last, 0, moved);
+  return out;
+}
+
 /// Stable key for a section (collapse state, DOM lookups).
 export function sectionKey(s: SectionRef): string {
   return s.kind === "category" ? `category:${s.name ?? ""}` : s.kind;

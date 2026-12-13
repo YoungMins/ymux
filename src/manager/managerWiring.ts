@@ -41,7 +41,7 @@ export function quoteArgv(argv: readonly string[], family: ShellFamily): string 
   if (argv.length === 0) return null;
   const out: string[] = [];
   for (const a of argv) {
-    if (family === "cmd" && a.includes('"')) return null;
+    if (family === "cmd" && /["%]/.test(a)) return null;
     const q = quotePathForShell(a, family);
     if (q === null) return null;
     out.push(q);
@@ -67,8 +67,8 @@ function terminalIds(manager: WorkspaceManager, wsId: number): Uuid[] {
 }
 
 /// Start (or restart) the manager: its own workspace, one pane, the agent CLI
-/// typed as the pane's startup command. The pane is built here, so the
-/// Manager workspace is shown (a workspace never shown has no panes yet).
+/// typed as the pane's startup command. The owner's view is not
+/// switched: the workspace is built hidden (`spawnPanelIn`).
 export async function startManager(
   manager: WorkspaceManager,
   opts: { resume: boolean },
@@ -96,7 +96,6 @@ export async function startManager(
   running = null;
   manager.setManagerPane(null);
   for (const id of plan.closePanes) await manager.closePanelById(id);
-  await manager.activate(wsId);
 
   const spec = newPane(manager.defaultShell);
   spec.title = MANAGER_PANE_TITLE;

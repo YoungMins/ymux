@@ -81,7 +81,8 @@ export interface ManagerHost {
   spawnPanel(req: SpawnRequest): Promise<{ id: Uuid } | { err: "gone" | "failed" }>;
   /// True when the panel is gone afterwards.
   closePanel(id: Uuid): Promise<boolean>;
-  isDirtyEditor(id: Uuid): boolean;
+  /// Unsaved edits, or a crash-safety draft of an editor not opened yet.
+  isDirtyEditor(id: Uuid): boolean | Promise<boolean>;
   movePanel(id: Uuid, r: Rect): "ok" | "gone" | "unsupported";
   /// Where the next block of panels of `workspace` may start.
   layoutOrigin(workspace: number): { x: number; y: number };
@@ -190,7 +191,7 @@ async function spawn(host: ManagerHost, caps: ManagerCaps, a: Args): Promise<Res
 async function close(host: ManagerHost, id: Uuid): Promise<Result> {
   if (!host.isOpen(id)) return { result: "gone" };
   if (id === host.managerPaneId()) return { result: "refused" };
-  if (host.isDirtyEditor(id)) return { result: "unsaved" };
+  if (await host.isDirtyEditor(id)) return { result: "unsaved" };
   return { result: (await host.closePanel(id)) ? "ok" : "refused" };
 }
 
@@ -219,6 +220,8 @@ async function type(host: ManagerHost, id: Uuid, text: string, submit: boolean, 
     if (!(await term.pasteFlushed())) return FAILED;
   }
   if (!submit) return { result: "pasted" };
+  // Past the deadline the backend has answered `timeout`: no Enter.
+  if (notAfterMs !== undefined && Date.now() >= notAfterMs) return { result: "pasted" };
   term.typeText("\r");
   return { result: "sent" };
 }

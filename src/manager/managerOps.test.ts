@@ -181,6 +181,22 @@ describe("handleManagerRequest", () => {
     expect(h.writes).toEqual(["ls", "\r"]);
   });
 
+  it("panel_type past the deadline pastes but does not submit", async () => {
+    const h = fake();
+    h.term = term(h.writes);
+    const late = { ...req("panel_type", { panel: A, text: "ls", submit: true }), deadline_ms: Date.now() - 1 };
+    expect(await handleManagerRequest(h, late, new ManagerCaps())).toEqual({ result: "pasted" });
+    expect(h.writes).toEqual(["ls"]);
+  });
+
+  it("panel_close treats an editor with a cold draft as unsaved", async () => {
+    const h = fake();
+    h.isDirtyEditor = async (id) => id === A;
+    expect(await handleManagerRequest(h, req("panel_close", { panel: A }), new ManagerCaps())).toEqual({
+      result: "unsaved",
+    });
+  });
+
   it("panel_type refuses control characters for a shell", async () => {
     const h = fake();
     h.term = term(h.writes);
