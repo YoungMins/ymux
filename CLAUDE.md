@@ -35,10 +35,11 @@ ymux/
 │       ├── error.rs            # Crate-wide YmuxError / YmuxResult
 │       ├── fspath.rs           # Resolve + open a path lifted from terminal output; reveal-vs-run policy; real_path/real_dir/is_packaged for the Store build (rule 18) (pure)
 │       ├── fsops.rs            # Filesystem #[tauri::command]s: list/create/rename/copy/move/delete (desktop)
-│       ├── fsx.rs              # Pure decisions behind the Files pane: listing, sort, binary sniff, same-file (pure)
+│       ├── fsx.rs              # Pure decisions behind the Files pane: listing, sort, binary sniff, same-file, `canon_with_tail` (canonical path with a missing tail; walks up only past `NotFound`) (pure)
 │       ├── git/                # Git pane backend: log/branch/worktree porcelain parsing + commands
 │       ├── ipc_guard.rs        # Per-command origin/label guard (rule 16); no page can invoke a command unguarded (pure)
 │       ├── clipboard_image.rs  # Read a pasted image (or, for macOS right-click Paste, text) off the OS clipboard directly (desktop)
+│       ├── manager/            # Manager agent (rule 21): mod (paths under `~/.ymux/manager`, token env/header, deadlines, caps), mcp_http (loopback MCP server: `authorize`, JSON-RPC, `McpServer`/`StopFlag`), tools (the 22-tool catalog + argument validation), dispatch (call pipeline rate -> validate -> self -> `precheck` -> route; `Waits`, `Pipeline`, `Host` trait), fs_tools (work-root checks, `project_create`, recipe TOML parse/list/get/save, `ensure_manager_dir`), reply (page replies rebuilt field by field, `ActionLog`), launch (`mcp_config_json`, per-agent argv, `state.json`), runtime (commands `manager_start`/`manager_reply`/`manager_set_root`/`manager_get_root`/`manager_chat` + the `Host` over `manager://request`; desktop), instructions.md (written as the manager's CLAUDE.md/AGENTS.md), example_recipe.toml (pure std except runtime.rs)
 │       ├── paste_images.rs     # Save + time-prune pasted clipboard images (pure)
 │       ├── links.rs            # Agent links, backend half: `canvas_last_answer` command (guarded; a pane's last agent answer for the canvas via `remote::chat::last`, independent of `share_chat`) (desktop)
 │       ├── pty/                # PTY session management
@@ -76,13 +77,14 @@ ymux/
 │   ├── git/                # Git pane (GitPane, graphLanes, worktreeFlow)
 │   ├── diff/               # Diff review overlay (DiffReview, diffModel, reviewPrompt, targetPick): runtime-only, not a pane kind
 │   ├── fanout/             # Fan-out dialog + compare overlay (FanoutDialog, FanoutCompare, lanes, plan, layout, readyGate, blockingScreen)
-│   ├── workspace/          # WorkspaceManager + WorkspaceBar ("+" launcher) + WorkspacePanel + agentTree (workspace panel tree) + inbox.ts (attention inbox model); agentTiming (stuck rule, `AgentClocks`, `turnTransitions`); agentLaunch (launcher command line), activePane, fontSize, reorder, sections (favourites/categories/archive order, pure; INVARIANT: `config.workspaces` is in display order, archived last, the active workspace is never archived), autoResume (per-workspace "Resume agents on open" switch, default on, off when archived), viewerTab (reused viewer panel per anchor pane), workspaceLabel 
+│   ├── workspace/          # WorkspaceManager + WorkspaceBar ("+" launcher) + WorkspacePanel + agentTree (workspace panel tree) + inbox.ts (attention inbox model); agentTiming (stuck rule, `AgentClocks`, `turnTransitions`); agentLaunch (launcher command line), activePane, fontSize, reorder, sections (favourites/categories/archive order, `moveToSectionEnd`, pure; INVARIANT: `config.workspaces` is in display order, archived last, the active workspace is never archived), hiddenBuilds (workspaces the manager hydrated without showing; `HiddenBuilds`), autoResume (`launchPlan`: a hidden hydrate neither resumes agents nor runs saved startup commands; per-workspace "Resume agents on open" switch, default on, off when archived), viewerTab (reused viewer panel per anchor pane), workspaceLabel 
 │   ├── terminal/           # TerminalPane + HotKeyBar + bottomAnchor (bottom-anchored prompt), menuDetect (menu detection for remote answer/peek and the dialog check), pathLinks (clickable paths: pathRow -> pathMatch -> pathProbe -> pathOpen); paste, ime, dropPaths, shellQuote, paneStatus, tabLabel, resumePlan (resume vs replay on spawn), restoreGuard/scrollbackPersist, viewportSync, pinnedGrid (the FitAddon's inverse: the grid a box holds, for the canvas zoom pin)
 │   ├── browser/            # BrowserPane (iframe) + EmbeddedBrowserPane (child webview)
 │   ├── layout/             # LayoutTree (legacy `root` tree: read by canvas migration and written once for a new workspace's `root`) + Pane interface
-│   ├── canvas/             # Canvas workspaces: geometry (pure: transforms, zoom, placement, card threshold, visibility, `snapMove`/`snapResize`: edge/centre-line then 8 px grid snap, `Alt` bypasses; known limit: a resized terminal panel rounds to whole cells, so an edge snap can leave up to one cell of gap), minimapModel (pure) + Minimap (DOM; `canvas_minimap` in `config/model.rs`, hidden while a panel is fullscreen), panels (pure: panel list ops, links dropped with their panel), migrate (root tree → panels, once, area size), panelMenu (context-menu extension registry), splitTree (split layout mode, pure: tile tree parse/reconcile/split/remove/ratio/layout + dividers, first tree from canvas rects; per-workspace `layout_mode`/`split_layout` (JSON string) + global `default_layout_mode`, copied in `merge_layouts_from`; the tree only arranges `panels`, whose rects split mode never writes; `WorkspaceCanvas` split mode: tiles at zoom 1, 4 px dividers, `splitInsert` from `insertPanel`, pan/zoom/move/resize/band/align/minimap/arrows off), zoomApply (applies the canvas zoom once per change, at wheel end; skips hidden/card panels), surface (canvas background/dots/shadow from the theme + the `canvas_bg`/`canvas_grid`/`canvas_grid_color`/`canvas_shadow` settings, pure; applied live by `WorkspaceCanvas.refreshSurface`), WorkspaceCanvas (DOM: frames inside a `.canvas__world` layer at world*zoom, a pan only translates that layer and the `.canvas__grid` layer by `layerOffset` (rounded pan; identity in fullscreen/split), so `panelRect`/`drawn` are layer coords and screen = those + `worldOffset()`; a panel move drag only translates the frame and writes left/top on release; pan/zoom, cards, fullscreen, SVG overlay, `onDispose`), agent links: events (pane event bus: turn ended, user input, tagged prompt delivered), linkProtocol (delivery wrapper + `[ymux-reply: yes|no]` parser with `to="A, B"`, peer labels and the per-link instruction line, pure), linkLabels (peer labels, pure), linkModel (add/remove/patch/refusals, instruction up to 500 chars, pure), linkRouter (chains, rounds, states, the `unknown-recipient` stop; pure), linkLog (conversation timeline ring buffer, 300 per workspace, memory only, pure) + LinkTimeline (DOM), codexTurns (`CodexTurnGate`: exact Codex turn end from `codex-turn-ended` vs the quiet-decay fallback, pure) + turnEnd + linkWiring (router <-> pane events <-> prompt queue, `canvas_last_answer` poll with a 3 s deadline), linkGeometry (arrow anchors/path/badge, pure), LinkLayer (DOM: arrows in the overlay, four connector handles, one per edge, popover, stop-all button)
+│   ├── canvas/             # Canvas workspaces: geometry (pure: transforms, zoom, placement, card threshold, visibility, `snapMove`/`snapResize`: edge/centre-line then 8 px grid snap, `Alt` bypasses; known limit: a resized terminal panel rounds to whole cells, so an edge snap can leave up to one cell of gap), minimapModel (pure) + Minimap (DOM; `canvas_minimap` in `config/model.rs`, hidden while a panel is fullscreen), panels (pure: panel list ops, `workspaceIdOfPanel`, links dropped with their panel), migrate (root tree → panels, once, area size), panelMenu (context-menu extension registry), splitTree (split layout mode, pure: tile tree parse/reconcile/split/remove/ratio/layout + dividers, first tree from canvas rects; per-workspace `layout_mode`/`split_layout` (JSON string) + global `default_layout_mode`, copied in `merge_layouts_from`; the tree only arranges `panels`, whose rects split mode never writes; `WorkspaceCanvas` split mode: tiles at zoom 1, 4 px dividers, `splitInsert` from `insertPanel`, pan/zoom/move/resize/band/align/minimap/arrows off), zoomApply (applies the canvas zoom once per change, at wheel end; skips hidden/card panels), surface (canvas background/dots/shadow from the theme + the `canvas_bg`/`canvas_grid`/`canvas_grid_color`/`canvas_shadow` settings, pure; applied live by `WorkspaceCanvas.refreshSurface`), WorkspaceCanvas (DOM: frames inside a `.canvas__world` layer at world*zoom, a pan only translates that layer and the `.canvas__grid` layer by `layerOffset` (rounded pan; identity in fullscreen/split), so `panelRect`/`drawn` are layer coords and screen = those + `worldOffset()`; a panel move drag only translates the frame and writes left/top on release; pan/zoom, cards, fullscreen, SVG overlay, `onDispose`), agent links: events (pane event bus: turn ended, user input, tagged prompt delivered), linkProtocol (delivery wrapper + `[ymux-reply: yes|no]` parser with `to="A, B"`, peer labels and the per-link instruction line, pure), linkLabels (peer labels, pure), linkModel (add/remove/patch/refusals, instruction up to 500 chars, pure), linkRouter (chains, rounds, states, the `unknown-recipient` stop; pure), linkLog (conversation timeline ring buffer, 300 per workspace, memory only, pure) + LinkTimeline (DOM), codexTurns (`CodexTurnGate`: exact Codex turn end from `codex-turn-ended` vs the quiet-decay fallback, pure) + turnEnd + linkWiring (router <-> pane events <-> prompt queue, `canvas_last_answer` poll with a 3 s deadline), linkGeometry (arrow anchors/path/badge, pure), LinkLayer (DOM: arrows in the overlay, four connector handles, one per edge, popover, stop-all button)
 │   ├── palette/            # Command Palette (Ctrl+Shift+P)
 │   ├── menu/               # Terminal right-click context menu (ContextMenu.ts)
+│   ├── manager/            # Manager agent, page side (rule 21): managerOps (runs the backend's `manager://request` tools against workspaces/panels/links; page-side caps and rails), managerWiring (Start/Stop flow, `planStart`, `quoteArgv` per shell family, request listener), chatModel (transcript + action log merged by time), ManagerView (side-panel "Manager" view: chat, input, Start/Stop/Stop everything/Show terminal, work folder), recipeLayout (pure: recipe roles -> panel rects), manager.css
 │   ├── note/               # Memo panels (`pane_kind: "note"`): NotePane (plain-text sticky, 500 ms debounced save into the spec's `note_text`/`note_color`), noteModel (colours, clip, title), legacyNotes (one-time import of the old localStorage notes overlay, keys removed only after a successful save)
 │   ├── remote/             # Remote server page side (rule 19): remoteModel (status/devices), remoteOps (executes the phone's list/peek/answer/interrupt/prompt against the panes), remotePublisher (pane snapshots + notify transitions to the backend), remoteWiring, pairDialog (check-number entry) + qr, menuId (menu id minting), inputGen (PTY write generation)
 │   ├── settings/           # Settings panel (⚙): general, accounts, activity & notifications (ActivitySection.ts: activity log / summarizer / webhooks), syntax colors, shortcuts (shortcutList.ts), config files
@@ -127,7 +129,7 @@ npx tsc --noEmit             # TypeScript type check
 The `ymux` crate uses `#[cfg(feature = "desktop")]` for Tauri-dependent modules:
 - `commands.rs`, `updater.rs`, `sysmonitor.rs`,
   `fsops.rs`, `clipboard_image.rs`, `embedded_browser.rs`, `settings.rs`,
-  `tray.rs`, `links.rs`, `remote/locate.rs`
+  `tray.rs`, `links.rs`, `remote/locate.rs`, `manager/runtime.rs`
 
 `hook_http.rs` is deliberately *not* gated: it is pure `std`, so its auth
 decision and a real-socket round trip run on Linux CI.
@@ -1282,6 +1284,98 @@ The page's JavaScript runs, so the server is the boundary:
   too large (`too_large`) or not a picture (`not_image`) goes to the OS default
   app, as any binary file does.
 
+### 21. The manager agent: one agent CLI drives yMux over a loopback MCP server
+
+The owner can start one agent CLI (Claude Code by default, Codex selectable;
+`Config::manager.agent`) as the "manager". It runs in a pane of a dedicated
+"Manager" workspace and is given 22 tools (`manager/tools.rs`: workspaces,
+panels, links, `project_create`, recipes) over MCP. yMux calls no LLM API.
+Fully automatic by owner decision: no approval prompts. Code is
+`src-tauri/src/manager/` (page side `src/manager/`).
+
+- **Loopback MCP, token in the pane's env only.** `mcp_http` (pure std, not
+  desktop-gated) is streamable HTTP with plain JSON replies and no sessions
+  (stateless), `POST /mcp` on `127.0.0.1:0` (`hook_http::bind_loopback`), one
+  server per Start, port never persisted. Token: `hook_http::new_token()` per
+  Start, header `X-Ymux-Manager-Token`, compared with `tokens_equal`, put only
+  in the manager pane's one-shot env as `YMUX_MANAGER_TOKEN`. It is never in
+  `config.toml`, a `PaneSpec`, a file, a log, `Debug` or an IPC response. In
+  `authorize` an `Origin` header, a non-loopback `Host` or a wrong token is
+  403 (so a web page cannot call it); bounds as rule 13 (head 3 s, 32
+  connections, body at most 1 MiB, nothing may panic).
+- **Launch wiring (`manager/launch.rs`).** Claude: `--dangerously-skip-permissions`,
+  `--mcp-config <mcp.json>` (header value `${YMUX_MANAGER_TOKEN}`, interpolated
+  by the CLI; the path goes through `fspath::real_path` after the file is
+  written, rule 18) and `--allowedTools mcp__ymux`. Codex: `-c
+  mcp_servers.ymux.url=...`, `-c mcp_servers.ymux.env_http_headers={...}`,
+  `default_tools_approval_mode="approve"` and the bypass flag. A resume uses
+  the conversation id kept in `<home>/.ymux/manager/state.json`. The manager's
+  folder (`~/.ymux/manager`) holds its generated CLAUDE.md / AGENTS.md
+  (`instructions.md`) and `recipes/`. Start needs `agent_tracking` on. The
+  launch line is typed into the pane as its `startup_cmd`, which
+  `forgetStartupCommand` clears right after the spawn so a restored workspace
+  never re-types it (it carries no secret, but the port is stale).
+- **The call pipeline (`dispatch::Pipeline::call`), in this order:** rate limit
+  (30 calls per rolling 10 s, else `busy`) -> `validate` (shape) -> `self`
+  (`refuses_self`: no write tool may target the manager's own pane) ->
+  `precheck` (work-root paths, rewritten to canonical) -> route. A Rust tool
+  (`project_create`, recipe list/get/save) runs on the HTTP thread; a page
+  tool is forwarded as `manager://request` to the `main` webview (at most 8
+  waiting, else `busy`) and answered by `manager_reply`, which an unknown or
+  expired id ignores. Deadline 10 s, 30 s for `panel_spawn` and `recipe_apply`;
+  expiry is `timeout` (result unknown). Waiters poll in at most 100 ms slices
+  so Stop ends them. The page's reply is rebuilt field by field in
+  `reply::rebuild`, never forwarded (a code the table does not know is
+  `internal`). Every non-read call is recorded in the in-memory `ActionLog`
+  (500 entries; tool, target, result) which the chat view shows beside the
+  transcript.
+- **The work folder.** `Config::manager.work_root` is backend-owned (rule 11):
+  set only by `manager_set_root` (guarded; existing, absolute, local, accepted
+  by `fsx::is_refused_root`), never copied in `merge_layouts_from`, so neither
+  a stale page save nor a manager tool moves it. `project_create.path` and
+  `recipe_apply.project_dir` must be a subfolder of it, `panel_spawn.cwd` may
+  be the root itself (`dispatch::precheck`, `fs_tools::inside_work_root`:
+  `fsx::canon_with_tail` then `fsx::is_within`, rule 15), else
+  `outside_root`; none set is `no_root`. `canon_with_tail` walks up only past
+  a `NotFound` entry: a dangling link, access denied or a file in the path is
+  `invalid`, so a link cannot smuggle a path out. The root is re-checked
+  against the refused list on every use.
+  **Limit: this binds yMux's tools only.** The manager's own shell
+  (bypass flags) can write anywhere the owner's account can.
+- **Rails (page side, `managerOps`, counted there because the page owns the
+  panels):** at most 24 open manager-created panels and 8 active manager-started
+  chains (`busy`); `panel_close` refuses a dirty editor; no write tool on the
+  manager pane (`link_remove` is refused when either end is the manager pane);
+  the Manager workspace cannot be closed or archived; move/resize answer
+  `unsupported` in split layout.
+- **A manager never switches the owner's view, and never starts the owner's
+  agents.** Start does not change the active workspace (the chat view is the
+  interface; Show terminal switches on demand). A workspace the manager must
+  open a panel in but the owner never showed is hydrated hidden
+  (`HiddenBuilds`); `autoResume.launchPlan` makes a hidden hydrate skip agent
+  resume AND the restored `startup_cmd`s, so it shows plain shells until the
+  owner opens it.
+- **Text stays local.** `manager_chat` serves the manager's own transcript
+  through `remote::chat::answer_local`: cleaned, not redacted, never logged,
+  never sent to the phone or a webhook. Screen reads (`panel_read`) are the
+  same: they go only to the manager's process and the chat view.
+- **Accepted risk: prompt injection.** The manager reads other panes' screens
+  and answers, which may carry text from web pages or tools; with no approvals
+  injected text can make it spawn panels and type commands. The caps, the work
+  folder for yMux's own tools, the action log and Stop everything limit and
+  expose it; they do not remove it. Do not add an approval-less path that
+  widens what a manager tool may reach (files, URLs, other apps).
+- **Stopping.** `kill_pane` on the manager's pane calls `ManagerRuntime::pane_killed`,
+  which stops the server (frees the port, ends waiters, rejects later calls).
+  "Stop everything" stops every active link chain in every workspace and
+  sends Escape to the manager.
+- **Known limits.** `cmd.exe` cannot be given an argument containing `"` or
+  `%` (`quoteArgv` refuses it, so Codex's `-c key="value"` does not start in
+  a cmd pane); a hidden-hydrated pane spawns at the default grid until first
+  shown; the Codex `-c` quoting under PowerShell and `env_http_headers`
+  honouring are still to be live-checked (fallback per the spec: header value
+  in a per-spawn config file, path via `real_path`).
+
 ## TDD / Testing
 
 ### Quick run
@@ -1292,18 +1386,18 @@ pnpm test              # Full suite: fmt + tsc + clippy + tests
 bash scripts/test.sh
 ```
 
-### Test count (Rust 1483 on Windows + frontend 1448)
+### Test count (Rust 1652 on Windows + frontend 1757)
 
-Measured 2026-12-02 on Windows with `cargo test --no-default-features --lib -p ymux`
-(1483 passed, 0 failed, 10 ignored), `cargo test -p ytheme -p ypath` and
+Measured 2026-12-13 on Windows with `cargo test --no-default-features --lib -p ymux`
+(1652 passed, 0 failed, 10 ignored), `cargo test -p ytheme -p ypath` and
 `npx vitest run`.
 
 | Crate | Tests | What they cover |
 |-------|-------|-----------------|
-| ymux_lib | 1483 pass + 10 ignored on Windows (without `desktop`) | Remote server link (`remote/`: frames and signed strings, P-256 keys + pairing proof, ECDH/HKDF link key and sealing, session authorisation, clip/redact, audit log, engine, conversation pictures (`image` op, `chat/pics.rs`), phone picture uploads (`upload` op, `upload.rs`, `upload_check.rs`), vectors copied from yMux-Server's `fixtures/`), Config model + TOML round-trip, PTY, OSC 7 (incl. `CwdChange` respelling dedupe), shell detect, macOS shell integration, updater, sysmonitor, git log/branch/worktree porcelain (non-ASCII + cross-source path comparison, real-git round-trip), filesystem + text-file commands (`fsx`, `fsops`, `textfile`: EOL/BOM round-trip), command guards (`ipc_guard`), resumable agent sessions (`agent_sessions.rs`, `agent_scan_disk.rs`: resume-argv building, selector stripping, transcript disk scan), agent registry (`agents.rs`), process-tree agent scan (`agent_scan.rs`), Claude Code http-hook settings merge + `y` migration (`agent_hooks.rs`), hook receiver auth/parsing/port choice + live listener (`hook_http.rs`) |
+| ymux_lib | 1652 pass + 10 ignored on Windows (without `desktop`) | Remote server link (`remote/`: frames and signed strings, P-256 keys + pairing proof, ECDH/HKDF link key and sealing, session authorisation, clip/redact, audit log, engine, conversation pictures (`image` op, `chat/pics.rs`), phone picture uploads (`upload` op, `upload.rs`, `upload_check.rs`), vectors copied from yMux-Server's `fixtures/`), Config model + TOML round-trip, PTY, OSC 7 (incl. `CwdChange` respelling dedupe), shell detect, macOS shell integration, updater, sysmonitor, git log/branch/worktree porcelain (non-ASCII + cross-source path comparison, real-git round-trip), filesystem + text-file commands (`fsx`, `fsops`, `textfile`: EOL/BOM round-trip), command guards (`ipc_guard`), resumable agent sessions (`agent_sessions.rs`, `agent_scan_disk.rs`: resume-argv building, selector stripping, transcript disk scan), agent registry (`agents.rs`), process-tree agent scan (`agent_scan.rs`), Claude Code http-hook settings merge + `y` migration (`agent_hooks.rs`), hook receiver auth/parsing/port choice + live listener (`hook_http.rs`) |
 | ytheme | 9 | Theme TOML round-trip, hex parsing, defaults |
 | ypath | 6 | NFC folding, drive/UNC/verbatim/WSL case rules, POSIX case sensitivity, backslash as a POSIX filename character |
-| _frontend_ | 1448 (106 files) | vitest: remote server page side (`src/remote/`, `RemoteSection`, `logicalLines`), layout tree, pane tabs, agent tree model, file dock (`cwdFollow`, `dockModel`), files pane models, editor models (EOL, close guard, drafts, keymap, headless CM6), git pane models (graph lanes, keys), bottom-anchored prompt, IME, pane status, workspace reorder, drop paths, viewport sync, scrollback, platform shortcut mapping, Settings shortcut list vs. main.ts's keydown handler (`shortcutList.test.ts`) |
+| _frontend_ | 1757 (138 files) | vitest: remote server page side (`src/remote/`, `RemoteSection`, `logicalLines`), layout tree, pane tabs, agent tree model, file dock (`cwdFollow`, `dockModel`), files pane models, editor models (EOL, close guard, drafts, keymap, headless CM6), git pane models (graph lanes, keys), bottom-anchored prompt, IME, pane status, workspace reorder, drop paths, viewport sync, scrollback, platform shortcut mapping, Settings shortcut list vs. main.ts's keydown handler (`shortcutList.test.ts`) |
 
 The 8 Windows-only `pty::osc7::tests` failures noted in earlier versions of
 this section no longer occur: the Windows run is clean.

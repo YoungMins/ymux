@@ -274,6 +274,27 @@ per workspace and need Claude Code, Codex or Antigravity CLI (`agy`) in both pan
 Link text stays on the machine, except what the phone's conversation view
 already shows (see Remote server).
 
+#### Manager agent
+
+One agent CLI (Claude Code by default, Codex selectable) can run yMux for you.
+Open the **Manager** view in the side panel, choose a **work folder**, and
+press Start. The manager runs in its own "Manager" workspace and drives yMux
+through a local MCP server: it creates project folders, opens and arranges
+workspaces and panels, types into terminals, reads their screens, draws and
+starts agent links, and follows named **recipes** (TOML files under
+`~/.ymux/manager/recipes`, one example is included). You talk to it in the chat
+view; every action it takes is listed there as one line. **Stop everything**
+interrupts it and stops every link chain it started.
+
+- **Fully automatic.** The manager launches with its CLI's permission-bypass
+  flag and asks for no approval. Its tools open panels and create folders only
+  inside the work folder, with caps on panels, chains and calls per second.
+- **Local only.** Screens and answers it reads stay on this machine. It needs
+  agent tracking (Settings) on.
+- **Risk.** It reads other panes' output, which can contain text from web pages
+  or tools that tries to steer it. Its own shell is not limited to the work
+  folder.
+
 #### Multiple accounts
 
 Keep several Claude Code or Codex logins side by side, the way a website lets
