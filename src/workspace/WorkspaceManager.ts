@@ -62,6 +62,7 @@ import {
   fullscreenAfterInsert,
   removePanelKeepingOne,
   sanitizePanels,
+  setPanelRect,
   swapPanelRects,
   worktreePathsOf,
 } from "../canvas/panels";
@@ -101,6 +102,8 @@ import {
   normalize as normalizeSections,
   put as putInList,
   removeCategory as removeCategoryInList,
+  sameSection,
+  sectionOf,
   renameCategory as renameCategoryInList,
   visible as visibleWorkspaces,
   visibleCount,
@@ -134,6 +137,7 @@ import type { ProviderUsage } from "../tokenmonitor/model";
 import { shouldFocusAfterSend } from "./backgroundSend";
 import { showToast, STICKY_TOAST } from "../ui/Toast";
 import type { RemoteHost } from "../remote/remoteOps";
+import type { HostLink, ManagerHost } from "../manager/managerOps";
 import { DIALOG_ROWS, DialogDebounce, screenShowsDialog } from "../remote/dialogState";
 import { answerNotesSubmit, buildPaneList, queuePhase, remotePhase, type RemoteListInput } from "../remote/remoteModel";
 import { StatusClock } from "../remote/statusClock";
@@ -155,7 +159,7 @@ import { registerPanelMenu } from "../canvas/panelMenu";
 import type { AgentLink } from "../types";
 import { agyTurnEnded, claudeTurnEnds, codexTurnEnded } from "../canvas/turnEnd";
 import { CodexTurnGate } from "../canvas/codexTurns";
-import { accountRestartCommand, launchableAgents, switchAccountCommand } from "./agentLaunch";
+import { accountRestartCommand, agentCommand, launchableAgents, switchAccountCommand } from "./agentLaunch";
 import { handoffStep, type Handoff } from "./handoff";
 
 export type LinkStartResult = "started" | "none" | "busy" | "gone" | "full" | "empty";
@@ -184,6 +188,8 @@ export class WorkspaceManager {
   /// created with the workspace container. Plan 3 (agent links) reaches them
   /// through `canvasFor` / `onCanvasCreated`.
   private canvases = new Map<number, WorkspaceCanvas>();
+  /// The manager agent's own pane (src/manager), null when none runs.
+  private managerPane: Uuid | null = null;
   private canvasCreatedCbs = new Set<(wsId: number, canvas: WorkspaceCanvas) => void>();
   /// Anchor pane id -> the pane id of its viewer editor panel, the editor a
   /// files pane's Enter reuses (spec §3.7). Runtime-only and deliberately not
@@ -2354,16 +2360,23 @@ export class WorkspaceManager {
       this.forgetClosed(
         this.closedStack.push({ spec: { ...closedSpec, cwd: liveCwd ?? closedSpec.cwd }, closedAt: Date.now() }),
       );
-    } else {
+    } else if (pane) {
       // Permanent: nothing to bring back, so any persisted state goes now.
-      pane?.dispose(true);
+      pane.dispose(true);
+    } else {
+      // A panel of a workspace never shown this run has no pane to dispose.
+      void api.deleteScrollback(id).catch(() => {});
+      void api.clearAgentSession(id).catch(() => {});
     }
     cache.delete(id);
     this.paneStatus.delete(id);
     this.forgetInbox(id);
     this.forgetViewer(id);
 
-    if (replacementPanel) {
+    if (replacementPanel && !this.hydrated.has(ws.id)) {
+      // Never shown this run: its pane is built with the rest on first show.
+      this.renderWorkspace(ws);
+    } else if (replacementPanel) {
       // The workspace would be empty; the replacement is already a panel, so
       // there is always something to look at.
       const spec = replacementPanel.spec;
@@ -2833,6 +2846,269 @@ export class WorkspaceManager {
         return r === "full" || r === "empty" ? "failed" : r;
       },
       linkStop: (id) => this.stopLinkChainsOf(id),
+    };
+  }
+
+  // ---- Manager agent (src/manager) -------------------------------------
+
+  /// The manager's own pane, set by `startManager`; null when none runs.
+  setManagerPane(id: Uuid | null): void {
+    this.managerPane = id;
+  }
+
+  /// Whether Claude Code hooks (agent tracking) are installed: the manager
+  /// needs them to see its agents.
+  agentTrackingOn(): boolean {
+    return this.config.agent_tracking === true;
+  }
+
+  /// `Config.manager.workspace_id` (0 = none yet).
+  managerWorkspaceId(): number {
+    return this.config.manager?.workspace_id ?? 0;
+  }
+
+  /// Remember the Manager workspace. The backend copies `workspace_id` on save;
+  /// `work_root` is backend-owned and is never changed from here.
+  setManagerWorkspaceId(id: number): void {
+    const m = this.config.manager ?? { agent: "claude", flags: "", workspace_id: 0, work_root: "" };
+    this.config.manager = { ...m, workspace_id: id };
+    this.persistDebounced();
+  }
+
+  /// The shell family new panes get (for quoting a typed command line).
+  defaultShellFamily(): ShellFamily {
+    const name = this.defaultShell;
+    return shellFamilyFromExecutable(this.shells.find((s) => s.name === name)?.executable);
+  }
+
+  /// Which workspace holds panel `id` (by the model, so a workspace not yet
+  /// shown this run counts), or null.
+  private panelWorkspace(id: Uuid): number | null {
+    for (const ws of this.config.workspaces) if (findPanelSpec(ws, id)) return ws.id;
+    return null;
+  }
+
+  /// A new workspace named `name` at the lowest free id, without switching to
+  /// it or building its panes (they are built when it is first shown). It
+  /// starts with one default shell panel, like any new workspace. Null at the
+  /// workspace limit.
+  async createWorkspaceNamed(name: string): Promise<number | null> {
+    if (visibleCount(this.config.workspaces) >= MAX_WORKSPACES) return null;
+    const id = this.lowestFreeId();
+    const ws: Workspace = {
+      id,
+      name: name.trim() || `workspace-${id}`,
+      root: paneNode(newPane(this.shells[0]?.name ?? "")),
+      panels: [],
+    };
+    this.config.workspaces.push(ws);
+    this.normalizeInPlace();
+    migrateWorkspace(ws, measureArea(this.host));
+    this.mountWorkspace(ws);
+    this.listChanged();
+    return id;
+  }
+
+  /// Move workspace `wsId` to the end of its section, which for an
+  /// uncategorised workspace is the end of the visible list (the
+  /// `config.workspaces` order invariant of sections.ts holds).
+  keepLast(wsId: number): void {
+    const list = this.config.workspaces;
+    const i = list.findIndex((w) => w.id === wsId);
+    if (i < 0) return;
+    const ws = list[i];
+    let last = i;
+    list.forEach((w, j) => {
+      if (sameSection(sectionOf(w), sectionOf(ws))) last = j;
+    });
+    if (last === i) return;
+    list.splice(i, 1);
+    list.splice(last, 0, ws);
+    this.listChanged();
+  }
+
+  /// Add `spec` as a panel of workspace `wsId` without activating the
+  /// workspace or switching what is on screen; `rect` places it exactly.
+  ///
+  /// A workspace that was shown this run takes the normal `insertPanel` path
+  /// (the pane is built and spawned at once, in its hidden container). One
+  /// never shown this run has no panes yet and `hydrateWorkspace` will build
+  /// one for every panel of the model, so building one here would give the
+  /// spec two panes: the panel only goes into the model and is saved, and its
+  /// pane spawns when the workspace is first shown. Null for an unknown
+  /// workspace.
+  async spawnPanelIn(wsId: number, spec: PaneSpec, rect?: Rect): Promise<Uuid | null> {
+    const ws = this.config.workspaces.find((w) => w.id === wsId);
+    if (!ws || !this.canvases.has(wsId)) return null;
+    if (this.hydrated.has(wsId)) {
+      if (!(await this.insertPanel(ws, null, "center", spec, "manager panel spawn failed"))) return null;
+      if (rect) this.movePanel(spec.id, rect);
+      return spec.id;
+    }
+    const list = panelList(ws);
+    const others: Rect[] = list.map((p) => ({ x: p.x, y: p.y, w: p.w, h: p.h }));
+    const last = others[others.length - 1];
+    addPanel(
+      ws,
+      spec,
+      rect ??
+        (last
+          ? placeBeside(last, "right", others)
+          : placeAtCenter({ x: DEFAULT_PANEL.w / 2, y: DEFAULT_PANEL.h / 2 }, DEFAULT_PANEL, others)),
+    );
+    this.persistDebounced();
+    return spec.id;
+  }
+
+  /// Whether `id` is an editor with unsaved edits.
+  isDirtyEditor(id: Uuid): boolean {
+    const pane = this.findPaneById(id);
+    return pane instanceof EditorPane && pane.isDirty();
+  }
+
+  /// Move and resize panel `paneId` of a canvas workspace. A split workspace
+  /// arranges its tiles itself: `unsupported`.
+  movePanel(paneId: Uuid, r: Rect): "ok" | "gone" | "unsupported" {
+    const wsId = this.panelWorkspace(paneId);
+    const ws = this.config.workspaces.find((w) => w.id === wsId);
+    if (!ws) return "gone";
+    const canvas = this.canvases.get(ws.id);
+    if (canvas?.isSplit()) return "unsupported";
+    if (!setPanelRect(ws, paneId, r)) return "gone";
+    canvas?.sync();
+    this.persistDebounced();
+    return "ok";
+  }
+
+  /// Close panel `id` wherever its workspace is, without the agent confirm
+  /// (the editor guard still asks, so the caller checks `isDirtyEditor`
+  /// first). Also closes a panel of a workspace not shown this run. True
+  /// when the panel is gone afterwards.
+  async closePanelById(id: Uuid): Promise<boolean> {
+    if (this.panelWorkspace(id) === null) return true;
+    await this.closePane(id, true);
+    return this.panelWorkspace(id) === null;
+  }
+
+  /// What the manager tools need from the app (`src/manager/managerOps.ts`).
+  /// Nothing here switches workspace, focuses a pane or waits for a frame.
+  managerHost(): ManagerHost {
+    const term = (id: Uuid): TerminalPane | null => {
+      const p = this.findPaneById(id);
+      return p instanceof TerminalPane ? p : null;
+    };
+    const isTerminalSpec = (id: Uuid): boolean => {
+      const ws = this.config.workspaces.find((w) => w.id === this.panelWorkspace(id));
+      return (ws ? findPanelSpec(ws, id)?.pane_kind : undefined) === "terminal";
+    };
+    const hostLink = (wsId: number, l: AgentLink): HostLink => ({
+      id: l.id,
+      workspace: wsId,
+      from: l.from,
+      to: l.to,
+      enabled: l.enabled,
+      max_rounds: l.max_rounds,
+      instruction: l.instruction ?? "",
+      active: this.linkCtl.busy(l.from),
+    });
+    return {
+      managerPaneId: () => this.managerPane,
+      managerWorkspaceId: () => this.managerWorkspaceId(),
+      workspaces: () =>
+        this.config.workspaces.map((ws) => ({
+          id: ws.id,
+          name: ws.name,
+          active: ws.id === this.activeId,
+          archived: ws.archived === true,
+          mode: this.canvases.get(ws.id)?.isSplit() ? "split" : "canvas",
+          panels: panelSpecs(ws).length,
+        })),
+      panels: (wsId) =>
+        this.config.workspaces
+          .filter((ws) => wsId === undefined || ws.id === wsId)
+          .flatMap((ws) =>
+            panelSpecs(ws).map((spec) => {
+              const lead = this._agents[spec.id]?.lead;
+              return {
+                id: spec.id,
+                workspace: ws.id,
+                kind: spec.pane_kind ?? "terminal",
+                title: this.tabLabelFor(spec.id),
+                cwd: spec.cwd ?? spec.file_path ?? "",
+                agent: lead?.kind ?? null,
+                status: lead?.status ?? (this.paneStatus.get(spec.id) ?? null),
+              };
+            }),
+          ),
+      workspaceOfPanel: (id) => this.panelWorkspace(id),
+      isOpen: (id) => this.panelWorkspace(id) !== null,
+      createWorkspace: async (name) => {
+        const id = await this.createWorkspaceNamed(name);
+        // The Manager workspace stays the last one.
+        if (id !== null) this.keepLast(this.managerWorkspaceId());
+        return id;
+      },
+      renameWorkspace: (id, name) => {
+        if (!this.config.workspaces.some((w) => w.id === id)) return false;
+        this.renameWorkspace(id, name);
+        this.onWorkspacesChangeCb?.();
+        return true;
+      },
+      switchWorkspace: (id) => this.activate(id),
+      archiveWorkspace: (id) => this.archiveWorkspace(id),
+      spawnPanel: async (req) => {
+        if (!this.config.workspaces.some((w) => w.id === req.workspace)) return { err: "gone" };
+        const spec = newPane(this.defaultShell, req.cwd);
+        if (req.kind === "agent") {
+          const detected = (await api.detectAgents().catch(() => [])).find((a) => a.id === req.agent);
+          const cmd = detected ? agentCommand(detected, this.defaultShellFamily()) : null;
+          if (cmd === null) return { err: "failed" };
+          spec.startup_cmd = req.flags ? `${cmd} ${req.flags}` : cmd;
+        } else if (req.command) {
+          spec.startup_cmd = req.command;
+        }
+        if (req.title) spec.title = req.title;
+        const id = await this.spawnPanelIn(req.workspace, spec, req.rect);
+        return id === null ? { err: "failed" } : { id };
+      },
+      closePanel: (id) => this.closePanelById(id),
+      isDirtyEditor: (id) => this.isDirtyEditor(id),
+      movePanel: (id, r) => this.movePanel(id, r),
+      layoutOrigin: (wsId) => {
+        const ws = this.config.workspaces.find((w) => w.id === wsId);
+        const list = ws ? panelList(ws) : [];
+        if (list.length === 0) return { x: 0, y: 0 };
+        return {
+          x: Math.min(...list.map((p) => p.x)),
+          y: Math.max(...list.map((p) => p.y + p.h)) + 24,
+        };
+      },
+      terminal: term,
+      hasAgent: (id) => !!this._agents[id]?.lead,
+      sendToAgent: (id, text, submit, notAfterMs) =>
+        this.sendToPane(id, text, submit, undefined, { from: null, kind: "prompt" }, false, notAfterMs),
+      links: (wsId) =>
+        this.config.workspaces
+          .filter((ws) => wsId === undefined || ws.id === wsId)
+          .flatMap((ws) => (ws.links ?? []).map((l) => hostLink(ws.id, l))),
+      createLink: (from, to, opts) => {
+        const wsId = this.panelWorkspace(from);
+        if (wsId === null || wsId !== this.panelWorkspace(to)) return { refusal: "not-terminal" };
+        const links = this.linksOf(wsId);
+        const refusal = linkRefusal(links, from, to, isTerminalSpec);
+        if (refusal) return { refusal };
+        const id = crypto.randomUUID();
+        const patch: { max_rounds?: number; instruction?: string } = {};
+        if (opts.max_rounds !== undefined) patch.max_rounds = opts.max_rounds;
+        if (opts.instruction) patch.instruction = opts.instruction;
+        const next = patchLink(withLink(links, from, to, id), id, patch);
+        this.setLinks(wsId, next);
+        return { link: hostLink(wsId, next.find((l) => l.id === id)!) };
+      },
+      deleteLink: (id) => this.deleteLink(id),
+      startChain: (id, text) => this.startLinkChain(id, text),
+      stopChains: (id) => this.stopLinkChainsOf(id),
+      chainActive: (id) => this.linkCtl.busy(id),
     };
   }
 

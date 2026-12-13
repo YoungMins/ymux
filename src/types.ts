@@ -467,6 +467,15 @@ export interface RemotePairDecision {
 
 export type RemoteOp = "list" | "peek" | "answer" | "interrupt" | "prompt" | "link";
 
+/// `manager://request` payload: one tool call from the manager agent. It is
+/// answered with `manager_reply({ id, data })`; `deadline_ms` is an epoch time.
+export interface ManagerRequest {
+  id: number;
+  tool: string;
+  args: Record<string, unknown>;
+  deadline_ms: number;
+}
+
 /// `remote://request` payload: one authorised command to carry out. It is
 /// answered with `remote_reply({ id, data })`.
 export interface RemoteRequest {

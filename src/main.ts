@@ -20,6 +20,7 @@ import { getLang, initLang, onLangChange, t } from "./i18n/i18n";
 import { mountCommandPalette, toggle as togglePalette } from "./palette/CommandPalette";
 import { builtinCommands } from "./palette/commands";
 import { listenAutoAnswers } from "./autocontinue/control";
+import { startManagerWiring } from "./manager/managerWiring";
 import { startRemote } from "./remote/remoteWiring";
 import { isDiffReviewOpen, mountDiffReview } from "./diff/DiffReview";
 import { isFanoutCompareOpen, mountFanoutCompare } from "./fanout/FanoutCompare";
@@ -96,6 +97,7 @@ async function main(): Promise<void> {
   // Remote server: commands from a paired phone and pairing requests are
   // handled here, not in Settings, so they work with Settings closed.
   startRemote(manager);
+  startManagerWiring(manager);
 
   void listenAutoAnswers().catch((e) => console.warn("auto-continue listen failed:", e));
 
