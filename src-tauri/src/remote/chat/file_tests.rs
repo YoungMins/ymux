@@ -309,3 +309,132 @@ fn listing_and_serving_a_named_file_revet_every_time() {
         gone()
     );
 }
+
+// ------------------------------------------------- no disk for the wrong paths
+
+#[test]
+fn network_device_and_stream_spellings_are_refused_from_the_text_alone() {
+    for raw in [
+        r"\\server\share\a.png",
+        r"\\wsl$\Ubuntu\home\a.png",
+        r"\\wsl.localhost\Ubuntu\a.png",
+        r"\\localhost\c$\a.png",
+        r"\\127.0.0.1\c$\a.png",
+        r"\\.\C:\a.png",
+        r"\\?\UNC\server\share\a.png",
+        "bad\u{1}name.png",
+    ] {
+        assert!(
+            fileimg::lexical_candidate(raw, Some("/w")).is_none(),
+            "{raw}"
+        );
+    }
+    // A local path is still a candidate, folded; a relative one needs a cwd.
+    let c = fileimg::lexical_candidate("./a/../b.png", Some("/w/x")).unwrap();
+    assert!(c.ends_with("b.png") && !c.to_string_lossy().contains(".."));
+    assert!(fileimg::lexical_candidate("b.png", None).is_none());
+    #[cfg(windows)]
+    {
+        assert!(fileimg::lexical_candidate(r"C:\w\a.png:stream.png", None).is_none());
+        assert!(fileimg::lexical_candidate(r"C:\w\a.png::$DATA", None).is_none());
+        assert!(fileimg::lexical_candidate(r"C:\w\a.png", None).is_some());
+    }
+}
+
+#[test]
+fn a_path_no_root_could_hold_is_not_probed() {
+    let e = Env::new();
+    let f = e.files();
+    // Outside every root, UNC and device spellings: no probe is spent.
+    for i in 0..(fileimg::PROBES_MAX + 5) {
+        assert!(f.describe(&format!(r"\\server\share\{i}.png")).is_none());
+        assert!(f
+            .describe(&format!("/definitely/elsewhere/{i}.png"))
+            .is_none());
+    }
+    put(e.cwd.path(), "ok.png", &png(10));
+    assert!(f.describe("ok.png").is_some());
+}
+
+#[test]
+fn a_broad_cwd_is_no_root_but_its_subfolders_are() {
+    let e = Env::new();
+    let (temp, paste) = (e.temp.path(), e.paste.path());
+    let stray = put(e.other.path(), "x.png", &png(10));
+    let text = format!("see {}", stray.to_string_lossy());
+    // A filesystem root as cwd.
+    let fs_root = std::env::temp_dir()
+        .ancestors()
+        .last()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    let f = Files::with_policy(&fs_root, temp, paste, None, &[]);
+    assert!(listed(&f, &text).is_empty());
+    // The home folder itself, and a folder above it.
+    let parent = e.other.path().parent().unwrap().to_path_buf();
+    let broad = e.other.path().to_string_lossy().into_owned();
+    for home in [e.other.path().to_path_buf(), e.other.path().join("sub")] {
+        let f = Files::with_policy(&broad, temp, paste, Some(&home), &[]);
+        assert!(listed(&f, &text).is_empty(), "{home:?}");
+    }
+    // A subfolder of home is fine.
+    let f = Files::with_policy(&broad, temp, paste, Some(&parent), &[]);
+    assert_eq!(listed(&f, &text).len(), 1);
+    // Downloads/Desktop/Documents themselves are not, their subfolders are.
+    let f = Files::with_policy(&broad, temp, paste, None, &[e.other.path().to_path_buf()]);
+    assert!(listed(&f, &text).is_empty());
+    put(e.other.path(), "sub/y.png", &png(10));
+    let f = Files::with_policy(
+        &e.other.path().join("sub").to_string_lossy(),
+        temp,
+        paste,
+        None,
+        &[e.other.path().to_path_buf()],
+    );
+    assert_eq!(listed(&f, "y.png").len(), 1);
+    // The temp and pasted roots survive a refused cwd.
+    let t = put(temp, "t.png", &png(10));
+    let f = Files::with_policy(&fs_root, temp, paste, None, &[]);
+    assert_eq!(listed(&f, &t.to_string_lossy()).len(), 1);
+}
+
+#[test]
+fn a_hard_linked_file_is_refused() {
+    let e = Env::new();
+    let a = put(e.cwd.path(), "a.png", &png(10));
+    assert_eq!(listed(&e.files(), "a.png").len(), 1);
+    if std::fs::hard_link(&a, e.cwd.path().join("b.png")).is_ok() {
+        assert!(listed(&e.files(), "a.png").is_empty());
+        assert!(listed(&e.files(), "b.png").is_empty());
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_junction_or_symlink_out_of_a_root_is_refused() {
+    let e = Env::new();
+    put(e.other.path(), "secret.png", &png(10));
+    let jdir = e.cwd.path().join("jdir");
+    let made = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(&jdir)
+        .arg(e.other.path())
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if made {
+        assert!(listed(&e.files(), "jdir/secret.png").is_empty());
+    } else {
+        eprintln!("junction not created: skipped");
+    }
+    let leaf = e.cwd.path().join("leaf.png");
+    if std::os::windows::fs::symlink_file(e.other.path().join("secret.png"), &leaf).is_ok() {
+        assert!(listed(&e.files(), "leaf.png").is_empty());
+    } else {
+        eprintln!("file symlink needs privilege: skipped");
+    }
+    let dir_link = e.cwd.path().join("sdir");
+    if std::os::windows::fs::symlink_dir(e.other.path(), &dir_link).is_ok() {
+        assert!(listed(&e.files(), "sdir/secret.png").is_empty());
+    }
+}

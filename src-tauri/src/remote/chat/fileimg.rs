@@ -149,8 +149,13 @@ pub fn collect<'a>(texts: impl Iterator<Item = &'a str>) -> Vec<(usize, String)>
 /// The places a picture file may be served from, and the live cwd that relative
 /// paths mean. One per request; it also keeps that request's probe budget.
 pub struct Files {
-    cwd: String,
+    /// The live cwd as given, when it is a local path that is allowed as a root.
+    cwd: Option<String>,
+    /// Canonical roots: the only spellings a real path is compared with.
     roots: Vec<String>,
+    /// Every spelling of a root (as given and canonical): the lexical
+    /// pre-filter that keeps a path no root could hold away from the disk.
+    lexical: Vec<String>,
     probes: Cell<u32>,
     memo: RefCell<HashMap<String, Option<(&'static str, u64)>>>,
 }
@@ -168,34 +173,125 @@ fn canon_plain(p: &Path) -> Option<String> {
     Some(plain_path(&p.canonicalize().ok()?.to_string_lossy()))
 }
 
+/// `.` and `..` folded without looking at the disk.
+fn fold(p: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::Prefix(_) | Component::RootDir => out.push(c.as_os_str()),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::Normal(n) => out.push(n),
+        }
+    }
+    out
+}
+
+/// What `raw` means, decided from the text alone (no filesystem call): a local
+/// path (never UNC, a device, `\\wsl$`, `\\localhost` or a mapped network
+/// spelling), with no NTFS alternate data stream on Windows, absolute or made
+/// absolute with the live cwd, `.` and `..` folded. `None` when it is refused.
+pub fn lexical_candidate(raw: &str, cwd: Option<&str>) -> Option<PathBuf> {
+    if crate::fspath::reject_reason(raw).is_some() || !crate::fspath::cwd_is_local(raw) {
+        return None;
+    }
+    if cfg!(windows) {
+        // A `:` is only the drive's: anything else is a stream (`a.png:x`).
+        let b = raw.as_bytes();
+        let rest = if b.get(1) == Some(&b':') && b.first().is_some_and(u8::is_ascii_alphabetic) {
+            raw.get(2..)?
+        } else {
+            raw
+        };
+        if rest.contains(':') {
+            return None;
+        }
+    }
+    let cand = crate::fspath::expand(raw, cwd.map(Path::new), None)?;
+    if !crate::fspath::cwd_is_local(&cand.to_string_lossy()) {
+        return None;
+    }
+    Some(fold(&cand))
+}
+
 impl Files {
     /// `pane_cwd`: the pane's live directory (never the record's).
     pub fn new(pane_cwd: &str) -> Files {
-        Self::with_roots(
+        let folders: Vec<PathBuf> = [
+            dirs::download_dir(),
+            dirs::desktop_dir(),
+            dirs::document_dir(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let paste = crate::paste_images::paste_images_dir();
+        let mut f = Self::with_policy(
             pane_cwd,
             &std::env::temp_dir(),
-            &crate::paste_images::paste_images_dir(),
-        )
+            &paste,
+            dirs::home_dir().as_deref(),
+            &folders,
+        );
+        // The Store build virtualises ymux's own AppData writes, but a
+        // transcript carries the path the agent saw: the real one (rule 18).
+        f.add_root(&crate::fspath::real_dir(&paste));
+        f
     }
 
     pub fn with_roots(pane_cwd: &str, temp: &Path, paste: &Path) -> Files {
-        let mut roots = Vec::new();
+        Self::with_policy(pane_cwd, temp, paste, None, &[])
+    }
+
+    /// `home` and `folders` (Downloads, Desktop, Documents) feed rule 20's
+    /// too-broad test for the cwd root: a cwd that is a filesystem root, the
+    /// home folder or above it, or one of `folders` itself is no root (its
+    /// subfolders are). The temp and pasted-images roots are always kept.
+    pub fn with_policy(
+        pane_cwd: &str,
+        temp: &Path,
+        paste: &Path,
+        home: Option<&Path>,
+        folders: &[PathBuf],
+    ) -> Files {
+        let mut f = Files {
+            cwd: None,
+            roots: Vec::new(),
+            lexical: Vec::new(),
+            probes: Cell::new(0),
+            memo: RefCell::new(HashMap::new()),
+        };
         let cwd = pane_cwd.trim();
-        // A cwd that is a filesystem root would make the whole disk a root.
+        // A cwd on a network or device path is never touched.
         if !cwd.is_empty() && crate::fspath::cwd_is_local(cwd) {
             if let Some(c) = canon_plain(Path::new(cwd)) {
-                if Path::new(&c).parent().is_some() {
-                    roots.push(c);
+                // Canonical when the folder exists, as given when it does not.
+                let canon =
+                    |d: &Path| canon_plain(d).map_or_else(|| d.to_path_buf(), PathBuf::from);
+                let home = home.map(canon);
+                let folders: Vec<PathBuf> = folders.iter().map(|d| canon(d)).collect();
+                if !crate::fsx::is_refused_root(Path::new(&c), home.as_deref(), &folders) {
+                    f.roots.push(c.clone());
+                    f.lexical.push(c);
+                    f.lexical
+                        .push(fold(Path::new(cwd)).to_string_lossy().into_owned());
+                    f.cwd = Some(cwd.to_string());
                 }
             }
         }
-        roots.extend(canon_plain(temp));
-        roots.extend(canon_plain(paste));
-        Files {
-            cwd: cwd.to_string(),
-            roots,
-            probes: Cell::new(0),
-            memo: RefCell::new(HashMap::new()),
+        f.add_root(temp);
+        f.add_root(paste);
+        f
+    }
+
+    fn add_root(&mut self, p: &Path) {
+        if let Some(c) = canon_plain(p) {
+            self.roots.push(c.clone());
+            self.lexical.push(c);
+            self.lexical.push(fold(p).to_string_lossy().into_owned());
         }
     }
 
@@ -203,18 +299,24 @@ impl Files {
         self.roots.iter().any(|r| crate::fsx::is_within(r, path))
     }
 
-    /// Resolve and vet `raw`; the opened file when everything holds.
-    pub fn open(&self, raw: &str) -> Option<Checked> {
-        if crate::fspath::reject_reason(raw).is_some()
-            || crate::fspath::network_probe_allowed(raw).is_err()
-        {
-            return None;
-        }
-        let cwd = (!self.cwd.is_empty()).then(|| Path::new(&self.cwd));
-        let cand: PathBuf = crate::fspath::expand(raw, cwd, None)?;
+    /// The candidate for `raw` when it may be looked at on disk at all: local
+    /// text, and lexically inside some root (in any spelling of it).
+    fn candidate(&self, raw: &str) -> Option<PathBuf> {
+        let cand = lexical_candidate(raw, self.cwd.as_deref())?;
         if !has_image_ext(&cand.to_string_lossy()) {
             return None;
         }
+        let s = plain_path(&cand.to_string_lossy());
+        self.lexical
+            .iter()
+            .any(|r| crate::fsx::is_within(r, &s))
+            .then_some(cand)
+    }
+
+    /// Resolve and vet `raw`; the opened file when everything holds.
+    pub fn open(&self, raw: &str) -> Option<Checked> {
+        let cand = self.candidate(raw)?;
+        // The final word: the real path, links resolved, inside a canonical root.
         let canon = cand.canonicalize().ok()?;
         let canon_s = plain_path(&canon.to_string_lossy());
         if !self.inside(&canon_s) {
@@ -254,6 +356,8 @@ impl Files {
         if let Some(r) = self.memo.borrow().get(raw) {
             return *r;
         }
+        // Refused from the text alone: no probe is spent, no disk is touched.
+        self.candidate(raw)?;
         if self.probes.get() >= PROBES_MAX {
             return None;
         }

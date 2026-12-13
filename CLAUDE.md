@@ -987,16 +987,28 @@ conversation names, see the Pictures bullet), and an unknown op is
   or relative to the pane's LIVE cwd, may list a descriptor, id
   `<line offset>.<1000+n>` (`n` = index among the line's distinct paths, at
   most 32, so it does not depend on the file existing; embedded pictures keep
-  `.100..`). Allowed roots only: the live cwd (never a filesystem root) and
-  its subfolders, `std::env::temp_dir()`, and the pasted-images folder; all
-  compared canonical with `fsx::is_within` (rule 15), so a link or `..` out of
-  a root is refused. Per path: no network/device spelling, canonicalise, inside
-  a root, `open_plain_leaf` (no link at the leaf, one hard link), real path read
+  `.100..`). Allowed roots only: the live cwd's subtree, `std::env::temp_dir()`,
+  and the pasted-images folder (its real Store path too, rule 18); all compared
+  canonical with `fsx::is_within` (rule 15), so a link or `..` out of a root is
+  refused. The cwd is NO root when rule 20's too-broad test
+  (`fsx::is_refused_root`, shared with `static_http`) refuses it: a filesystem
+  root, the home folder or anything above it, or Downloads/Desktop/Documents
+  themselves (their subfolders are fine), nor when it is not a local path.
+  **No filesystem call is made for a path no root could hold**:
+  `fileimg::lexical_candidate` (pure) refuses UNC, device, `\\wsl$`,
+  `\\localhost` and other non-local spellings (`fspath::cwd_is_local`, not the
+  laxer `network_probe_allowed`: a mapped drive or a cold WSL blocks for
+  seconds, and `Host::chat`/`image` run inline in the remote worker) and, on
+  Windows, any `:` after the drive (alternate data streams); the folded path
+  must then be lexically inside some root (any spelling) before it is
+  canonicalised, and canonicalising stays the final check. Per path:
+  canonicalise, inside a root, `open_plain_leaf` (no link at the leaf, one hard link), real path read
   back from the handle and inside the root again, 1 byte to 8 MiB, signature
   PNG/JPEG/GIF/WebP (type = signature). A request probes at most 24 paths.
   `image` re-reads the line, re-extracts the paths, takes the nth and runs every
   check again (anything unsatisfiable is `gone`), reads the bytes from the
-  handle, and caches by (identity, mtime, length). A file over 2 MiB is charged
+  handle, and caches by (identity, mtime, length) (not at all when the system
+  gives no file identity). A file over 2 MiB is charged
   to the work budget like a big line (and `busy` without `big`). agy: file
   ids work, embedded agy media stays `gone`. Packaged build: these are real
   paths from other processes, read through the merged view, so no `real_path`.

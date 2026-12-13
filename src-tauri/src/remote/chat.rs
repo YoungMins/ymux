@@ -1873,8 +1873,11 @@ fn file_image(
         line_len: 0,
         file_key: c.stamp,
     };
+    // No file identity from the system: nothing is kept (mtime and length alone
+    // are too weak a key for a file someone may replace).
+    let cacheable = (c.stamp.0, c.stamp.1) != (0, 0);
     if let Some((kind, data, st)) = cache.get_stamped(pane, me, id) {
-        if st == stamp {
+        if cacheable && st == stamp {
             return Some(pics::part_reply(me, id, kind, &data, part).unwrap_or_else(gone));
         }
         cache.remove(pane, me, id);
@@ -1888,7 +1891,9 @@ fn file_image(
     }
     let data = std::sync::Arc::new(fileimg::read_all(&mut c)?);
     let reply = pics::part_reply(me, id, c.kind, &data, part).unwrap_or_else(gone);
-    cache.put_stamped(pane, me, id, c.kind, data, stamp);
+    if cacheable {
+        cache.put_stamped(pane, me, id, c.kind, data, stamp);
+    }
     Some(reply)
 }
 
