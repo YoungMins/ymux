@@ -4,6 +4,7 @@
 // explicitly asked for.
 
 import { shouldResume } from "./autoResume";
+import { HiddenBuilds } from "./hiddenBuilds";
 import type {
   CodexTurnEndedEvent,
   AccountProfile,
@@ -191,7 +192,7 @@ export class WorkspaceManager {
   /// The manager agent's own pane (src/manager), null when none runs.
   private managerPane: Uuid | null = null;
   /// Workspaces being built hidden for the manager, with the build in flight.
-  private hiddenHydrations = new Map<number, Promise<void>>();
+  private hiddenHydrations = new HiddenBuilds();
   private canvasCreatedCbs = new Set<(wsId: number, canvas: WorkspaceCanvas) => void>();
   /// Anchor pane id -> the pane id of its viewer editor panel, the editor a
   /// files pane's Enter reuses (spec §3.7). Runtime-only and deliberately not
@@ -2940,14 +2941,13 @@ export class WorkspaceManager {
     // A workspace never shown this run is built hidden: its saved panes open
     // as plain shells (`launchPlan`), the owner starts them by opening it.
     // Concurrent calls wait for the same build.
-    const building = this.hiddenHydrations.get(wsId);
+    const building = this.hiddenHydrations.pending(wsId);
     if (building) {
       await building;
     } else if (!this.hydrated.has(wsId)) {
       this.hydrated.add(wsId);
-      const run = this.hydrateWorkspace(ws).finally(() => this.hiddenHydrations.delete(wsId));
-      this.hiddenHydrations.set(wsId, run);
-      await run;
+      // Registered before the build starts: its first step already spawns a pane.
+      await this.hiddenHydrations.begin(wsId, () => this.hydrateWorkspace(ws));
     }
     const others: Rect[] = panelList(ws).map((p) => ({ x: p.x, y: p.y, w: p.w, h: p.h }));
     const last = others[others.length - 1];
