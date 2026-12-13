@@ -173,6 +173,27 @@ fn canon_plain(p: &Path) -> Option<String> {
     Some(plain_path(&p.canonicalize().ok()?.to_string_lossy()))
 }
 
+/// The canonical form of `p`, or of its deepest existing ancestor with the
+/// missing components appended; `p` as given when nothing of it exists.
+fn canon_with_tail(p: &Path) -> PathBuf {
+    let mut tail = Vec::new();
+    let mut cur = p;
+    loop {
+        if let Some(c) = canon_plain(cur) {
+            let mut out = PathBuf::from(c);
+            out.extend(tail.iter().rev());
+            return out;
+        }
+        match (cur.parent(), cur.file_name()) {
+            (Some(parent), Some(name)) => {
+                tail.push(name);
+                cur = parent;
+            }
+            _ => return p.to_path_buf(),
+        }
+    }
+}
+
 /// `.` and `..` folded without looking at the disk.
 fn fold(p: &Path) -> PathBuf {
     use std::path::Component;
@@ -268,9 +289,10 @@ impl Files {
         // A cwd on a network or device path is never touched.
         if !cwd.is_empty() && crate::fspath::cwd_is_local(cwd) {
             if let Some(c) = canon_plain(Path::new(cwd)) {
-                // Canonical when the folder exists, as given when it does not.
-                let canon =
-                    |d: &Path| canon_plain(d).map_or_else(|| d.to_path_buf(), PathBuf::from);
+                // Canonical when the folder exists; otherwise its deepest
+                // existing ancestor made canonical (an 8.3 or linked spelling
+                // of that part would never match `c`) plus the missing rest.
+                let canon = |d: &Path| canon_with_tail(d);
                 let home = home.map(canon);
                 let folders: Vec<PathBuf> = folders.iter().map(|d| canon(d)).collect();
                 if !crate::fsx::is_refused_root(Path::new(&c), home.as_deref(), &folders) {
