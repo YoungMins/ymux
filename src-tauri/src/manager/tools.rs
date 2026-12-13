@@ -266,9 +266,9 @@ static TOOLS: &[Tool] = &[
             ),
             f(
                 "max_rounds",
-                Kind::Int(0, 1_000_000),
+                Kind::Int(1, 99),
                 false,
-                "Round limit per direction, 1..1000000; 0 = unlimited (default 10)",
+                "Round limit, 1..99 (default 10)",
             ),
         ],
     ),
@@ -671,14 +671,15 @@ mod tests {
             Err("invalid")
         );
         assert_eq!(
-            validate(
-                "link_create",
-                &json!({"from":P1,"to":P2,"max_rounds":1_000_001})
-            ),
+            validate("link_create", &json!({"from":P1,"to":P2,"max_rounds":100})),
             Err("invalid")
         );
-        // 0 = unlimited, and anything up to the page's own cap is fine.
-        for n in [0, 1, 51, 1_000_000] {
+        // The manager never makes an unlimited link (rule 21): 0 is refused.
+        assert_eq!(
+            validate("link_create", &json!({"from":P1,"to":P2,"max_rounds":0})),
+            Err("invalid")
+        );
+        for n in [1, 51, 99] {
             assert!(
                 validate("link_create", &json!({"from":P1,"to":P2,"max_rounds":n})).is_ok(),
                 "{n}"

@@ -303,8 +303,10 @@ describe("handleManagerRequest", () => {
       return 5;
     };
     const made: string[] = [];
-    h.createLink = (from, to) => {
+    const rounds: Array<number | undefined> = [];
+    h.createLink = (from, to, opts) => {
       made.push(`${from}>${to}`);
+      rounds.push(opts.max_rounds);
       return { refusal: "duplicate" };
     };
     const recipe = {
@@ -313,7 +315,10 @@ describe("handleManagerRequest", () => {
         { id: "lead", agent: "claude", flags: "", cwd: "/p" },
         { id: "dev", agent: "codex", flags: "", cwd: "/p" },
       ],
-      links: [{ from: "lead", to: "dev", instruction: "go", max_rounds: 0 }],
+      links: [
+        { from: "lead", to: "dev", instruction: "go", max_rounds: 0 },
+        { from: "dev", to: "lead", instruction: "", max_rounds: 5000 },
+      ],
     };
     const r = (await handleManagerRequest(h, req("recipe_apply", { recipe, project_dir: "/p" }), new ManagerCaps())) as {
       result: string;
@@ -327,7 +332,9 @@ describe("handleManagerRequest", () => {
       { x: 0, y: 0, w: 720, h: 460 },
       { x: 744, y: 0, w: 720, h: 460 },
     ]);
-    expect(made).toEqual([`${r.panels.lead}>${r.panels.dev}`]);
+    expect(made).toEqual([`${r.panels.lead}>${r.panels.dev}`, `${r.panels.dev}>${r.panels.lead}`]);
+    // 0 = default; nothing the manager writes goes past 99 (rule 21: never unlimited).
+    expect(rounds).toEqual([undefined, 99]);
     expect(h.panels(5).map((p) => p.id)).toEqual(Object.values(r.panels));
     expect(h.calls.filter((c) => c.startsWith("switch"))).toEqual([]);
   });

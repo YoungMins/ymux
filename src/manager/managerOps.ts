@@ -31,6 +31,14 @@ export interface HostPanel {
   status: string | null;
 }
 
+/** The most rounds a link the manager creates may have; 0 (unlimited) is the owner's alone (rule 21). */
+const MANAGER_ROUNDS_MAX = 99;
+
+/** Rounds for a manager-made link: 0 or less = the default, never more than 99. */
+function managerRounds(n: number): number | undefined {
+  return n > 0 ? Math.min(MANAGER_ROUNDS_MAX, n) : undefined;
+}
+
 export interface HostLink {
   id: string;
   workspace: number;
@@ -244,7 +252,7 @@ function createLink(host: ManagerHost, a: Args): Result {
   if (wf !== wt) return { result: "cross-workspace" };
   const r = host.createLink(from, to, {
     instruction: typeof a.instruction === "string" ? a.instruction : undefined,
-    max_rounds: num(a, "max_rounds") ?? undefined,
+    max_rounds: managerRounds(num(a, "max_rounds") ?? 0),
   });
   if ("refusal" in r) return { result: r.refusal };
   return { result: "ok", link: linkEntry(r.link) };
@@ -327,7 +335,7 @@ async function applyRecipe(host: ManagerHost, caps: ManagerCaps, a: Args): Promi
     if (!from || !to) continue;
     host.createLink(from, to, {
       instruction: l.instruction || undefined,
-      max_rounds: l.max_rounds > 0 ? l.max_rounds : undefined,
+      max_rounds: managerRounds(l.max_rounds),
     });
   }
   return { result: "ok", workspace, panels: byRole };
