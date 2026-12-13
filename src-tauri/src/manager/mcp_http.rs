@@ -50,6 +50,7 @@ impl StopFlag {
     pub fn is_set(&self) -> bool {
         self.0.load(Ordering::SeqCst)
     }
+    #[cfg(test)]
     pub(crate) fn set(&self) {
         self.0.store(true, Ordering::SeqCst);
     }
@@ -158,7 +159,9 @@ impl McpServer {
     /// Stop accepting, free the port and let waiting calls see the flag.
     /// Idempotent.
     pub fn stop(&self) {
-        self.stop.set();
+        if self.stop.0.swap(true, Ordering::SeqCst) {
+            return;
+        }
         // Wake the accept loop so it sees the flag and drops the listener.
         let _ = TcpStream::connect_timeout(
             &SocketAddr::from((Ipv4Addr::LOCALHOST, self.port)),
@@ -346,10 +349,21 @@ fn rpc(body: &[u8], dispatch: &dyn Dispatch, stop: &StopFlag) -> Option<Value> {
         return Some(rpc_error(Value::Null, -32600, "invalid request"));
     };
     let id = msg.get("id").cloned()?; // no id: a notification
+    if !matches!(id, Value::String(_) | Value::Number(_) | Value::Null) {
+        return Some(rpc_error(Value::Null, -32600, "invalid request"));
+    }
     let Some(method) = msg.get("method").and_then(Value::as_str) else {
         return Some(rpc_error(id, -32600, "invalid request"));
     };
     let params = msg.get("params");
+    if stop.is_set() {
+        // No new work once the server is stopping.
+        return Some(if method == "tools/call" {
+            rpc_ok(id, render(ToolOutcome::Err("stopped".into())))
+        } else {
+            rpc_error(id, -32000, "server stopping")
+        });
+    }
     Some(match method {
         "initialize" => {
             let asked = params
@@ -368,7 +382,10 @@ fn rpc(body: &[u8], dispatch: &dyn Dispatch, stop: &StopFlag) -> Option<Value> {
             )
         }
         "ping" => rpc_ok(id, json!({})),
-        "tools/list" => rpc_ok(id, json!({"tools": dispatch.list_tools()})),
+        "tools/list" => match catch_unwind(AssertUnwindSafe(|| dispatch.list_tools())) {
+            Ok(tools) => rpc_ok(id, json!({"tools": tools})),
+            Err(_) => rpc_error(id, -32603, "internal error"),
+        },
         "tools/call" => tools_call(id, params, dispatch, stop),
         _ => rpc_error(id, -32601, "method not found"),
     })
@@ -594,6 +611,108 @@ mod tests {
         assert_eq!(json_of(&r)["error"]["code"], -32602);
     }
 
+    fn head(method: &str, path: &str, hs: &[(&str, &str)]) -> RequestHead {
+        RequestHead {
+            method: method.into(),
+            path: path.into(),
+            headers: hs
+                .iter()
+                .map(|(k, v)| (k.to_ascii_lowercase(), v.to_string()))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn authorize_combined_failures_follow_the_order() {
+        let host = ("host", "127.0.0.1:1");
+        let tok = ("x-ymux-manager-token", "right");
+        let big = ("content-length", "2097152");
+        let cases: Vec<(RequestHead, Verdict)> = vec![
+            (
+                head("POST", "/other", &[host, tok, ("origin", "http://e")]),
+                Verdict::Reject(403),
+            ),
+            (
+                head("GET", "/mcp", &[host, ("x-ymux-manager-token", "bad")]),
+                Verdict::Reject(405),
+            ),
+            (
+                head(
+                    "POST",
+                    "/mcp",
+                    &[("host", "example.com"), ("x-ymux-manager-token", "bad")],
+                ),
+                Verdict::Reject(403),
+            ),
+            (head("POST", "/mcp", &[host, big]), Verdict::Reject(403)),
+            (
+                head("POST", "/mcp", &[host, tok, big]),
+                Verdict::Reject(413),
+            ),
+            (
+                head("POST", "/mcp", &[host, tok, ("content-length", "5")]),
+                Verdict::Accept { len: 5 },
+            ),
+        ];
+        for (h, want) in cases {
+            assert_eq!(authorize(&h, "right"), want, "{h:?}");
+        }
+    }
+
+    #[test]
+    fn stopping_server_does_no_new_work_and_bad_ids_are_refused() {
+        let stop = StopFlag::new();
+        let d = Fake {
+            entered: Arc::new(AtomicBool::new(false)),
+        };
+        let call = br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"echo","arguments":{}}}"#;
+        let v = super::rpc(call, &d, &stop).unwrap();
+        assert_eq!(v["result"]["isError"], false);
+        stop.set();
+        let v = super::rpc(call, &d, &stop).unwrap();
+        assert_eq!(v["result"]["isError"], true);
+        assert!(v["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("stopped"));
+        let v = super::rpc(br#"{"jsonrpc":"2.0","id":2,"method":"ping"}"#, &d, &stop).unwrap();
+        assert!(v.get("error").is_some());
+        let v = super::rpc(
+            br#"{"jsonrpc":"2.0","id":{"a":1},"method":"ping"}"#,
+            &d,
+            &StopFlag::new(),
+        )
+        .unwrap();
+        assert_eq!(v["error"]["code"], -32600);
+    }
+
+    struct Panicky;
+    impl Dispatch for Panicky {
+        fn list_tools(&self) -> Value {
+            panic!("boom")
+        }
+        fn call(&self, _: &str, _: &Value, _: &StopFlag) -> ToolOutcome {
+            panic!("boom")
+        }
+    }
+
+    #[test]
+    fn a_panicking_dispatcher_is_answered_not_fatal() {
+        let stop = StopFlag::new();
+        let v = super::rpc(br#"{"id":1,"method":"tools/list"}"#, &Panicky, &stop).unwrap();
+        assert_eq!(v["error"]["code"], -32603);
+        let v = super::rpc(
+            br#"{"id":1,"method":"tools/call","params":{"name":"x"}}"#,
+            &Panicky,
+            &stop,
+        )
+        .unwrap();
+        assert!(v["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("internal"));
+    }
+
     #[test]
     fn auth_order() {
         let (s, token, _) = start();
@@ -740,6 +859,12 @@ mod tests {
                 closed_late += 1;
             }
         }
+        // Connection 0 holds a slot and is still open: its read just times out.
+        let mut first = &idle[0];
+        first
+            .set_read_timeout(Some(Duration::from_millis(200)))
+            .unwrap();
+        assert!(!is_closed(first.read(&mut buf)));
         // Err includes a timeout only if the read gave nothing; a timeout
         // would also take 500 ms, so require every one closed quickly.
         assert_eq!(closed_late, 8);
