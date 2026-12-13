@@ -44,6 +44,7 @@ import { logicalLines, type ScreenRow } from "./logicalLines";
 import { DEFAULT_FONT_SIZE } from "../workspace/fontSize";
 import { pinnedHostSize, type CellMetrics } from "./pinnedGrid";
 import { mirrorableInput } from "../workspace/broadcast";
+import { launchPlan } from "../workspace/autoResume";
 import { paintPaneTitle } from "../accounts/badge";
 import { isAccountPending, type AccountBadge } from "../accounts/accountModel";
 
@@ -70,6 +71,9 @@ export interface TerminalPaneOptions {
   /// False: skip the agent-session lookup, so the pane opens a plain shell
   /// (the workspace's `auto_resume` is off). Default true.
   autoResume?: () => boolean;
+  /// True while the pane's workspace is being built hidden for the manager:
+  /// no session lookup and no saved startup command (`launchPlan`).
+  hiddenHydrate?: () => boolean;
   /// Awaited just before the backend spawn, so a debounced config save (which
   /// carries the account profiles the backend resolves ids against) lands first.
   beforeSpawn?: () => Promise<void>;
@@ -731,13 +735,17 @@ export class TerminalPane implements Pane {
     // failure here must never block spawn — the pane then behaves exactly as
     // it always did.
     let outcome = null;
+    const launch = launchPlan({
+      autoResume: this.opts.autoResume?.() !== false,
+      hiddenHydrate: this.opts.hiddenHydrate?.() === true,
+    });
     // First, so the account profiles the backend resolves ids against are
     // saved before it decides which config directory this pane will use.
     await this.opts.beforeSpawn?.();
     if (this.disposed) return;
     try {
       if (restart) throw new Error("restart: no agent session lookup");
-      if (this.opts.autoResume?.() === false) throw new Error("auto_resume off: no agent session lookup");
+      if (!launch.lookup) throw new Error("auto_resume off or hidden hydrate: no agent session lookup");
       const accounts = this.opts.spawnAccounts?.();
       outcome =
         (await api.getAgentSession(
@@ -924,7 +932,9 @@ export class TerminalPane implements Pane {
       // A restart re-runs the pane's own startup command but never a resume.
       const once = this.oneShotStartup;
       this.oneShotStartup = null;
-      const startup = once ?? (restart ? this.spec.startup_cmd : (this.resumePlan?.command ?? this.spec.startup_cmd));
+      const startup = !restart && !launch.runStartup
+        ? null
+        : (once ?? (restart ? this.spec.startup_cmd : (this.resumePlan?.command ?? this.spec.startup_cmd)));
       if (startup) {
         if (this.resumePlan) this.writeResumeBanner(this.resumePlan);
         // Typed once the shell shows its first prompt (a slow profile would

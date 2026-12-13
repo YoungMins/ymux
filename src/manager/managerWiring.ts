@@ -120,6 +120,8 @@ export async function startManager(
     return { ok: false, reason: "failed", kind: "spawn" };
   }
   running = id;
+  // Typed already: a restored workspace must not run it again.
+  manager.forgetStartupCommand(id);
   // Anything else terminal left here is a default shell the workspace made.
   for (const other of terminalIds(manager, wsId)) if (other !== id) await manager.closePanelById(other);
   return { ok: true, pane: id, workspace: wsId };

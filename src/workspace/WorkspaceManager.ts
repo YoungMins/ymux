@@ -190,6 +190,8 @@ export class WorkspaceManager {
   private canvases = new Map<number, WorkspaceCanvas>();
   /// The manager agent's own pane (src/manager), null when none runs.
   private managerPane: Uuid | null = null;
+  /// Workspaces being built hidden for the manager, with the build in flight.
+  private hiddenHydrations = new Map<number, Promise<void>>();
   private canvasCreatedCbs = new Set<(wsId: number, canvas: WorkspaceCanvas) => void>();
   /// Anchor pane id -> the pane id of its viewer editor panel, the editor a
   /// files pane's Enter reuses (spec §3.7). Runtime-only and deliberately not
@@ -1171,6 +1173,10 @@ export class WorkspaceManager {
         workspaceAccount: this.workspaceAccountOfPane(spec.id),
       }),
       autoResume: () => shouldResume(this.config.workspaces.find((w) => w.id === workspaceIdOfPane(this.config.workspaces, spec.id))),
+      hiddenHydrate: () => {
+        const w = workspaceIdOfPanel(this.config.workspaces, spec.id);
+        return w !== null && this.hiddenHydrations.has(w);
+      },
       beforeSpawn: () => this.flushPendingSave(),
       onAccountChange: (account) => this.choosePaneAccount(spec.id, account),
       onAttention: (msg) => this.handleAttention(spec.id, msg),
@@ -1795,9 +1801,9 @@ export class WorkspaceManager {
     this.renderWorkspace(ws);
     // A fullscreen panel would hide the new one while focus moves to it:
     // hand fullscreen over so what has focus is what is shown.
-    const fs = fullscreenAfterInsert(canvas.fullscreenId(), spec.id);
+    const fs = background ? null : fullscreenAfterInsert(canvas.fullscreenId(), spec.id);
     if (fs !== null) canvas.setFullscreen(fs);
-    if (nativeBrowser) canvas.showAtFullZoom(spec.id);
+    if (nativeBrowser && !background) canvas.showAtFullZoom(spec.id);
     else if (!background) canvas.ensureVisible(spec.id);
     try {
       await pane.spawn();
@@ -2931,9 +2937,17 @@ export class WorkspaceManager {
   async spawnPanelIn(wsId: number, spec: PaneSpec, rect?: Rect): Promise<Uuid | null> {
     const ws = this.config.workspaces.find((w) => w.id === wsId);
     if (!ws || !this.canvases.has(wsId)) return null;
-    if (!this.hydrated.has(wsId)) {
+    // A workspace never shown this run is built hidden: its saved panes open
+    // as plain shells (`launchPlan`), the owner starts them by opening it.
+    // Concurrent calls wait for the same build.
+    const building = this.hiddenHydrations.get(wsId);
+    if (building) {
+      await building;
+    } else if (!this.hydrated.has(wsId)) {
       this.hydrated.add(wsId);
-      await this.hydrateWorkspace(ws);
+      const run = this.hydrateWorkspace(ws).finally(() => this.hiddenHydrations.delete(wsId));
+      this.hiddenHydrations.set(wsId, run);
+      await run;
     }
     const others: Rect[] = panelList(ws).map((p) => ({ x: p.x, y: p.y, w: p.w, h: p.h }));
     const last = others[others.length - 1];
@@ -2946,6 +2960,15 @@ export class WorkspaceManager {
     if (!(await this.insertPanel(ws, null, "center", spec, "manager panel spawn failed", at, true))) return null;
     if (rect) this.movePanel(spec.id, rect);
     return spec.id;
+  }
+
+  /// Forget pane `id`'s saved startup command (the manager's: a restored
+  /// Manager workspace must never re-run an old manager command line).
+  forgetStartupCommand(id: Uuid): void {
+    this.updatePaneSpec(id, (p) => {
+      p.startup_cmd = null;
+    });
+    this.persistDebounced();
   }
 
   /// Whether `id` is an editor with unsaved edits.
