@@ -33,8 +33,8 @@ Panels
 - `panel_read`: the last lines of a panel's screen.
 - `panel_type`: type text (and Enter) into another panel.
 - `panel_escape`: send Escape to another panel.
-- `panel_move`: move a panel to another workspace.
-- `panel_close`: close a panel you created; an editor with unsaved changes is kept.
+- `panel_move`: move and resize a panel on its canvas (`x`, `y`, `w`, `h`); it never changes workspace.
+- `panel_close`: close any panel except your own; an editor with unsaved changes is kept.
 
 Links (agent-to-agent hand-offs)
 - `link_list`, `link_create`, `link_remove`: manage links between two panels.
@@ -51,19 +51,29 @@ Projects and recipes
 `ok` succeeded. Otherwise:
 - `no_root`: the owner has not set a work folder.
 - `outside_root`: the path is not inside the work folder (a project must be a subfolder of it).
-- `invalid`: an argument is malformed (bad path, name or recipe).
+- `invalid`: an argument is malformed (bad path, name or recipe). `panel_spawn.cwd` must be an existing folder inside the work folder: create it with `project_create` first.
 - `not_local`: network and device paths are refused.
 - `not_empty`: the project folder has files; pass `adopt` to use it anyway.
-- `busy`: too many calls in the last 10 seconds (call rate only); wait and retry.
+- `io`: the folder could not be created or read.
+- `busy`: too many calls in the last 10 seconds, too many calls waiting for yMux, or (`panel_type`, `link_start`) the target is busy; wait and retry.
 - `timeout`: yMux did not answer in time; the effect is unknown, check with a list tool.
 - `stopped`: yMux is shutting the manager down.
-- `self`: the call would act on your own pane.
-- `full`: a count limit was reached (24 open panels you created, or 8 active chains); close or stop something first.
+- `self`: the call would act on your own pane (`link_create` also answers it for a link from a panel to itself).
+- `internal`: yMux could not make sense of its own answer; check with a list tool.
+- `unknown_tool`: no such tool.
+- `full`: a count limit was reached (24 open panels you created, 8 active chains, or too many workspaces); close or stop something first.
 - `unsaved`: the editor has unsaved changes and was not closed.
-- `unsupported`: the panel or agent cannot do that.
-- `gone`: the workspace, panel, link or recipe does not exist (any more).
-- `refused`: the text was refused (for example it starts with `!`).
+- `unsupported`: `panel_move` is not available in a split-layout workspace.
+- `gone`: the workspace, panel, link or recipe does not exist (any more), or the panel has no terminal to write to.
+- `refused`: yMux protects this: the Manager workspace, a link that touches your own pane, or a close the app refused. There is no `!` rule here.
 - `failed`: the action was tried and did not work.
+- `sent`, `pasted`, `waiting`: `panel_type` wrote the text and pressed Enter (`sent`), only pasted it (`pasted`), or the agent is waiting on a dialog and nothing was typed (`waiting`).
+- `started`, `none`, `stopped`: `link_start` began a chain, or found no outgoing link to follow (`none`); `link_stop` ended chains (`stopped`) or found none running (`none`).
+- `empty`: the `link_start` prompt is blank.
+- `duplicate`, `not-terminal`, `cross-workspace`: `link_create` refused a second link between the same panels, a panel that is not a terminal, or two panels in different workspaces.
+
+`recipe_save` and `recipe_apply` may answer with a free-text message (which
+field of the recipe is wrong) as the error text instead of a code.
 
 ## Recipes
 

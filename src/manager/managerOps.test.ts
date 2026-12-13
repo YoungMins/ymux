@@ -31,7 +31,7 @@ function term(writes: string[], rows: string[] = []): HostTerminal {
     screenLogicalText: () => rows,
     pasteText: (t) => (writes.push(t), true),
     pasteFlushed: async () => true,
-    typeText: (t) => void writes.push(t),
+    typeText: (t) => (writes.push(t), true),
   };
 }
 
@@ -223,6 +223,46 @@ describe("handleManagerRequest", () => {
       lines: ["a", "b"],
       status: "",
       menu: false,
+    });
+  });
+
+  it("panel_read of an unknown panel is gone", async () => {
+    const h = fake();
+    h.term = term(h.writes, ["a"]);
+    const unknown = "00000000-0000-4000-8000-0000000000dd";
+    expect(await handleManagerRequest(h, req("panel_read", { panel: unknown, lines: 5 }), new ManagerCaps())).toEqual({
+      result: "gone",
+    });
+  });
+
+  it("panel_escape and a shell's Enter answer gone when nothing was written", async () => {
+    const h = fake();
+    h.term = { ...term(h.writes), typeText: () => false };
+    expect(await handleManagerRequest(h, req("panel_escape", { panel: A }), new ManagerCaps())).toEqual({
+      result: "gone",
+    });
+    expect(
+      await handleManagerRequest(h, req("panel_type", { panel: A, text: "ls", submit: true }), new ManagerCaps()),
+    ).toEqual({ result: "gone" });
+    h.term = term(h.writes);
+    expect(await handleManagerRequest(h, req("panel_escape", { panel: A }), new ManagerCaps())).toEqual({
+      result: "ok",
+    });
+  });
+
+  it("link_start is refused when one of the panel's links ends at the manager pane", async () => {
+    const h = fake();
+    h.links_ = [{ id: "L1", from: A, to: M, enabled: true, max_rounds: 3, instruction: "", active: false, workspace: 9 }];
+    const started: string[] = [];
+    h.startChain = (id) => (started.push(id), "started");
+    expect(await handleManagerRequest(h, req("link_start", { panel: A, text: "go" }), new ManagerCaps())).toEqual({
+      result: "refused",
+    });
+    expect(started).toEqual([]);
+    // A link elsewhere does not matter.
+    h.links_ = [{ id: "L2", from: A, to: B, enabled: true, max_rounds: 3, instruction: "", active: false, workspace: 1 }];
+    expect(await handleManagerRequest(h, req("link_start", { panel: A, text: "go" }), new ManagerCaps())).toEqual({
+      result: "started",
     });
   });
 

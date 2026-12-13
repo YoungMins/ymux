@@ -59,6 +59,9 @@ const fn f(name: &'static str, kind: Kind, required: bool, doc: &'static str) ->
 struct Tool {
     name: &'static str,
     description: &'static str,
+    /// The `result` codes this tool itself can answer (page, backend or both).
+    /// The one table: the catalog text and `reply::rebuild` both read it.
+    codes: &'static [&'static str],
     fields: &'static [Field],
     /// 30 s deadline instead of 10 s.
     long: bool,
@@ -66,29 +69,70 @@ struct Tool {
     rust: bool,
 }
 
-const fn tool(name: &'static str, description: &'static str, fields: &'static [Field]) -> Tool {
+const fn tool(
+    name: &'static str,
+    description: &'static str,
+    codes: &'static [&'static str],
+    fields: &'static [Field],
+) -> Tool {
     Tool {
         name,
         description,
+        codes,
         fields,
         long: false,
         rust: false,
     }
 }
 
+/// Codes any call can end in, whatever the tool: the pipeline's own answers
+/// (rate, shape, self-target, paths, forwarding, a malformed page reply).
+pub const PIPELINE_CODES: &[&str] = &[
+    "busy",
+    "timeout",
+    "stopped",
+    "self",
+    "internal",
+    "invalid",
+    "unknown_tool",
+    "no_root",
+    "outside_root",
+];
+
+/// The `result` codes of tool `name` (empty for an unknown tool).
+pub fn result_codes(name: &str) -> &'static [&'static str] {
+    TOOLS
+        .iter()
+        .find(|t| t.name == name)
+        .map_or(&[], |t| t.codes)
+}
+
+/// Names of the tools the page answers (everything but the Rust tools).
+#[cfg(test)]
+pub fn page_tool_names() -> Vec<&'static str> {
+    TOOLS.iter().filter(|t| !t.rust).map(|t| t.name).collect()
+}
+
 const WS: Kind = Kind::Int(0, u32::MAX as i64);
 const KINDS: &[&str] = &["agent", "shell"];
 
 static TOOLS: &[Tool] = &[
-    tool("workspace_list", "List workspaces (id, name, active). Result codes: ok.", &[]),
+    tool(
+        "workspace_list",
+        "List workspaces (id, name, active).",
+        &["ok", "failed"],
+        &[],
+    ),
     tool(
         "workspace_create",
-        "Create a workspace. Result codes: ok (returns id), failed.",
+        "Create a workspace.",
+        &["ok", "full", "failed"],
         &[f("name", Kind::Str(NAME_MAX), true, "Workspace name")],
     ),
     tool(
         "workspace_rename",
-        "Rename a workspace. Result codes: ok, gone, failed.",
+        "Rename a workspace.",
+        &["ok", "gone", "failed"],
         &[
             f("workspace", WS, true, "Workspace id"),
             f("name", Kind::Str(NAME_MAX), true, "New name"),
@@ -96,43 +140,64 @@ static TOOLS: &[Tool] = &[
     ),
     tool(
         "workspace_switch",
-        "Show a workspace. Result codes: ok, gone.",
+        "Show a workspace.",
+        &["ok", "gone", "failed"],
         &[f("workspace", WS, true, "Workspace id")],
     ),
     tool(
         "workspace_archive",
-        "Archive a workspace. Result codes: ok, gone, refused (the Manager workspace), failed.",
+        "Archive a workspace.",
+        &["ok", "gone", "refused", "failed"],
         &[f("workspace", WS, true, "Workspace id")],
     ),
     tool(
         "panel_list",
-        "List panels (id, title, kind, agent, status). Result codes: ok, gone.",
+        "List panels (id, title, kind, agent, status).",
+        &["ok", "failed"],
         &[f("workspace", WS, false, "Workspace id; default all")],
     ),
     Tool {
         long: true,
         ..tool(
             "panel_spawn",
-            "Open an agent or shell panel. Result codes: ok (returns panel id), outside_root, no_root, limit, gone, failed, timeout.",
+            "Open an agent or shell panel.",
+            &["ok", "gone", "full", "failed"],
             &[
                 f("workspace", WS, true, "Workspace id"),
                 f("kind", Kind::OneOf(KINDS), true, "agent or shell"),
-                f("agent", Kind::Str(64), false, "Agent id; required for kind agent"),
+                f(
+                    "agent",
+                    Kind::Str(64),
+                    false,
+                    "Agent id; required for kind agent",
+                ),
                 f("flags", Kind::StrOrEmpty(1024), false, "Extra agent flags"),
-                f("cwd", Kind::Str(PATH_MAX), true, "Working folder inside the work root"),
-                f("command", Kind::StrOrEmpty(4096), false, "Command to type after start"),
+                f(
+                    "cwd",
+                    Kind::Str(PATH_MAX),
+                    true,
+                    "Existing folder inside the work root (create it with project_create first)",
+                ),
+                f(
+                    "command",
+                    Kind::StrOrEmpty(4096),
+                    false,
+                    "Command to type after start",
+                ),
                 f("title", Kind::Str(NAME_MAX), false, "Panel title"),
             ],
         )
     },
     tool(
         "panel_close",
-        "Close a panel. Result codes: ok, gone, refused (self, dirty editor), failed.",
+        "Close a panel (not the manager's own; an editor with unsaved changes is kept).",
+        &["ok", "gone", "unsaved", "refused", "failed"],
         &[f("panel", Kind::Uuid, true, "Panel id")],
     ),
     tool(
         "panel_move",
-        "Move and resize a panel on the canvas. Result codes: ok, gone, refused, failed.",
+        "Move and resize a panel on the canvas.",
+        &["ok", "gone", "unsupported", "failed"],
         &[
             f("panel", Kind::Uuid, true, "Panel id"),
             f("x", Kind::Int(-1_000_000, 1_000_000), true, "Left"),
@@ -143,7 +208,8 @@ static TOOLS: &[Tool] = &[
     ),
     tool(
         "panel_read",
-        "Read the last lines of a panel's screen. Result codes: ok, gone, failed.",
+        "Read the last lines of a panel's screen.",
+        &["ok", "gone", "failed"],
         &[
             f("panel", Kind::Uuid, true, "Panel id"),
             Field {
@@ -157,7 +223,8 @@ static TOOLS: &[Tool] = &[
     ),
     tool(
         "panel_type",
-        "Type text into a panel, optionally submitting. Result codes: ok, sent, waiting, blocked, gone, refused, failed, timeout.",
+        "Type text into a panel, optionally submitting.",
+        &["sent", "pasted", "waiting", "busy", "gone", "failed"],
         &[
             f("panel", Kind::Uuid, true, "Panel id"),
             f("text", Kind::StrOrEmpty(TEXT_MAX), true, "Text to type"),
@@ -166,32 +233,52 @@ static TOOLS: &[Tool] = &[
     ),
     tool(
         "panel_escape",
-        "Send Escape to a panel. Result codes: ok, gone, refused, failed.",
+        "Send Escape to a panel.",
+        &["ok", "gone", "failed"],
         &[f("panel", Kind::Uuid, true, "Panel id")],
     ),
     tool(
         "link_list",
-        "List agent links of a workspace. Result codes: ok, gone.",
+        "List agent links of a workspace.",
+        &["ok", "failed"],
         &[f("workspace", WS, true, "Workspace id")],
     ),
     tool(
         "link_create",
-        "Link two agent panels. Result codes: ok (returns link id), gone, refused, failed.",
+        "Link two agent panels.",
+        &[
+            "ok",
+            "self",
+            "duplicate",
+            "not-terminal",
+            "gone",
+            "cross-workspace",
+            "failed",
+        ],
         &[
             f("from", Kind::Uuid, true, "Source panel id"),
             f("to", Kind::Uuid, true, "Target panel id"),
-            f("instruction", Kind::StrOrEmpty(INSTRUCTION_MAX), false, "Instruction line, up to 500 chars"),
+            f(
+                "instruction",
+                Kind::StrOrEmpty(INSTRUCTION_MAX),
+                false,
+                "Instruction line, up to 500 chars",
+            ),
             f("max_rounds", Kind::Int(1, 50), false, "Round limit, 1..50"),
         ],
     ),
     tool(
         "link_remove",
-        "Remove a link. Result codes: ok, gone, refused, failed.",
+        "Remove a link.",
+        &["ok", "gone", "refused", "failed"],
         &[f("link", Kind::Link, true, "Link id")],
     ),
     tool(
         "link_start",
-        "Start a link chain with a prompt. Result codes: started, none, busy, gone, refused, limit, failed.",
+        "Start a link chain with a prompt.",
+        &[
+            "started", "none", "busy", "gone", "full", "empty", "refused", "failed",
+        ],
         &[
             f("panel", Kind::Uuid, true, "Panel id"),
             f("text", Kind::Str(TEXT_MAX), true, "Prompt"),
@@ -199,16 +286,31 @@ static TOOLS: &[Tool] = &[
     ),
     tool(
         "link_stop",
-        "Stop the link chains of a panel. Result codes: stopped, none, gone, refused, failed.",
+        "Stop the link chains of a panel.",
+        &["stopped", "none", "gone", "failed"],
         &[f("panel", Kind::Uuid, true, "Panel id")],
     ),
     Tool {
         rust: true,
         ..tool(
             "project_create",
-            "Create a project folder inside the work root. Result codes: ok, outside_root, no_root, exists, failed.",
+            "Create a project folder inside the work root.",
             &[
-                f("path", Kind::Str(PATH_MAX), true, "New folder inside the work root"),
+                "ok",
+                "no_root",
+                "outside_root",
+                "invalid",
+                "not_empty",
+                "not_local",
+                "io",
+            ],
+            &[
+                f(
+                    "path",
+                    Kind::Str(PATH_MAX),
+                    true,
+                    "New folder inside the work root",
+                ),
                 f("git", Kind::Bool, false, "Run git init"),
                 f("adopt", Kind::Bool, false, "Accept an existing folder"),
             ],
@@ -216,13 +318,14 @@ static TOOLS: &[Tool] = &[
     },
     Tool {
         rust: true,
-        ..tool("recipe_list", "List saved recipes. Result codes: ok.", &[])
+        ..tool("recipe_list", "List saved recipes.", &["ok"], &[])
     },
     Tool {
         rust: true,
         ..tool(
             "recipe_get",
-            "Read a recipe's TOML. Result codes: ok, gone, invalid.",
+            "Read a recipe's TOML.",
+            &["ok", "gone", "invalid"],
             &[f("name", Kind::Str(NAME_MAX), true, "Recipe name")],
         )
     },
@@ -230,7 +333,8 @@ static TOOLS: &[Tool] = &[
         rust: true,
         ..tool(
             "recipe_save",
-            "Save a recipe. Result codes: ok, invalid, failed.",
+            "Save a recipe.",
+            &["ok"],
             &[
                 f("name", Kind::Str(NAME_MAX), true, "Recipe name"),
                 f("toml", Kind::Str(TEXT_MAX), true, "Recipe TOML"),
@@ -241,10 +345,16 @@ static TOOLS: &[Tool] = &[
         long: true,
         ..tool(
             "recipe_apply",
-            "Apply a recipe to a project folder. Result codes: ok, gone, invalid, outside_root, no_root, limit, failed, timeout.",
+            "Apply a recipe to a project folder.",
+            &["ok", "gone", "full", "failed"],
             &[
                 f("name", Kind::Str(NAME_MAX), true, "Recipe name"),
-                f("project_dir", Kind::Str(PATH_MAX), true, "Project folder inside the work root"),
+                f(
+                    "project_dir",
+                    Kind::Str(PATH_MAX),
+                    true,
+                    "Project folder inside the work root",
+                ),
                 f("workspace", WS, false, "Workspace id; default a new one"),
             ],
         )
@@ -287,7 +397,12 @@ pub fn catalog() -> Value {
                     .collect();
                 json!({
                     "name": t.name,
-                    "description": t.description,
+                    "description": format!(
+                        "{} Result codes: {}. Any call may also end in: {}.",
+                        t.description,
+                        t.codes.join(", "),
+                        PIPELINE_CODES.join(", ")
+                    ),
                     "inputSchema": {
                         "type": "object",
                         "properties": props,
@@ -630,5 +745,141 @@ mod tests {
         assert!(!r.admit(0));
         assert!(!r.admit(9_999));
         assert!(r.admit(10_001));
+    }
+
+    #[test]
+    fn catalog_descriptions_list_the_codes_of_the_table() {
+        let c = catalog();
+        for t in c.as_array().unwrap() {
+            let name = t["name"].as_str().unwrap();
+            let d = t["description"].as_str().unwrap();
+            let codes = result_codes(name);
+            assert!(!codes.is_empty(), "{name} has no codes");
+            assert!(
+                d.contains(&format!("Result codes: {}.", codes.join(", "))),
+                "{name}: {d}"
+            );
+            for g in PIPELINE_CODES {
+                assert!(d.contains(g), "{name} misses {g}");
+            }
+        }
+    }
+
+    /// The `result` codes managerOps.ts can answer, per tool: the string
+    /// literals of every `result: ...` expression, plus a few typed unions.
+    fn ts_codes(src: &str) -> std::collections::BTreeMap<String, Vec<String>> {
+        use std::collections::BTreeMap;
+        fn quoted(s: &str) -> Vec<(usize, String)> {
+            let mut out = Vec::new();
+            let mut i = 0;
+            while let Some(a) = s[i..].find('"') {
+                let start = i + a + 1;
+                let Some(b) = s[start..].find('"') else { break };
+                out.push((i + a, s[start..start + b].to_string()));
+                i = start + b + 1;
+            }
+            out
+        }
+        fn result_literals(block: &str) -> Vec<String> {
+            let mut out = Vec::new();
+            let mut at = 0;
+            while let Some(p) = block[at..].find("result:") {
+                let from = at + p;
+                let end = block[from..].find('}').map_or(block.len(), |e| from + e);
+                let span = &block[from..end];
+                for (pos, lit) in quoted(span) {
+                    let before = span[..pos].trim_end();
+                    if before.ends_with("result:") || before.ends_with('?') || before.ends_with(':')
+                    {
+                        out.push(lit);
+                    }
+                }
+                at = end;
+            }
+            out
+        }
+        let helper = |n: &str| match n {
+            "spawn" => Some("panel_spawn"),
+            "close" => Some("panel_close"),
+            "read" => Some("panel_read"),
+            "type" => Some("panel_type"),
+            "createLink" => Some("link_create"),
+            "removeLink" => Some("link_remove"),
+            "startChain" => Some("link_start"),
+            "applyRecipe" => Some("recipe_apply"),
+            _ => None,
+        };
+        let mut found: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut add = |tool: &str, mut v: Vec<String>| {
+            found.entry(tool.to_string()).or_default().append(&mut v)
+        };
+        // Top-level functions, split at their first column.
+        let mut starts: Vec<usize> = src
+            .match_indices("\nfunction ")
+            .chain(src.match_indices("\nasync function "))
+            .map(|(i, _)| i + 1)
+            .collect();
+        starts.sort_unstable();
+        for (k, s) in starts.iter().enumerate() {
+            let e = starts.get(k + 1).copied().unwrap_or(src.len());
+            let block = &src[*s..e];
+            let head = block
+                .trim_start_matches("async ")
+                .trim_start_matches("function ");
+            let name = head.split('(').next().unwrap_or("").trim();
+            if let Some(tool) = helper(name) {
+                add(tool, result_literals(block));
+            } else if name == "run" {
+                for part in block.split("\n    case \"").skip(1) {
+                    let tool = part.split('"').next().unwrap_or("");
+                    add(tool, result_literals(part));
+                }
+            }
+        }
+        // Typed unions the literals above do not show.
+        for (needle, tool) in [
+            ("export type SendResult", "panel_type"),
+            ("export type ChainStart", "link_start"),
+            ("movePanel(id: Uuid, r: Rect)", "panel_move"),
+            ("stopChains(id: Uuid)", "link_stop"),
+            ("refusal: \"self\"", "link_create"),
+        ] {
+            let line = src.lines().find(|l| l.contains(needle)).unwrap_or("");
+            let v = quoted(line)
+                .into_iter()
+                .map(|(_, l)| l)
+                .filter(|l| l != "no-paste")
+                .collect();
+            add(tool, v);
+        }
+        found
+    }
+
+    #[test]
+    fn managerops_answers_only_codes_of_the_table() {
+        let src = include_str!("../../../src/manager/managerOps.ts");
+        let found = ts_codes(src);
+        assert!(found.len() >= 12, "the scan found too little: {found:?}");
+        for (tool, codes) in &found {
+            let table = result_codes(tool);
+            assert!(!table.is_empty(), "managerOps answers for unknown {tool}");
+            for c in codes {
+                assert!(
+                    table.contains(&c.as_str()),
+                    "managerOps.ts answers `{c}` for {tool}, which the table lacks ({table:?})"
+                );
+            }
+        }
+        // And the reverse for the codes only the page can produce.
+        for (tool, c) in [
+            ("panel_read", "gone"),
+            ("panel_type", "waiting"),
+            ("link_start", "full"),
+            ("workspace_create", "full"),
+            ("panel_close", "unsaved"),
+            ("panel_move", "unsupported"),
+        ] {
+            assert!(found[tool].iter().any(|x| x == c), "scan lost {tool}/{c}");
+        }
     }
 }

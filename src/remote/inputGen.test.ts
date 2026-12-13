@@ -93,7 +93,7 @@ describe("the write path", () => {
       .sort();
     expect(typing).toEqual(["manager/managerOps.ts", "remote/remoteOps.ts", "terminal/TerminalPane.ts"]);
     const pane = sources().find((s) => s.path === "terminal/TerminalPane.ts")!.text;
-    const typeText = pane.slice(pane.indexOf("  typeText(text: string): void {"));
+    const typeText = pane.slice(pane.indexOf("  typeText(text: string): boolean {"));
     expect(typeText.slice(0, 200)).toContain("api.writePane(");
   });
 

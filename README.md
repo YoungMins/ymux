@@ -284,7 +284,8 @@ workspaces and panels, types into terminals, reads their screens, draws and
 starts agent links, and follows named **recipes** (TOML files under
 `~/.ymux/manager/recipes`, one example is included). You talk to it in the chat
 view; every action it takes is listed there as one line. **Stop everything**
-interrupts it and stops every link chain it started.
+sends it Escape and stops every active link chain in every workspace, yours
+included.
 
 - **Fully automatic.** The manager launches with its CLI's permission-bypass
   flag and asks for no approval. Its tools open panels and create folders only

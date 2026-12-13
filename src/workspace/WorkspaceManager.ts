@@ -2936,7 +2936,7 @@ export class WorkspaceManager {
     const ws: Workspace = {
       id,
       name: name.trim() || `workspace-${id}`,
-      root: paneNode(newPane(this.shells[0]?.name ?? "")),
+      root: paneNode(newPane(this.defaultShell)),
       panels: [],
     };
     this.config.workspaces.push(ws);

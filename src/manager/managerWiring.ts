@@ -61,6 +61,11 @@ export type StartResult =
 /// The manager pane that runs now, for the closed-pane watch and Stop.
 let running: Uuid | null = null;
 
+/// What this run's manager has made. A new run starts with an empty set, so a
+/// panel or chain of an earlier run neither counts against nor is shown as
+/// made by this one.
+let caps = new ManagerCaps();
+
 function terminalIds(manager: WorkspaceManager, wsId: number): Uuid[] {
   const ws = manager.workspaces.find((w) => w.id === wsId);
   return ws ? panelSpecs(ws).filter((s) => s.pane_kind === "terminal").map((s) => s.id) : [];
@@ -94,6 +99,7 @@ export async function startManager(
   manager.setAutoResume(wsId, false);
   manager.keepLast(wsId);
   running = null;
+  caps = new ManagerCaps();
   manager.setManagerPane(null);
   for (const id of plan.closePanes) await manager.closePanelById(id);
 
@@ -140,7 +146,6 @@ export async function stopManager(manager: WorkspaceManager): Promise<void> {
 /// function that removes both.
 export function startManagerWiring(manager: WorkspaceManager): () => void {
   const host = manager.managerHost();
-  const caps = new ManagerCaps();
   let disposed = false;
   const offs: (() => void)[] = [];
 

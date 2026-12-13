@@ -9,6 +9,7 @@ use std::collections::VecDeque;
 
 use serde_json::{json, Map, Value};
 
+use super::tools::result_codes;
 use crate::remote::clip::clean_chat;
 
 /// Most entries kept by [`ActionLog`].
@@ -139,7 +140,18 @@ fn put_int(m: &mut Obj, o: &Obj, key: &str) -> Option<()> {
 /// runs in Rust and never comes from the page.
 pub fn rebuild(tool: &str, data: &Value) -> Option<Value> {
     let o = data.as_object()?;
-    const WS: &[&str] = &["ok", "gone", "refused"];
+    // Every allowed code comes from the one table in `tools.rs`.
+    let codes = result_codes(tool);
+    // A tool that returns a payload answers a bare `{result}` when it could
+    // not produce one (`failed`, `gone`); `ok` always carries the payload.
+    if matches!(
+        tool,
+        "workspace_list" | "panel_list" | "panel_read" | "link_list"
+    ) && o.contains_key("result")
+    {
+        let c = code(o, codes).filter(|c| c != "ok")?;
+        return Some(json!({ "result": c }));
+    }
     match tool {
         "workspace_list" => {
             let l = list(o.get("workspaces")?, 64, workspace_entry)?;
@@ -147,21 +159,18 @@ pub fn rebuild(tool: &str, data: &Value) -> Option<Value> {
         }
         "workspace_create" => {
             let mut m = Obj::new();
-            m.insert("result".into(), json!(code(o, &["ok", "full"])?));
+            m.insert("result".into(), json!(code(o, codes)?));
             put_int(&mut m, o, "workspace")?;
             Some(Value::Object(m))
         }
-        "workspace_rename" | "workspace_switch" | "workspace_archive" => result_only(o, WS),
+        "workspace_rename" | "workspace_switch" | "workspace_archive" => result_only(o, codes),
         "panel_list" => {
             let l = list(o.get("panels")?, 128, panel_entry)?;
             Some(json!({ "panels": l }))
         }
         "panel_spawn" => {
             let mut m = Obj::new();
-            m.insert(
-                "result".into(),
-                json!(code(o, &["ok", "gone", "full", "failed"])?),
-            );
+            m.insert("result".into(), json!(code(o, codes)?));
             match o.get("panel") {
                 None | Some(Value::Null) => {}
                 Some(v) => {
@@ -170,8 +179,7 @@ pub fn rebuild(tool: &str, data: &Value) -> Option<Value> {
             }
             Some(Value::Object(m))
         }
-        "panel_close" => result_only(o, &["ok", "gone", "unsaved", "refused"]),
-        "panel_move" => result_only(o, &["ok", "gone", "unsupported"]),
+        "panel_close" | "panel_move" | "panel_escape" | "panel_type" => result_only(o, codes),
         "panel_read" => {
             let lines: Vec<Value> = o
                 .get("lines")?
@@ -188,23 +196,13 @@ pub fn rebuild(tool: &str, data: &Value) -> Option<Value> {
                 "menu": b(o, "menu")?,
             }))
         }
-        "panel_type" => result_only(o, &["sent", "pasted", "waiting", "busy", "gone", "failed"]),
-        "panel_escape" => result_only(o, &["ok", "gone"]),
         "link_list" => {
             let l = list(o.get("links")?, 128, link_entry)?;
             Some(json!({ "links": l }))
         }
         "link_create" => {
             let mut m = Obj::new();
-            let codes = [
-                "ok",
-                "self",
-                "duplicate",
-                "not-terminal",
-                "gone",
-                "cross-workspace",
-            ];
-            m.insert("result".into(), json!(code(o, &codes)?));
+            m.insert("result".into(), json!(code(o, codes)?));
             match o.get("link") {
                 None | Some(Value::Null) => {}
                 Some(v) => {
@@ -213,15 +211,10 @@ pub fn rebuild(tool: &str, data: &Value) -> Option<Value> {
             }
             Some(Value::Object(m))
         }
-        "link_remove" => result_only(o, WS),
-        "link_start" => result_only(o, &["started", "none", "busy", "gone", "full", "empty"]),
-        "link_stop" => result_only(o, &["stopped", "none", "gone"]),
+        "link_remove" | "link_start" | "link_stop" => result_only(o, codes),
         "recipe_apply" => {
             let mut m = Obj::new();
-            m.insert(
-                "result".into(),
-                json!(code(o, &["ok", "gone", "full", "failed"])?),
-            );
+            m.insert("result".into(), json!(code(o, codes)?));
             put_int(&mut m, o, "workspace")?;
             match o.get("panels") {
                 None | Some(Value::Null) => {}
@@ -332,6 +325,69 @@ mod tests {
             rebuild("workspace_list", &json!({"workspaces": [{"id": -1}]})),
             Some(json!({"workspaces": []}))
         );
+    }
+
+    #[test]
+    fn every_page_tool_accepts_failed_and_its_own_codes() {
+        use crate::manager::tools::{page_tool_names, result_codes};
+        for tool in page_tool_names() {
+            // The page's catch-all answer is valid for every tool.
+            assert_eq!(
+                rebuild(tool, &json!({"result": "failed"})),
+                Some(json!({"result": "failed"})),
+                "{tool} must accept failed"
+            );
+            // A made-up code never is.
+            assert_eq!(rebuild(tool, &json!({"result": "rm -rf"})), None, "{tool}");
+            // Result-only tools take exactly the codes of the one table.
+            let payload = [
+                "workspace_list",
+                "panel_list",
+                "link_list",
+                "panel_read",
+                "workspace_create",
+                "panel_spawn",
+                "link_create",
+                "recipe_apply",
+            ];
+            if payload.contains(&tool) {
+                continue;
+            }
+            for c in result_codes(tool) {
+                assert_eq!(
+                    rebuild(tool, &json!({"result": c})),
+                    Some(json!({"result": c})),
+                    "{tool} must accept {c}"
+                );
+            }
+        }
+        // Payload tools take their table codes beside the payload too.
+        for (tool, c) in [
+            ("workspace_create", "full"),
+            ("panel_spawn", "full"),
+            ("link_create", "cross-workspace"),
+            ("recipe_apply", "full"),
+        ] {
+            assert!(result_codes_has(tool, c));
+            assert_eq!(
+                rebuild(tool, &json!({"result": c})),
+                Some(json!({"result": c}))
+            );
+        }
+    }
+
+    fn result_codes_has(tool: &str, c: &str) -> bool {
+        crate::manager::tools::result_codes(tool).contains(&c)
+    }
+
+    #[test]
+    fn panel_read_of_an_unknown_panel_answers_gone() {
+        assert_eq!(
+            rebuild("panel_read", &json!({"result": "gone"})),
+            Some(json!({"result": "gone"}))
+        );
+        // `ok` is not a bare answer: a read carries its lines.
+        assert_eq!(rebuild("panel_read", &json!({"result": "ok"})), None);
     }
 
     #[test]

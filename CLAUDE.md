@@ -39,7 +39,7 @@ ymux/
 │       ├── git/                # Git pane backend: log/branch/worktree porcelain parsing + commands
 │       ├── ipc_guard.rs        # Per-command origin/label guard (rule 16); no page can invoke a command unguarded (pure)
 │       ├── clipboard_image.rs  # Read a pasted image (or, for macOS right-click Paste, text) off the OS clipboard directly (desktop)
-│       ├── manager/            # Manager agent (rule 21): mod (paths under `~/.ymux/manager`, token env/header, deadlines, caps), mcp_http (loopback MCP server: `authorize`, JSON-RPC, `McpServer`/`StopFlag`), tools (the 22-tool catalog + argument validation), dispatch (call pipeline rate -> validate -> self -> `precheck` -> route; `Waits`, `Pipeline`, `Host` trait), fs_tools (work-root checks, `project_create`, recipe TOML parse/list/get/save, `ensure_manager_dir`), reply (page replies rebuilt field by field, `ActionLog`), launch (`mcp_config_json`, per-agent argv, `state.json`), runtime (commands `manager_start`/`manager_reply`/`manager_set_root`/`manager_get_root`/`manager_chat` + the `Host` over `manager://request`; desktop), instructions.md (written as the manager's CLAUDE.md/AGENTS.md), example_recipe.toml (pure std except runtime.rs)
+│       ├── manager/            # Manager agent (rule 21): mod (paths under `~/.ymux/manager`, token env/header, deadlines, caps), mcp_http (loopback MCP server: `authorize`, JSON-RPC, `McpServer`/`StopFlag`), tools (the 22-tool catalog + argument validation), dispatch (call pipeline rate -> validate -> self -> `precheck` -> route; `Waits`, `Pipeline`, `Host` trait), fs_tools (work-root checks, `project_create`, recipe TOML parse/list/get/save, `ensure_manager_dir`), reply (page replies rebuilt field by field, `ActionLog`), launch (`mcp_config_json`, per-agent argv, `state.json`), runtime (commands `manager_start`/`manager_stop`/`manager_reply`/`manager_set_root`/`manager_get_root`/`manager_chat` + the `Host` over `manager://request`; desktop), instructions.md (written as the manager's CLAUDE.md/AGENTS.md), example_recipe.toml (pure std except runtime.rs)
 │       ├── paste_images.rs     # Save + time-prune pasted clipboard images (pure)
 │       ├── links.rs            # Agent links, backend half: `canvas_last_answer` command (guarded; a pane's last agent answer for the canvas via `remote::chat::last`, independent of `share_chat`) (desktop)
 │       ├── pty/                # PTY session management
@@ -1308,6 +1308,7 @@ Fully automatic by owner decision: no approval prompts. Code is
   by the CLI; the path goes through `fspath::real_path` after the file is
   written, rule 18) and `--allowedTools mcp__ymux`. Codex: `-c
   mcp_servers.ymux.url=...`, `-c mcp_servers.ymux.env_http_headers={...}`,
+  `-c mcp_servers.ymux.tool_timeout_sec=45`,
   `default_tools_approval_mode="approve"` and the bypass flag. A resume uses
   the conversation id kept in `<home>/.ymux/manager/state.json`. The manager's
   folder (`~/.ymux/manager`) holds its generated CLAUDE.md / AGENTS.md
@@ -1336,7 +1337,12 @@ Fully automatic by owner decision: no approval prompts. Code is
   `recipe_apply.project_dir` must be a subfolder of it, `panel_spawn.cwd` may
   be the root itself (`dispatch::precheck`, `fs_tools::inside_work_root`:
   `fsx::canon_with_tail` then `fsx::is_within`, rule 15), else
-  `outside_root`; none set is `no_root`. `canon_with_tail` walks up only past
+  `outside_root`; none set is `no_root`. `panel_spawn.cwd` must also be an
+  EXISTING folder (`invalid` otherwise: a missing one would fall back to the
+  home folder at spawn). The result codes live in one table
+  (`tools::TOOLS[..].codes`): the catalog text, `reply::rebuild` and
+  instructions.md all follow it, and a test reads `managerOps.ts` against it.
+  `canon_with_tail` walks up only past
   a `NotFound` entry: a dangling link, access denied or a file in the path is
   `invalid`, so a link cannot smuggle a path out. The root is re-checked
   against the refused list on every use.
@@ -1344,8 +1350,10 @@ Fully automatic by owner decision: no approval prompts. Code is
   (bypass flags) can write anywhere the owner's account can.
 - **Rails (page side, `managerOps`, counted there because the page owns the
   panels):** at most 24 open manager-created panels and 8 active manager-started
-  chains (`busy`); `panel_close` refuses a dirty editor; no write tool on the
-  manager pane (`link_remove` is refused when either end is the manager pane);
+  chains (answered `full`; `busy` is the call rate, too many waiting calls or
+  a busy target); `panel_close` refuses a dirty editor; no write tool on the
+  manager pane (`link_remove` is refused when either end is the manager pane,
+  `link_start` when one of the panel's links ends at it);
   the Manager workspace cannot be closed or archived; move/resize answer
   `unsupported` in split layout.
 - **A manager never switches the owner's view, and never starts the owner's
@@ -1354,7 +1362,7 @@ Fully automatic by owner decision: no approval prompts. Code is
   open a panel in but the owner never showed is hydrated hidden
   (`HiddenBuilds`); `autoResume.launchPlan` makes a hidden hydrate skip agent
   resume AND the restored `startup_cmd`s, so it shows plain shells until the
-  owner opens it.
+  next app start or a manual resume.
 - **Text stays local.** `manager_chat` serves the manager's own transcript
   through `remote::chat::answer_local`: cleaned, not redacted, never logged,
   never sent to the phone or a webhook. Screen reads (`panel_read`) are the
@@ -1396,7 +1404,7 @@ Measured 2026-12-13 on Windows with `cargo test --no-default-features --lib -p y
 |-------|-------|-----------------|
 | ymux_lib | 1652 pass + 10 ignored on Windows (without `desktop`) | Remote server link (`remote/`: frames and signed strings, P-256 keys + pairing proof, ECDH/HKDF link key and sealing, session authorisation, clip/redact, audit log, engine, conversation pictures (`image` op, `chat/pics.rs`), phone picture uploads (`upload` op, `upload.rs`, `upload_check.rs`), vectors copied from yMux-Server's `fixtures/`), Config model + TOML round-trip, PTY, OSC 7 (incl. `CwdChange` respelling dedupe), shell detect, macOS shell integration, updater, sysmonitor, git log/branch/worktree porcelain (non-ASCII + cross-source path comparison, real-git round-trip), filesystem + text-file commands (`fsx`, `fsops`, `textfile`: EOL/BOM round-trip), command guards (`ipc_guard`), resumable agent sessions (`agent_sessions.rs`, `agent_scan_disk.rs`: resume-argv building, selector stripping, transcript disk scan), agent registry (`agents.rs`), process-tree agent scan (`agent_scan.rs`), Claude Code http-hook settings merge + `y` migration (`agent_hooks.rs`), hook receiver auth/parsing/port choice + live listener (`hook_http.rs`) |
 | ytheme | 9 | Theme TOML round-trip, hex parsing, defaults |
-| ypath | 6 | NFC folding, drive/UNC/verbatim/WSL case rules, POSIX case sensitivity, backslash as a POSIX filename character |
+| ypath | 9 | NFC folding, drive/UNC/verbatim/WSL case rules, POSIX case sensitivity, backslash as a POSIX filename character |
 | _frontend_ | 1757 (138 files) | vitest: remote server page side (`src/remote/`, `RemoteSection`, `logicalLines`), layout tree, pane tabs, agent tree model, file dock (`cwdFollow`, `dockModel`), files pane models, editor models (EOL, close guard, drafts, keymap, headless CM6), git pane models (graph lanes, keys), bottom-anchored prompt, IME, pane status, workspace reorder, drop paths, viewport sync, scrollback, platform shortcut mapping, Settings shortcut list vs. main.ts's keydown handler (`shortcutList.test.ts`) |
 
 The 8 Windows-only `pty::osc7::tests` failures noted in earlier versions of

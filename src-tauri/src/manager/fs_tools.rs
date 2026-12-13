@@ -803,6 +803,24 @@ mod tests {
     }
 
     #[test]
+    fn instructions_document_every_result_code_of_the_table() {
+        use crate::manager::tools::{catalog, result_codes, PIPELINE_CODES};
+        let mut all: Vec<&str> = PIPELINE_CODES.to_vec();
+        for t in catalog().as_array().unwrap() {
+            all.extend(result_codes(t["name"].as_str().unwrap()));
+        }
+        all.extend(["not_local", "not_empty", "io"]);
+        all.sort_unstable();
+        all.dedup();
+        for c in all {
+            assert!(
+                INSTRUCTIONS.contains(&format!("`{c}`")),
+                "instructions.md misses code {c}"
+            );
+        }
+    }
+
+    #[test]
     fn instructions_mention_every_tool_and_stay_short() {
         let cat = crate::manager::tools::catalog();
         let names: Vec<&str> = cat

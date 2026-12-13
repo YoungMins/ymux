@@ -1623,12 +1623,14 @@ export class TerminalPane implements Pane {
   /// Write literal text into the PTY as if the user had typed it — no
   /// trailing newline, so nothing is executed until they press Enter.
   /// Used by the file drag-and-drop handler to insert dropped paths.
-  typeText(text: string): void {
-    if (!this.spawned || !text) return;
+  /// Returns whether anything was written (false: not spawned, or no text).
+  typeText(text: string): boolean {
+    if (!this.spawned || !text) return false;
     void api.writePane(this.id, ENCODER.encode(text)).catch((e) => reportWriteFailure(this.id, e));
     this.opts.onUserAction?.();
     // Text with its Enter is a prompt (a remote send); a menu key is not.
     if (text.length > 1 && text.endsWith("\r") && !text.startsWith("\x1b")) this.lastSentText = text.slice(0, -1);
+    return true;
   }
 
   /// Write what the user typed in another pane (broadcast input). Goes behind

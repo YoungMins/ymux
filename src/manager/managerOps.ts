@@ -49,7 +49,8 @@ export interface HostTerminal {
   screenLogicalText(history?: number): string[];
   pasteText(text: string): boolean;
   pasteFlushed(): Promise<boolean>;
-  typeText(text: string): void;
+  /// False when nothing was written (the pane is not up).
+  typeText(text: string): boolean;
 }
 
 export interface SpawnRequest {
@@ -202,6 +203,7 @@ async function close(host: ManagerHost, id: Uuid): Promise<Result> {
 }
 
 function read(host: ManagerHost, id: Uuid, lines: number): Result {
+  if (!host.isOpen(id)) return { result: "gone" };
   const term = host.terminal(id);
   const status = host.panels().find((p) => p.id === id)?.status ?? "";
   if (!term) return { lines: [], status, menu: false };
@@ -217,7 +219,8 @@ async function type(host: ManagerHost, id: Uuid, text: string, submit: boolean, 
   if (!term) return { result: "gone" };
   if (host.hasAgent(id)) {
     const r = await host.sendToAgent(id, text, submit, notAfterMs);
-    return { result: r === "no-paste" ? "failed" : r };
+    if (r === "no-paste") return FAILED;
+    return { result: r };
   }
   // A plain shell: what is pasted must not act as keys of its own.
   if (CONTROL_NOT_NL_TAB.test(text)) return FAILED;
@@ -228,7 +231,7 @@ async function type(host: ManagerHost, id: Uuid, text: string, submit: boolean, 
   if (!submit) return { result: "pasted" };
   // Past the deadline the backend has answered `timeout`: no Enter.
   if (notAfterMs !== undefined && Date.now() >= notAfterMs) return { result: "pasted" };
-  term.typeText("\r");
+  if (!term.typeText("\r")) return { result: "gone" };
   return { result: "sent" };
 }
 
@@ -257,6 +260,9 @@ function removeLink(host: ManagerHost, id: string): Result {
 }
 
 function startChain(host: ManagerHost, caps: ManagerCaps, id: Uuid, text: string): Result {
+  // A chain reaching the manager's own pane would type into it.
+  const m = host.managerPaneId();
+  if (m !== null && host.links().some((l) => l.from === id && l.to === m)) return { result: "refused" };
   if (!caps.chainRoom((p) => host.chainActive(p))) return { result: "full" };
   const r = host.startChain(id, text);
   if (r === "started") caps.noteChain(id);
@@ -309,7 +315,7 @@ async function applyRecipe(host: ManagerHost, caps: ManagerCaps, a: Args): Promi
     });
     if ("err" in r) {
       for (const s of seeds) await host.closePanel(s);
-      return { result: r.err === "gone" ? "gone" : "failed", workspace, panels: byRole };
+      return { result: r.err, workspace, panels: byRole };
     }
     caps.notePanel(r.id);
     byRole[role.id] = r.id;
@@ -381,8 +387,7 @@ async function run(host: ManagerHost, req: ManagerRequest, caps: ManagerCaps): P
     case "panel_escape": {
       const term = host.terminal(str(a, "panel"));
       if (!term) return { result: "gone" };
-      term.typeText("\x1b");
-      return { result: "ok" };
+      return term.typeText("\x1b") ? { result: "ok" } : { result: "gone" };
     }
     case "link_list":
       return { links: host.links(ws ?? undefined).map(linkEntry) };
