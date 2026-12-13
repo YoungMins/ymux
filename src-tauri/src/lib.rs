@@ -42,6 +42,8 @@ pub mod fsx;
 // registered command starts with its guard (CLAUDE.md rule 16).
 pub mod git;
 pub mod ipc_guard;
+// Manager agent: paths and constants (pure).
+pub mod manager;
 pub mod paste_images;
 pub mod pty;
 // Close-to-tray / quit handshake state machine (pure; wired in `tray`).

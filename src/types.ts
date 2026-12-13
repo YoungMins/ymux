@@ -198,6 +198,15 @@ export interface Config {
   summarizer?: SummarizerConfig;
   /// Webhook destinations; absent in older configs. URL and secret are never here.
   webhooks?: WebhookDestination[];
+  /// Manager agent settings; absent in older configs. `work_root` is backend-owned.
+  manager?: ManagerConfig;
+}
+
+export interface ManagerConfig {
+  agent: string;
+  flags: string;
+  workspace_id: number;
+  work_root: string;
 }
 
 /// Mirror of `ActivityConfig` in `config/model.rs`.

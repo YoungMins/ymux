@@ -49,6 +49,23 @@ pub struct PtyManager {
     // `agent_binding::is_submit`). Memory only; an agy disk guess waits for
     // one (`agent_binding::guess_floor`).
     submits: Mutex<HashMap<Uuid, u64>>,
+    // One-shot env for a single pane's next spawn (the manager pane's
+    // token). Memory only; `Debug` prints keys only.
+    pane_env: Mutex<PaneEnvMap>,
+}
+
+/// `pane id → env for its next spawn`. Its `Debug` hides the values.
+#[derive(Default)]
+struct PaneEnvMap(HashMap<Uuid, Vec<(String, String)>>);
+
+impl std::fmt::Debug for PaneEnvMap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut m = f.debug_map();
+        for (id, env) in &self.0 {
+            m.entry(id, &env.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>());
+        }
+        m.finish()
+    }
 }
 
 impl Default for PtyManager {
@@ -62,6 +79,7 @@ impl Default for PtyManager {
             extra_env: Mutex::new(Vec::new()),
             agent_dirs: Mutex::new(HashMap::new()),
             submits: Mutex::new(HashMap::new()),
+            pane_env: Mutex::new(PaneEnvMap::default()),
         }
     }
 }
@@ -80,6 +98,17 @@ impl PtyManager {
         *self.extra_env.lock() = env;
     }
 
+    /// Set env for `id`'s next spawn only (applied after the extra env and
+    /// before `YMUX_PANE_ID`, consumed by [`Self::take_pane_env`]).
+    pub fn set_pane_env(&self, id: Uuid, env: Vec<(String, String)>) {
+        self.pane_env.lock().0.insert(id, env);
+    }
+
+    /// Take (and forget) the one-shot env set for `id`; empty if none.
+    pub fn take_pane_env(&self, id: Uuid) -> Vec<(String, String)> {
+        self.pane_env.lock().0.remove(&id).unwrap_or_default()
+    }
+
     pub fn spawn(
         &self,
         spec: &PaneSpec,
@@ -87,7 +116,10 @@ impl PtyManager {
         size: PtySize,
         remove_env: &[&str],
     ) -> YmuxResult<SpawnedPane> {
-        let extra = self.extra_env.lock().clone();
+        let mut extra = self.extra_env.lock().clone();
+        // The one-shot pane env rides at the end of the extras, so it comes
+        // after them in the child's environment and before `YMUX_PANE_ID`.
+        extra.extend(self.take_pane_env(spec.id));
         // The layers mirror `PtySession::spawn`'s order: profile env, pane
         // env (which carries the account's variables), then manager extras.
         let dirs = crate::accounts::agent_dirs(
@@ -265,5 +297,18 @@ mod tests {
         assert!(mgr.cwd_for(spec.id).is_none());
         assert!(!mgr.pids_snapshot().contains_key(&spec.id));
         assert!(mgr.agent_dirs(spec.id).is_none());
+    }
+
+    #[test]
+    fn pane_env_is_one_shot() {
+        let mgr = PtyManager::default();
+        let id = Uuid::new_v4();
+        mgr.set_pane_env(id, vec![("A".into(), "1".into())]);
+        assert!(mgr.take_pane_env(Uuid::new_v4()).is_empty());
+        assert_eq!(
+            mgr.take_pane_env(id),
+            vec![("A".to_string(), "1".to_string())]
+        );
+        assert!(mgr.take_pane_env(id).is_empty());
     }
 }
