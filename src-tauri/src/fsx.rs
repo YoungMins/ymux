@@ -163,19 +163,38 @@ pub fn is_refused_root(root: &Path, home: Option<&Path>, folders: &[PathBuf]) ->
 /// Canonicalise the deepest existing ancestor of `p` and append the part that
 /// does not exist yet (no filesystem call is made for the missing tail). The
 /// verbatim `\\?\` prefix is dropped (`fspath::strip_verbatim`), so the answer
-/// compares with [`is_within`]. `None` when nothing on the path exists, or the
-/// missing tail holds a `..` (it could not be folded without a syscall).
+/// compares with [`is_within`].
+///
+/// `None` when: `p` is relative; nothing on the path exists; the missing tail
+/// holds a `..`; or an entry that *does* exist cannot be canonicalised (a
+/// dangling link or junction, access denied, a loop, a file in the middle).
+/// Only an entry that is absent (`NotFound` from both `canonicalize` and
+/// `symlink_metadata`) is walked past.
 pub fn canon_with_tail(p: &Path) -> Option<PathBuf> {
+    use std::io::ErrorKind;
     use std::path::Component;
+    if !p.is_absolute() {
+        return None;
+    }
     let mut tail: Vec<std::ffi::OsString> = Vec::new();
     let mut cur = p;
     loop {
-        if let Ok(c) = std::fs::canonicalize(cur) {
-            let mut out = crate::fspath::strip_verbatim(&c);
-            for t in tail.iter().rev() {
-                out.push(t);
+        match std::fs::canonicalize(cur) {
+            Ok(c) => {
+                let mut out = crate::fspath::strip_verbatim(&c);
+                for t in tail.iter().rev() {
+                    out.push(t);
+                }
+                return Some(out);
             }
-            return Some(out);
+            Err(e) if e.kind() == ErrorKind::NotFound => {
+                match std::fs::symlink_metadata(cur) {
+                    Err(m) if m.kind() == ErrorKind::NotFound => {}
+                    // Present but not resolvable, or any other error.
+                    _ => return None,
+                }
+            }
+            Err(_) => return None,
         }
         let name = cur.file_name()?;
         match Path::new(name).components().next() {

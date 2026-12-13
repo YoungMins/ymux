@@ -79,7 +79,32 @@ fn check_spelling(raw: &str) -> Result<(), &'static str> {
     if p.components().any(|c| matches!(c, Component::ParentDir)) {
         return Err("invalid");
     }
+    // Windows: a `:` after the drive prefix is an alternate data stream.
+    if cfg!(windows) {
+        let rest = match raw.as_bytes() {
+            [d, b':', ..] if d.is_ascii_alphabetic() => &raw[2..],
+            _ => raw,
+        };
+        if rest.contains(':') {
+            return Err("invalid");
+        }
+    }
     Ok(())
+}
+
+/// The folders `check_work_root` is given in the app: Downloads, Desktop,
+/// Documents, canonical, plus the canonical home.
+fn default_broad() -> (Option<PathBuf>, Vec<PathBuf>) {
+    let canon = |p: Option<PathBuf>| p.map(|p| canon_plain(&p).unwrap_or(p));
+    let broad = [
+        dirs::download_dir(),
+        dirs::desktop_dir(),
+        dirs::document_dir(),
+    ]
+    .into_iter()
+    .filter_map(canon)
+    .collect();
+    (canon(dirs::home_dir()), broad)
 }
 
 fn canon_plain(p: &Path) -> Option<PathBuf> {
@@ -122,6 +147,11 @@ pub fn inside_work_root(work_root: &str, path: &str) -> Result<PathBuf, &'static
     }
     check_spelling(path)?;
     let root = canon_plain(Path::new(work_root)).ok_or("no_root")?;
+    // The stored root may since have been swapped for a link to somewhere broad.
+    let (home, broad) = default_broad();
+    if crate::fsx::is_refused_root(&root, home.as_deref(), &broad) {
+        return Err("no_root");
+    }
     let cand = crate::fsx::canon_with_tail(Path::new(path)).ok_or("invalid")?;
     if crate::fsx::is_within(&root.to_string_lossy(), &cand.to_string_lossy()) {
         Ok(cand)
@@ -131,6 +161,11 @@ pub fn inside_work_root(work_root: &str, path: &str) -> Result<PathBuf, &'static
 }
 
 /// Create (or adopt) a project folder inside the work root.
+///
+/// The guarantee is that nothing is run or returned outside the root: the
+/// folder is re-resolved after creation and refused if it landed elsewhere.
+/// A link swapped in between the check and `create_dir_all` (TOCTOU) can still
+/// make an empty folder appear outside; it is never returned or used.
 pub fn project_create(
     work_root: &str,
     path: &str,
@@ -163,6 +198,10 @@ pub fn project_create(
     if git && !real.join(".git").exists() {
         let _ = std::process::Command::new("git")
             .args(["-c", "core.fsmonitor=false", "init"])
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_CONFIG_GLOBAL")
+            .env_remove("GIT_CONFIG_SYSTEM")
             .current_dir(&real)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
@@ -305,6 +344,11 @@ fn validate_recipe(r: &Recipe) -> Result<(), String> {
     Ok(())
 }
 
+/// A regular file, not a link (links in `recipes/` are never followed).
+fn is_plain_file(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_file())
+}
+
 fn recipe_file(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{name}.toml"))
 }
@@ -318,7 +362,7 @@ pub fn recipe_list(dir: &Path) -> Vec<Value> {
     let mut out: Vec<(String, Value)> = Vec::new();
     for e in rd.flatten() {
         let path = e.path();
-        if path.extension().and_then(|x| x.to_str()) != Some("toml") || !path.is_file() {
+        if path.extension().and_then(|x| x.to_str()) != Some("toml") || !is_plain_file(&path) {
             continue;
         }
         let Some(stem) = path
@@ -350,7 +394,11 @@ pub fn recipe_get(dir: &Path, name: &str) -> Result<String, &'static str> {
     if !valid_recipe_name(name) {
         return Err("invalid");
     }
-    std::fs::read_to_string(recipe_file(dir, name)).map_err(|_| "gone")
+    let f = recipe_file(dir, name);
+    if !is_plain_file(&f) {
+        return Err("gone");
+    }
+    std::fs::read_to_string(f).map_err(|_| "gone")
 }
 
 /// Validate then write recipe `name`; the TOML's own `name` must match.
@@ -561,6 +609,53 @@ mod tests {
     }
 
     #[test]
+    fn dangling_link_is_not_walked_past() {
+        let t = tempfile::tempdir().unwrap();
+        let w = t.path().join("W");
+        let gone = t.path().join("gone");
+        fs::create_dir_all(&w).unwrap();
+        fs::create_dir_all(&gone).unwrap();
+        if !make_link(&w.join("lnk"), &gone) {
+            eprintln!("skipped: cannot create a directory link");
+            return;
+        }
+        fs::remove_dir(&gone).unwrap();
+        let ws = s(&w);
+        let p = s(&w.join("lnk").join("p"));
+        assert!(inside_work_root(&ws, &p).is_err());
+        assert!(project_create(&ws, &p, false, false).is_err());
+        assert!(!gone.exists());
+        // A plain missing path in the root is still fine.
+        assert!(inside_work_root(&ws, &s(&w.join("x").join("p"))).is_ok());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn alternate_data_streams_are_refused() {
+        let t = tempfile::tempdir().unwrap();
+        let ws = s(t.path());
+        let p = s(&t.path().join("a:stream"));
+        assert_eq!(inside_work_root(&ws, &p), Err("invalid"));
+    }
+
+    #[test]
+    fn recipe_links_are_not_followed() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path().join("recipes");
+        let real = t.path().join("real");
+        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir_all(&real).unwrap();
+        fs::write(real.join("x.toml"), EXAMPLE_RECIPE).unwrap();
+        // A directory link named like a recipe file stands in for a link.
+        if !make_link(&dir.join("x.toml"), &real) {
+            eprintln!("skipped: cannot create a directory link");
+            return;
+        }
+        assert_eq!(recipe_get(&dir, "x"), Err("gone"));
+        assert!(recipe_list(&dir).is_empty());
+    }
+
+    #[test]
     fn project_create_adopt_and_git() {
         let t = tempfile::tempdir().unwrap();
         let w = t.path().join("W");
@@ -733,7 +828,11 @@ mod tests {
             "gone",
             "refused",
         ] {
-            assert!(INSTRUCTIONS.contains(c), "instructions.md misses code {c}");
+            let quoted = format!("`{c}`");
+            assert!(
+                INSTRUCTIONS.contains(&quoted),
+                "instructions.md misses code {c}"
+            );
         }
         assert!(INSTRUCTIONS.lines().count() <= 120);
     }

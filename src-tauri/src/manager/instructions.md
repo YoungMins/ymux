@@ -54,11 +54,11 @@ Projects and recipes
 - `invalid`: an argument is malformed (bad path, name or recipe).
 - `not_local`: network and device paths are refused.
 - `not_empty`: the project folder has files; pass `adopt` to use it anyway.
-- `busy`: too many calls or open panels or chains; wait and retry.
+- `busy`: too many calls in the last 10 seconds (call rate only); wait and retry.
 - `timeout`: yMux did not answer in time; the effect is unknown, check with a list tool.
 - `stopped`: yMux is shutting the manager down.
 - `self`: the call would act on your own pane.
-- `full`: a limit was reached (panels, chains).
+- `full`: a count limit was reached (24 open panels you created, or 8 active chains); close or stop something first.
 - `unsaved`: the editor has unsaved changes and was not closed.
 - `unsupported`: the panel or agent cannot do that.
 - `gone`: the workspace, panel, link or recipe does not exist (any more).
