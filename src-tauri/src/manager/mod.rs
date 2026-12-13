@@ -1,6 +1,8 @@
 //! Manager agent: an agent CLI pane that drives the other panes through an
 //! MCP server. This module holds the pure pieces shared by the rest.
 
+pub mod mcp_http;
+
 use std::path::{Path, PathBuf};
 
 /// Env var carrying the per-run token, set only in the manager pane.
