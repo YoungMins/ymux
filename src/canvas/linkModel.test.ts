@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { linkRefusal, outgoing, patchLink, withLink, withoutLink } from "./linkModel";
+import { linkRefusal, outgoing, patchLink, startBlocker, withLink, withoutLink } from "./linkModel";
 
 describe("linkModel", () => {
   it("refuses_self_duplicate_and_non_terminal", () => {
@@ -23,6 +23,17 @@ describe("linkModel", () => {
   it("without_link_removes_by_id", () => {
     const l = withLink(withLink([], "a", "b", "L1"), "b", "a", "L2");
     expect(withoutLink(l, "L1").map((x) => x.id)).toEqual(["L2"]);
+  });
+
+  it("start_blocker_names_the_missing_piece", () => {
+    const links = withLink([], "a", "b", "L1");
+    expect(startBlocker(true, links, "a")).toBeNull();
+    // Only an incoming arrow (b <- a): b has nothing to start along.
+    expect(startBlocker(true, links, "b")).toBe("no-link");
+    expect(startBlocker(false, links, "b")).toBe("no-link");
+    expect(startBlocker(false, links, "a")).toBe("no-agent");
+    const off = patchLink(links, "L1", { enabled: false });
+    expect(startBlocker(true, off, "a")).toBe("no-link");
   });
 
   it("instruction_is_trimmed_and_clipped_by_code_point", () => {

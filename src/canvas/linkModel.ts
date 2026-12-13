@@ -47,6 +47,12 @@ export function patchLink(
   });
 }
 
+/** Why "start conversation" is unavailable for `paneId`, or null when it can start. */
+export function startBlocker(hasAgent: boolean, links: readonly AgentLink[], paneId: Uuid): "no-link" | "no-agent" | null {
+  if (outgoing(links, paneId).length === 0) return "no-link";
+  return hasAgent ? null : "no-agent";
+}
+
 export function outgoing(links: readonly AgentLink[], paneId: Uuid): AgentLink[] {
   return links.filter((l) => l.enabled && l.from === paneId);
 }

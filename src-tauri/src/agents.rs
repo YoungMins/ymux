@@ -77,6 +77,11 @@ impl HookEvent {
     }
 }
 
+/// How many consecutive scans after a `SessionEnd` may still find the agent
+/// process before it is taken for a NEW session rather than a CLI that is
+/// shutting down (a scan runs every 2 s; a quitting CLI is gone well within).
+const ENDED_GRACE_SCANS: u8 = 3;
+
 #[derive(Debug, Default)]
 struct PaneState {
     agents: PaneAgents,
@@ -84,8 +89,11 @@ struct PaneState {
     /// the agent exited.
     process_seen: bool,
     /// A hook reported `SessionEnd`: don't resurrect a process lead from a
-    /// CLI that is still shutting down. Cleared by the next hook event.
+    /// CLI that is still shutting down. Cleared by the next hook event, or
+    /// when the process outlives `ENDED_GRACE_SCANS` scans (a new session).
     ended: bool,
+    /// Scans that found the process while `ended` (see `ENDED_GRACE_SCANS`).
+    ended_scans: u8,
     /// The agent's own session id, as the last hook for this pane reported
     /// it. Empty until a hook arrives — the process scan cannot know it, and
     /// `crate::agent_sessions` falls back to reading the CLI's transcripts.
@@ -144,6 +152,7 @@ impl AgentRegistry {
         let st = self.panes.entry(ev.pane_id).or_default();
         // Any hook other than SessionEnd means a live session again.
         st.ended = ev.event == "SessionEnd";
+        st.ended_scans = 0;
         // Every hook carries the id; keep the newest non-empty one. A
         // `/clear` or a fresh `claude` in the same pane arrives as a new
         // `SessionStart` with a new id, and overwriting is exactly right —
@@ -236,7 +245,15 @@ impl AgentRegistry {
             let st = self.panes.entry(*id).or_default();
             st.process_seen = true;
             if st.ended {
-                continue;
+                // A process still found after the grace is a new session
+                // (`/clear`, `/resume`, a quick relaunch): it sends no hook
+                // until its first prompt, so without this the pane would
+                // have no agent at all until then.
+                st.ended_scans = st.ended_scans.saturating_add(1);
+                if st.ended_scans < ENDED_GRACE_SCANS {
+                    continue;
+                }
+                st.ended = false;
             }
             match &mut st.agents.lead {
                 None => {
@@ -517,6 +534,48 @@ mod tests {
         // A new session in the same pane shows up again.
         reg.apply_hook(&ev(p, "SessionStart"));
         assert!(reg.snapshot().contains_key(&p));
+    }
+
+    #[test]
+    fn a_process_that_outlives_session_end_gets_a_process_lead_again() {
+        // `/clear`, `/resume` or a quick `claude` after an exit: SessionEnd
+        // arrives, the process never goes away between two scans, and the new
+        // session sends no hook until its first prompt (rule 13: no
+        // SessionStart over http). The pane must not stay lead-less.
+        let p = Uuid::new_v4();
+        let mut reg = AgentRegistry::default();
+        reg.apply_hook(&ev(p, "SessionStart"));
+        reg.apply_scan(&set(&[p]), &found(&[(p, "claude")]));
+        reg.apply_hook(&ev(p, "SessionEnd"));
+        for _ in 0..ENDED_GRACE_SCANS - 1 {
+            reg.apply_scan(&set(&[p]), &found(&[(p, "claude")]));
+            assert!(!reg.snapshot().contains_key(&p), "still shutting down");
+        }
+        assert!(reg.apply_scan(&set(&[p]), &found(&[(p, "claude")])));
+        let l = lead(&reg, p);
+        assert_eq!(
+            (l.kind.as_str(), l.source),
+            ("claude", AgentSource::Process)
+        );
+        // The first hook of the new session takes the lead over as usual.
+        reg.apply_hook(&ev(p, "UserPromptSubmit"));
+        assert_eq!(lead(&reg, p).source, AgentSource::Hook);
+    }
+
+    #[test]
+    fn the_session_end_grace_restarts_with_every_session_end() {
+        let p = Uuid::new_v4();
+        let mut reg = AgentRegistry::default();
+        reg.apply_hook(&ev(p, "SessionStart"));
+        reg.apply_scan(&set(&[p]), &found(&[(p, "claude")]));
+        reg.apply_hook(&ev(p, "SessionEnd"));
+        reg.apply_scan(&set(&[p]), &found(&[(p, "claude")]));
+        reg.apply_hook(&ev(p, "SessionStart"));
+        reg.apply_hook(&ev(p, "SessionEnd"));
+        for _ in 0..ENDED_GRACE_SCANS - 1 {
+            reg.apply_scan(&set(&[p]), &found(&[(p, "claude")]));
+        }
+        assert!(!reg.snapshot().contains_key(&p));
     }
 
     #[test]

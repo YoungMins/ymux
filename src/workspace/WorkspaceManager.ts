@@ -155,7 +155,7 @@ import { mountLinkLayer } from "../canvas/LinkLayer";
 import type { LinkLog } from "../canvas/linkLog";
 import { wireLinks, type LinkControl } from "../canvas/linkWiring";
 import { LinkRouter, type LinkView } from "../canvas/linkRouter";
-import { linkRefusal, outgoing, patchLink, withLink, withoutLink, type LinkRefusal } from "../canvas/linkModel";
+import { linkRefusal, outgoing, patchLink, startBlocker, withLink, withoutLink, type LinkRefusal } from "../canvas/linkModel";
 import { registerPanelMenu } from "../canvas/panelMenu";
 import type { AgentLink } from "../types";
 import { agyTurnEnded, claudeTurnEnds, codexTurnEnded } from "../canvas/turnEnd";
@@ -331,18 +331,19 @@ export class WorkspaceManager {
       const off = mountLinkLayer(canvas, wsId, this);
       canvas.onDispose(off);
     });
-    registerPanelMenu((id) =>
-      this.findPaneById(id) instanceof TerminalPane
-        ? [
-            {
-              label: t("links.start"),
-              disabled: !this.canStartLinkConversation(id),
-              onSelect: () => void this.startLinkConversation(id),
-            },
-            { label: t("links.stopAll"), onSelect: () => this.stopAllLinks() },
-          ]
-        : [],
-    );
+    registerPanelMenu((id) => {
+      if (!(this.findPaneById(id) instanceof TerminalPane)) return [];
+      const blocker = this.linkStartBlocker(id);
+      return [
+        {
+          label: t("links.start"),
+          disabled: blocker !== null,
+          ...(blocker ? { title: t(blocker === "no-link" ? "links.startNoLink" : "links.startNoAgent") } : {}),
+          onSelect: () => void this.startLinkConversation(id),
+        },
+        { label: t("links.stopAll"), onSelect: () => this.stopAllLinks() },
+      ];
+    });
     setAccountsList(config.accounts ?? []);
     // The AUTO badge (and its answer log) lives in the title row.
     onAutoContinueChange(() => this.refreshAccountTitles());
@@ -3322,7 +3323,12 @@ export class WorkspaceManager {
   }
 
   canStartLinkConversation(paneId: Uuid): boolean {
-    return !!this._agents[paneId]?.lead && this.linksOfPane(paneId).some((l) => l.enabled && l.from === paneId);
+    return this.linkStartBlocker(paneId) === null;
+  }
+
+  /// Why the menu's start item is greyed out (null: it is not).
+  linkStartBlocker(paneId: Uuid): "no-link" | "no-agent" | null {
+    return startBlocker(!!this._agents[paneId]?.lead, this.linksOfPane(paneId), paneId);
   }
 
   async startLinkConversation(paneId: Uuid): Promise<void> {
