@@ -3,6 +3,7 @@
 
 pub mod fs_tools;
 pub mod mcp_http;
+pub mod reply;
 pub mod tools;
 
 use std::path::{Path, PathBuf};
