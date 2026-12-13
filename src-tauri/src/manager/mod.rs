@@ -4,6 +4,8 @@
 pub mod dispatch;
 pub mod fs_tools;
 pub mod launch;
+#[cfg(test)]
+mod live_tests;
 pub mod mcp_http;
 pub mod reply;
 pub mod tools;
