@@ -961,6 +961,27 @@ body,
   border-color: var(--accent);
 }
 
+.workspace-bar__star-btn {
+  background: transparent;
+  color: var(--fg-muted);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 0 6px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.workspace-bar__star-btn:hover,
+.workspace-bar__star-btn:focus-visible {
+  border-color: var(--accent);
+  color: var(--fg);
+}
+
 /* ── Command Palette ─────────────────────────────────────────────────────── */
 
 .palette-backdrop {

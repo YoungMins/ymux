@@ -2,6 +2,7 @@ import type { DetectedAgent, ShellProfile } from "../types";
 import type { WorkspaceManager } from "./WorkspaceManager";
 import { api } from "../ipc/bridge";
 import { mountSettings } from "../settings/SettingsOverlay";
+import { STAR_URL } from "./starLink";
 import { isWorkspacePanelCollapsed, PANEL_TOGGLED_EVENT, toggleWorkspacePanel } from "./WorkspacePanel";
 import { t, onLangChange } from "../i18n/i18n";
 import { toggleSidePanel } from "../sidepanel/SidePanel";
@@ -309,6 +310,23 @@ export function mountWorkspaceBar(
   });
   bar.appendChild(ghBtn);
 
+  const starBtn = document.createElement("button");
+  starBtn.className = "workspace-bar__star-btn";
+  starBtn.type = "button";
+  const starLabel = document.createElement("span");
+  starBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>`;
+  starBtn.appendChild(starLabel);
+  const refreshStar = () => {
+    starLabel.textContent = t("workspace.star");
+    starBtn.title = t("workspace.starTitle");
+    starBtn.setAttribute("aria-label", t("workspace.starTitle"));
+  };
+  refreshStar();
+  starBtn.addEventListener("click", () => {
+    void api.openUrl(STAR_URL).catch((e) => console.warn("openUrl failed:", e));
+  });
+  bar.appendChild(starBtn);
+
   const cleanupHelp = mountSettings(bar, manager);
 
   host.appendChild(bar);
@@ -323,6 +341,7 @@ export function mountWorkspaceBar(
     browserBtn.textContent = t("workspace.addBrowser");
     browserBtn.title = t("workspace.addBrowserTitle");
     kofiBtn.title = t("workspace.supportTitle");
+    refreshStar();
     dockBtn.title = t("sidepanel.toggle");
     dockBtn.setAttribute("aria-label", t("sidepanel.toggle"));
   });
