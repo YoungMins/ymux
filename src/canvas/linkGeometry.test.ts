@@ -49,6 +49,11 @@ describe("link geometry", () => {
     expect(badgeText({ rounds: 3, state: "idle" }, 10)).toBe("3/10");
   });
 
+  it("badge_shows_infinity_for_unlimited_rounds", () => {
+    expect(badgeText({ rounds: 3, state: "idle" }, 0)).toBe("3/∞");
+    expect(badgeText({ rounds: 3, state: "idle" }, 0, true)).toBe("3/∞ ✎");
+  });
+
   it("badge_marks_an_instruction", () => {
     expect(badgeText({ rounds: 3, state: "idle" }, 10)).toBe("3/10");
     expect(badgeText({ rounds: 3, state: "idle" }, 10, true)).toBe("3/10 ✎");

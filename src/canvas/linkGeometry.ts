@@ -69,5 +69,5 @@ export function badgePoint(a: Pt, b: Pt, sa: Side = "right", sb: Side = "left"):
 }
 
 export function badgeText(v: LinkView, max: number, hasInstruction = false): string {
-  return `${v.rounds}/${max}${hasInstruction ? " ✎" : ""}`;
+  return `${v.rounds}/${max === 0 ? "∞" : max}${hasInstruction ? " ✎" : ""}`;
 }

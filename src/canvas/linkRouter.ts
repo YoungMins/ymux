@@ -2,7 +2,7 @@
 // A chain exists only after start(); every hop needs an explicit `yes`.
 import type { AgentLink, LastAnswerReply, Uuid } from "../types";
 import { chainLabels, cleanLabel, uniqueLabel } from "./linkLabels";
-import { outgoing } from "./linkModel";
+import { outgoing, UNLIMITED_ROUNDS } from "./linkModel";
 import { parseReply, stripReplyLine, withRules, wrapDelivery } from "./linkProtocol";
 
 export type LinkState = "idle" | "in-flight" | "capped" | "no-answer" | "waiting-session" | "stopped";
@@ -258,7 +258,7 @@ export class LinkRouter {
     for (const l of candidates) {
       if (chain.left.has(l.to)) continue;
       const v = this.view(l.id);
-      if (v.rounds >= l.max_rounds) {
+      if (l.max_rounds !== UNLIMITED_ROUNDS && v.rounds >= l.max_rounds) {
         this.setView(l.id, { state: "capped" });
         capped = true;
         continue;

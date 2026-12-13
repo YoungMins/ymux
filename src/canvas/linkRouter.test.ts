@@ -124,6 +124,25 @@ describe("LinkRouter", () => {
     expect(r.view("L2").rounds).toBe(2);
     expect(r.inChain("A") || r.inChain("B")).toBe(false);
   });
+  it("max_rounds_0_is_never_capped", () => {
+    links = patchLink(patchLink(links, "L1", { max_rounds: 0 }), "L2", { max_rounds: 0 });
+    let t = 100;
+    const s = r.start("A", "Go", links);
+    r.delivered(s.tag, true, t);
+    for (let i = 0; i < 250; i++) {
+      const pane = i % 2 === 0 ? "A" : "B";
+      r.turnEnded(pane, links);
+      t += 10;
+      const o = r.answer(pane, ans("x\n[ymux-reply: yes]", t), links, () => pane);
+      expect(o.kind).toBe("deliver");
+      for (const d of deliveries(o)) { t += 10; r.delivered(d.tag, true, t); }
+    }
+    expect(r.view("L1").rounds).toBe(125);
+    expect(r.view("L1").state).toBe("idle");
+    // The other stop reasons still apply.
+    r.turnEnded("A", links);
+    expect(r.answer("A", ans("x\n[ymux-reply: no]", t + 10), links, () => "A")).toEqual({ kind: "stop", reason: "no" });
+  });
   it("disabled_link_does_not_forward", () => {
     const off = patchLink(links, "L1", { enabled: false });
     const s = r.start("A", "Go", off);

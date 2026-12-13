@@ -252,7 +252,7 @@ per workspace and need Claude Code, Codex or Antigravity CLI (`agy`) in both pan
 - **Choose the recipient.** `[ymux-reply: yes to="A, B"]` sends only to the
   named peers (names are the panes' titles); no match stops the chain
   ("Stopped: the agent named no linked agent").
-- **Limits.** Each link has a round limit (default 10, up to 99).
+- **Limits.** Each link has a round limit (default 10; tick "Unlimited rounds" in the link's popover for no cap, shown as `n/∞`).
 - **Instruction.** Each link can carry an instruction (up to 500 characters),
   sent with every delivery along that link, not with the opening prompt.
 - **Codex turn end.** It is read exactly from Codex's own session log; the

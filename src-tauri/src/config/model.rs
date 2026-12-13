@@ -656,6 +656,8 @@ pub struct AgentLink {
     pub id: Uuid,
     pub from: Uuid,
     pub to: Uuid,
+    /// Rounds per direction; 0 = no cap (a stored 0 must survive a reload,
+    /// so the default applies only to a MISSING key).
     #[serde(default = "default_max_rounds")]
     pub max_rounds: u32,
     #[serde(default = "default_true")]
@@ -3266,6 +3268,18 @@ shell = "cmd"
         .unwrap();
         assert!(cfg.workspaces[0].panels.is_empty() && cfg.workspaces[0].links.is_empty());
         assert_eq!(cfg.workspaces[0].view.zoom, 1.0);
+    }
+
+    #[test]
+    fn agent_link_unlimited_rounds_survive_toml() {
+        let mut ws = canvas_ws();
+        ws.links[0].max_rounds = 0;
+        let cfg = Config {
+            workspaces: vec![ws],
+            ..Default::default()
+        };
+        let back: Config = toml::from_str(&toml::to_string_pretty(&cfg).unwrap()).unwrap();
+        assert_eq!(back.workspaces[0].links[0].max_rounds, 0);
     }
 
     #[test]

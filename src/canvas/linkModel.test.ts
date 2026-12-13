@@ -14,8 +14,13 @@ describe("linkModel", () => {
     let l = withLink(withLink([], "a", "b", "L1"), "b", "a", "L2");
     expect(l[0]).toEqual({ id: "L1", from: "a", to: "b", max_rounds: 10, enabled: true });
     l = patchLink(l, "L1", { max_rounds: 0, enabled: false });
-    expect(l[0]).toMatchObject({ max_rounds: 1, enabled: false });
-    expect(patchLink(l, "L1", { max_rounds: 500 })[0].max_rounds).toBe(99);
+    // 0 = unlimited; negatives and fractions still clamp / round.
+    expect(l[0]).toMatchObject({ max_rounds: 0, enabled: false });
+    expect(patchLink(l, "L1", { max_rounds: -4 })[0].max_rounds).toBe(1);
+    expect(patchLink(l, "L1", { max_rounds: 0.4 })[0].max_rounds).toBe(0);
+    expect(patchLink(l, "L1", { max_rounds: 500 })[0].max_rounds).toBe(500);
+    expect(patchLink(l, "L1", { max_rounds: 5_000_000 })[0].max_rounds).toBe(1_000_000);
+    expect(patchLink(l, "L1", { max_rounds: Number.NaN })[0].max_rounds).toBe(0);
     expect(patchLink(l, "L1", { max_rounds: 2.6 })[0].max_rounds).toBe(3);
     expect(outgoing(l, "a")).toEqual([]);
     expect(outgoing(l, "b").map((x) => x.id)).toEqual(["L2"]);

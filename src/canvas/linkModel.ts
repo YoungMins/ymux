@@ -2,7 +2,9 @@
 import type { AgentLink, Uuid } from "../types";
 
 export const DEFAULT_MAX_ROUNDS = 10;
-export const MAX_ROUNDS_LIMIT = 99;
+/** `max_rounds` of 0 means no cap; any other value is clamped to 1..=MAX_ROUNDS_LIMIT. */
+export const UNLIMITED_ROUNDS = 0;
+export const MAX_ROUNDS_LIMIT = 1_000_000;
 export const INSTRUCTION_MAX = 500;
 
 export type LinkRefusal = "self" | "duplicate" | "not-terminal";
@@ -37,8 +39,9 @@ export function patchLink(
     if (l.id !== id) return l;
     const next = { ...l };
     if (patch.enabled !== undefined) next.enabled = patch.enabled;
-    if (patch.max_rounds !== undefined) {
-      next.max_rounds = Math.min(MAX_ROUNDS_LIMIT, Math.max(1, Math.round(patch.max_rounds)));
+    if (patch.max_rounds !== undefined && Number.isFinite(patch.max_rounds)) {
+      const n = Math.round(patch.max_rounds);
+      next.max_rounds = n === UNLIMITED_ROUNDS ? UNLIMITED_ROUNDS : Math.min(MAX_ROUNDS_LIMIT, Math.max(1, n));
     }
     if (patch.instruction !== undefined) {
       next.instruction = [...patch.instruction.trim()].slice(0, INSTRUCTION_MAX).join("");

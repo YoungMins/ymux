@@ -7,7 +7,7 @@ import { followPointer, swallowNextClick } from "../ui/pointerDrag";
 import { showToast } from "../ui/Toast";
 import type { WorkspaceManager } from "../workspace/WorkspaceManager";
 import type { AgentLink } from "../types";
-import { INSTRUCTION_MAX, type LinkRefusal } from "./linkModel";
+import { DEFAULT_MAX_ROUNDS, INSTRUCTION_MAX, MAX_ROUNDS_LIMIT, UNLIMITED_ROUNDS, type LinkRefusal } from "./linkModel";
 import type { LinkState } from "./linkRouter";
 import { OPPOSITE, badgePoint, badgeText, linkAnchors, linkPath, type Pt, type Side } from "./linkGeometry";
 import type { WorkspaceCanvas } from "./WorkspaceCanvas";
@@ -295,14 +295,28 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
     const max = document.createElement("input");
     max.type = "number";
     max.min = "1";
-    max.max = "99";
-    max.value = String(link.max_rounds);
+    max.max = String(MAX_ROUNDS_LIMIT);
+    const unlimited = document.createElement("input");
+    unlimited.type = "checkbox";
+    const shownRounds = (): number => manager.linksOf(wsId).find((l) => l.id === id)?.max_rounds ?? link.max_rounds;
+    const syncRounds = (): void => {
+      const n = shownRounds();
+      unlimited.checked = n === UNLIMITED_ROUNDS;
+      max.disabled = unlimited.checked;
+      max.value = String(n === UNLIMITED_ROUNDS ? DEFAULT_MAX_ROUNDS : n);
+    };
+    syncRounds();
     max.addEventListener("change", () => {
       const n = Number.parseInt(max.value, 10);
-      if (Number.isFinite(n)) manager.updateLink(id, { max_rounds: n });
-      max.value = String(manager.linksOf(wsId).find((l) => l.id === id)?.max_rounds ?? link.max_rounds);
+      if (Number.isFinite(n) && n >= 1) manager.updateLink(id, { max_rounds: n });
+      syncRounds();
+    });
+    unlimited.addEventListener("change", () => {
+      manager.updateLink(id, { max_rounds: unlimited.checked ? UNLIMITED_ROUNDS : Math.max(1, Number.parseInt(max.value, 10) || DEFAULT_MAX_ROUNDS) });
+      syncRounds();
     });
     row(t("links.maxRounds"), max);
+    row(t("links.unlimited"), unlimited);
     const ta = document.createElement("textarea");
     ta.className = "link-popover__instruction";
     ta.maxLength = INSTRUCTION_MAX;

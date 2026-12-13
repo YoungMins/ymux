@@ -97,7 +97,7 @@ instruction = "What this role does (at most 500 characters)."
 from = "planner"     # a role id
 to = "reviewer"      # another role id
 instruction = "What is handed over (at most 500 characters)."
-max_rounds = 0       # 0 = default
+max_rounds = 0       # 0 = default (10); a recipe cannot set unlimited
 ```
 
 `recipe_apply` needs a project folder inside the work folder; create it first

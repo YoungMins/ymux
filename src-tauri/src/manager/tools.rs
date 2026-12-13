@@ -264,7 +264,12 @@ static TOOLS: &[Tool] = &[
                 false,
                 "Instruction line, up to 500 chars",
             ),
-            f("max_rounds", Kind::Int(1, 50), false, "Round limit, 1..50"),
+            f(
+                "max_rounds",
+                Kind::Int(0, 1_000_000),
+                false,
+                "Round limit per direction, 1..1000000; 0 = unlimited (default 10)",
+            ),
         ],
     ),
     tool(
@@ -666,9 +671,19 @@ mod tests {
             Err("invalid")
         );
         assert_eq!(
-            validate("link_create", &json!({"from":P1,"to":P2,"max_rounds":51})),
+            validate(
+                "link_create",
+                &json!({"from":P1,"to":P2,"max_rounds":1_000_001})
+            ),
             Err("invalid")
         );
+        // 0 = unlimited, and anything up to the page's own cap is fine.
+        for n in [0, 1, 51, 1_000_000] {
+            assert!(
+                validate("link_create", &json!({"from":P1,"to":P2,"max_rounds":n})).is_ok(),
+                "{n}"
+            );
+        }
         // extra key dropped, default filled
         let c = validate("panel_read", &json!({"panel": P1, "extra": 1})).unwrap();
         assert_eq!(c.args, json!({"panel": P1, "lines": 80}));
