@@ -7,7 +7,7 @@ import "./manager.css";
 import { errorKind, managerApi } from "../ipc/bridge";
 import { onLangChange, t } from "../i18n/i18n";
 import type { WorkspaceManager } from "../workspace/WorkspaceManager";
-import { appendPage, emptyChat, type ChatReply, type ChatState, type Entry } from "./chatModel";
+import { appendPage, emptyChat, parseReply, type ChatReply, type ChatState, type Entry } from "./chatModel";
 import { startManager, stopManager } from "./managerWiring";
 
 /// Never poll faster than this while visible and running.
@@ -60,6 +60,7 @@ export class ManagerView {
   private readonly entriesEl = el("div", "manager-view__entries");
   private readonly empty = el("div", "manager-view__empty");
   private readonly input = document.createElement("textarea");
+  private readonly sendMsg = el("div", "manager-view__note");
   private readonly sendBtn = el("button", "manager-view__btn manager-view__send");
 
   private state: ChatState = emptyChat();
@@ -122,6 +123,13 @@ export class ManagerView {
     this.list.append(this.olderBtn, this.entriesEl, this.empty);
     this.list.addEventListener("scroll", () => {
       if (this.list.scrollTop <= 8 && this.state.older) void this.loadOlder();
+      const atBottom = this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight < 8;
+      if (this.state.detached && atBottom) {
+        // Back at the bottom after paging past the cap: follow the tail again.
+        this.state = { ...emptyChat(), rev: this.state.rev + 1 };
+        this.renderEntries();
+        void this.poll();
+      }
     });
 
     const composer = el("div", "manager-view__composer");
@@ -145,6 +153,7 @@ export class ManagerView {
       rootRow,
       this.rootMsg,
       this.list,
+      this.sendMsg,
       composer,
     );
     this.offs.push(manager.onTreeChange(() => this.render()));
@@ -155,13 +164,13 @@ export class ManagerView {
   // ---- side-panel pane contract ----------------------------------------
 
   async spawn(): Promise<void> {
-    if (this.disposed || this.timer !== null) return;
+    if (this.disposed) return;
     this.root = await managerApi.getRoot().catch(() => "");
     this.rootInput.value = this.root;
-    this.schedule();
     this.render();
   }
 
+  /// Called when the view is shown again: poll now and re-arm the timer.
   scheduleFit(): void {
     this.agentSel.value = this.manager.managerAgentId();
     void this.poll();
@@ -190,22 +199,25 @@ export class ManagerView {
     return this.manager.managerPaneId() !== null;
   }
 
-  private schedule(): void {
-    if (this.disposed) return;
-    if (this.timer !== null) clearTimeout(this.timer);
+  /// The timer runs only while the view is visible and a manager runs; it
+  /// ends itself otherwise and is re-armed by show / start / a tree change.
+  private arm(): void {
+    if (this.disposed || this.timer !== null || !this.visible() || !this.running()) return;
     this.timer = setTimeout(() => {
-      void this.poll().finally(() => this.schedule());
+      this.timer = null;
+      void this.poll().finally(() => this.arm());
     }, POLL_MS);
   }
 
   private async poll(): Promise<void> {
-    if (this.disposed || this.polling || !this.visible() || !this.running()) return;
+    this.arm();
+    if (this.disposed || this.polling || this.state.detached || !this.visible() || !this.running()) return;
     this.polling = true;
     try {
       const after = this.state.conv === "" ? null : this.state.end;
-      const reply = (await managerApi.chat(this.state.conv, after, null, this.state.logSeq)) as ChatReply;
+      const reply = await managerApi.chat(this.state.conv, after, null, this.state.logSeq) ;
       if (this.disposed) return;
-      this.apply(reply, "tail");
+      this.apply(parseReply(reply), "tail");
     } catch (e) {
       console.warn("manager_chat failed:", e);
     } finally {
@@ -217,7 +229,7 @@ export class ManagerView {
     if (this.loadingOlder || this.disposed || !this.state.older || this.state.conv === "") return;
     this.loadingOlder = true;
     try {
-      const reply = (await managerApi.chat(this.state.conv, null, this.state.start, this.state.logSeq)) as ChatReply;
+      const reply = parseReply(await managerApi.chat(this.state.conv, null, this.state.start, this.state.logSeq));
       if (this.disposed) return;
       const before = this.list.scrollHeight;
       this.apply(reply, "before");
@@ -232,11 +244,9 @@ export class ManagerView {
   private apply(reply: ChatReply, dir: "tail" | "before"): void {
     const nearBottom = this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight < 40;
     const next = appendPage(this.state, reply, dir);
-    const changed = next.entries.length !== this.state.entries.length || next.conv !== this.state.conv;
-    const last = (s: ChatState): Entry | undefined => s.entries[s.entries.length - 1];
-    const lastChanged = last(next) !== last(this.state) && changed;
+    const changed = next.rev !== this.state.rev;
     this.state = next;
-    if (changed || lastChanged) {
+    if (changed) {
       this.renderEntries();
       if (dir === "tail" && nearBottom) this.list.scrollTop = this.list.scrollHeight;
     }
@@ -281,10 +291,15 @@ export class ManagerView {
     const pane = this.manager.managerPaneId();
     if (!text || !pane) return;
     const result = await this.manager.sendToPane(pane, text, true, undefined, undefined, false);
-    if (result === "sent" || result === "pasted" || result === "waiting") {
+    if (result === "sent" || result === "pasted") {
       this.input.value = "";
+      this.sendMsg.textContent = "";
       void this.poll();
+    } else {
+      // Not delivered (agent busy on a prompt, pane gone, write rejected): keep the text.
+      this.sendMsg.textContent = t("manager.sendFailed");
     }
+    this.render();
   }
 
   private async setRoot(): Promise<void> {
@@ -336,6 +351,8 @@ export class ManagerView {
     this.note.textContent = this.root === "" ? t("manager.root.needed") : this.startError;
     this.note.hidden = this.note.textContent === "";
     this.rootMsg.hidden = this.rootMsg.textContent === "";
+    this.sendMsg.hidden = this.sendMsg.textContent === "";
+    this.arm();
     this.olderBtn.hidden = !this.state.older;
     this.empty.hidden = running || this.state.entries.length > 0;
     this.input.disabled = !running;
