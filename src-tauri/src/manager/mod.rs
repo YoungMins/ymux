@@ -2,6 +2,7 @@
 //! MCP server. This module holds the pure pieces shared by the rest.
 
 pub mod mcp_http;
+pub mod tools;
 
 use std::path::{Path, PathBuf};
 
