@@ -765,7 +765,9 @@ carry pictures the phone uploaded (`upload`), and start (capability `prompt`)
 or stop (capability `respond`) a conversation between linked agents (`link`).
 That is all: there is no op for raw keys, new or closed panes, creating,
 editing or deleting links, or reading files (the only file op is
-`upload` of JPEG/PNG pictures for a prompt), and an unknown op is
+`upload` of JPEG/PNG pictures for a prompt; the only files ever read for a
+device are the transcript and, behind `share_images`, picture files the
+conversation names, see the Pictures bullet), and an unknown op is
 `unknown_op`. Code is `src-tauri/src/remote/`.
 
 - **`link` starts or stops a link chain, nothing else.** Fields: `pane`,
@@ -978,6 +980,26 @@ editing or deleting links, or reading files (the only file op is
   always served, a miss on a big line is `busy`). A tail poll (`after: end`)
   reads no big line again and is not `busy`, unless what is new is itself a
   big line; the window sliding past restores everything.
+- **Picture FILES a conversation names are the second source of `image`**,
+  behind the same `share_images` switch (off: nothing listed, no file touched;
+  `remote/chat/fileimg.rs`). Any text item (user, assistant, tool line; Claude,
+  Codex and agy alike) that names a `.png/.jpg/.jpeg/.gif/.webp` path, absolute
+  or relative to the pane's LIVE cwd, may list a descriptor, id
+  `<line offset>.<1000+n>` (`n` = index among the line's distinct paths, at
+  most 32, so it does not depend on the file existing; embedded pictures keep
+  `.100..`). Allowed roots only: the live cwd (never a filesystem root) and
+  its subfolders, `std::env::temp_dir()`, and the pasted-images folder; all
+  compared canonical with `fsx::is_within` (rule 15), so a link or `..` out of
+  a root is refused. Per path: no network/device spelling, canonicalise, inside
+  a root, `open_plain_leaf` (no link at the leaf, one hard link), real path read
+  back from the handle and inside the root again, 1 byte to 8 MiB, signature
+  PNG/JPEG/GIF/WebP (type = signature). A request probes at most 24 paths.
+  `image` re-reads the line, re-extracts the paths, takes the nth and runs every
+  check again (anything unsatisfiable is `gone`), reads the bytes from the
+  handle, and caches by (identity, mtime, length). A file over 2 MiB is charged
+  to the work budget like a big line (and `busy` without `big`). agy: file
+  ids work, embedded agy media stays `gone`. Packaged build: these are real
+  paths from other processes, read through the merged view, so no `real_path`.
 - **Uploads (`upload`) put pictures into a `prompt`; a third, default-OFF
   switch.** `Config::remote.accept_images` (backend-owned, set only by
   `remote_configure`, never in `merge_layouts_from`, no `CONFIG_VERSION`
