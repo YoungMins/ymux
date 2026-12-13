@@ -153,6 +153,48 @@ fn chat_text_pass(s: &str) -> String {
     t
 }
 
+/// [`chat_text`] without the redaction, for the local manager view (the text
+/// never leaves the machine): cleaned, cut at the same points, clipped to the
+/// same length, the partial last line of a cut text dropped.
+pub fn chat_text_local(s: &str) -> String {
+    let cleaned = clean_chat(s);
+    if cleaned.chars().nth(TEXT_PRECUT).is_none() {
+        return clip(&cleaned, CHAT_TEXT_MAX);
+    }
+    let mut t: String = cleaned.chars().take(TEXT_PRECUT).collect();
+    drop_partial_line(&mut t);
+    let mut t = clip(&t, CHAT_TEXT_MAX - 1);
+    if !t.ends_with('…') {
+        t.push('…');
+    }
+    t
+}
+
+/// [`chat_tool_line`] without the redaction (local manager view).
+pub fn chat_tool_line_local(name: &str, summary: &str) -> String {
+    let name: String = clean(name).chars().take(TOOL_NAME_MAX).collect();
+    let cleaned = clean(summary);
+    let cut = cleaned.chars().nth(TOOL_PRECUT).is_some();
+    let mut s: String = if cut {
+        let mut s: String = cleaned.chars().take(TOOL_PRECUT).collect();
+        drop_chars(&mut s, TOOL_TAIL);
+        s
+    } else {
+        cleaned
+    };
+    let long = s.chars().count() > CHAT_TOOL_MAX;
+    s = s.chars().take(CHAT_TOOL_MAX).collect();
+    if cut || long {
+        s.push('…');
+    }
+    let line = if s.is_empty() {
+        name
+    } else {
+        format!("{name}: {s}")
+    };
+    clip(&clean(&line), CHAT_TOOL_MAX)
+}
+
 /// Message text is looked at up to this many (cleaned) chars before redaction.
 pub const TEXT_PRECUT: usize = 32_000;
 /// After a cut, the partial last line goes; if there is no newline within this

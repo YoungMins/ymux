@@ -212,6 +212,7 @@ fn list(root: &Path, p: &Path, files: Option<Files>) -> Value {
         agent: AgentKind::Agy,
         images: true,
         big: true,
+        redact: true,
     };
     read_opened_with(rd, SID, opened(root, p), "", None, &mut 0, files).unwrap()
 }

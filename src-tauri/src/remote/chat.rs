@@ -276,6 +276,7 @@ pub fn answer(
                 agent: b.agent,
                 images,
                 big,
+                redact: true,
             },
             b.session_id,
             opened,
@@ -291,6 +292,39 @@ pub fn answer(
             Err(Fail::Denied) => Some(busy()),
             Err(_) => None,
         },
+        Resolved::Nothing => Some(none()),
+        Resolved::Io => None,
+    }
+}
+
+/// [`answer`] for the local manager view: no pictures, big lines allowed, and
+/// texts cleaned and clipped but NOT redacted (they never leave the machine).
+/// Same vetting, paging and shape as [`answer`].
+#[allow(dead_code)] // consumed by the manager chat command (later task)
+pub fn answer_local(
+    b: &Binding<'_>,
+    root: &Path,
+    pane_cwd: &str,
+    conv: &str,
+    pos: Option<ChatPos>,
+    cached: &mut Option<PathBuf>,
+) -> Option<Value> {
+    match resolve(b, root, pane_cwd, cached) {
+        Resolved::Open(opened) => read_opened_with(
+            Rd {
+                agent: b.agent,
+                images: false,
+                big: true,
+                redact: false,
+            },
+            b.session_id,
+            opened,
+            conv,
+            pos,
+            &mut 0,
+            None,
+        )
+        .ok(),
         Resolved::Nothing => Some(none()),
         Resolved::Io => None,
     }
@@ -952,8 +986,14 @@ fn codex_raw<'t>(v: &'t J<'_>, images: bool) -> Vec<Raw<'t>> {
 /// The items of one transcript line, cleaned, redacted and clipped. At most
 /// [`LINE_ITEMS_MAX`] items and [`LINE_BYTES_MAX`] bytes, in order. `images`:
 /// list the pictures too (an item may then have an empty text).
+#[cfg(test)]
 fn line_items(agent: AgentKind, line: &[u8], images: bool) -> Vec<Item> {
-    with_items(agent, line, images, |items| {
+    line_items_r(agent, line, images, true)
+}
+
+/// [`line_items`]; `redact` off only for the local manager view.
+fn line_items_r(agent: AgentKind, line: &[u8], images: bool, redact: bool) -> Vec<Item> {
+    with_items_r(agent, line, images, redact, |items| {
         items.into_iter().map(|i| i.item).collect()
     })
     .unwrap_or_default()
@@ -966,6 +1006,17 @@ fn with_items<R>(
     agent: AgentKind,
     line: &[u8],
     images: bool,
+    f: impl for<'t> FnOnce(Vec<ItemP<'t>>) -> R,
+) -> Option<R> {
+    with_items_r(agent, line, images, true, f)
+}
+
+/// [`with_items`]; `redact` off only for the local manager view.
+fn with_items_r<R>(
+    agent: AgentKind,
+    line: &[u8],
+    images: bool,
+    redact: bool,
     f: impl for<'t> FnOnce(Vec<ItemP<'t>>) -> R,
 ) -> Option<R> {
     // A CRLF file leaves a `\r` on every line.
@@ -1009,8 +1060,16 @@ fn with_items<R>(
     let (mut n_text, mut n_pic) = (0usize, 0usize);
     for r in raw {
         let (role, text, pics) = match r {
-            Raw::Text(role, t, pics) => (role, clip::chat_text(&t), pics),
-            Raw::Tool(name, summary) => ("tool", clip::chat_tool_line(&name, &summary), Vec::new()),
+            Raw::Text(role, t, pics) if redact => (role, clip::chat_text(&t), pics),
+            Raw::Text(role, t, pics) => (role, clip::chat_text_local(&t), pics),
+            Raw::Tool(name, summary) if redact => {
+                ("tool", clip::chat_tool_line(&name, &summary), Vec::new())
+            }
+            Raw::Tool(name, summary) => (
+                "tool",
+                clip::chat_tool_line_local(&name, &summary),
+                Vec::new(),
+            ),
             Raw::ToolPics(pics) => ("tool", String::new(), pics),
         };
         if text.trim().is_empty() && pics.is_empty() {
@@ -1091,6 +1150,9 @@ struct Rd {
     agent: AgentKind,
     images: bool,
     big: bool,
+    /// Redact texts (the phone). Off only for the local manager view, whose
+    /// text never leaves the machine.
+    redact: bool,
 }
 
 struct Src {
@@ -1271,7 +1333,7 @@ fn items_of(
     };
     let mut items = buf
         .get(a..b)
-        .map(|l| line_items(rd.agent, l, rd.images))
+        .map(|l| line_items_r(rd.agent, l, rd.images, rd.redact))
         .unwrap_or_default();
     if let Some(f) = files {
         attach_files(&mut items, f);
@@ -1593,6 +1655,7 @@ pub fn read_with(
                 agent,
                 images,
                 big: true,
+                redact: true,
             };
             read_opened(rd, session_id, o, conv, pos, &mut 0).ok()
         })

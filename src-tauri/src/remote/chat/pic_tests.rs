@@ -669,6 +669,7 @@ fn big_lines_are_paid_from_their_own_pool_and_a_page_stops_at_a_line_start() {
                 agent: AgentKind::Claude,
                 images: false,
                 big: true,
+                redact: true,
             },
             0,
             lc,
@@ -691,6 +692,7 @@ fn big_lines_are_paid_from_their_own_pool_and_a_page_stops_at_a_line_start() {
                 agent: AgentKind::Claude,
                 images: false,
                 big: true,
+                redact: true,
             },
             lc,
             false,
@@ -800,6 +802,7 @@ fn a_normal_session_never_comes_near_the_work_budget() {
             agent: AgentKind::Claude,
             images: true,
             big: true,
+            redact: true,
         },
         SID,
         opened(&p),
@@ -822,6 +825,7 @@ fn a_normal_session_never_comes_near_the_work_budget() {
                 agent: AgentKind::Claude,
                 images: true,
                 big: true,
+                redact: true,
             },
             SID,
             opened(&p),
@@ -895,6 +899,7 @@ impl Phone {
             agent: AgentKind::Claude,
             images: self.images,
             big,
+            redact: true,
         };
         let r = super::read_opened(rd, SID, opened(p), conv, pos, &mut work);
         self.budget.charge(self.now, "phone", work);
@@ -1075,6 +1080,7 @@ fn a_budget_stop_is_truthful_and_nothing_is_skipped() {
                 agent: AgentKind::Claude,
                 images: false,
                 big: big_ok,
+                redact: true,
             },
             SID,
             opened(&p),
@@ -1132,6 +1138,7 @@ fn a_budget_stop_is_truthful_and_nothing_is_skipped() {
             agent: AgentKind::Claude,
             images: false,
             big: false,
+            redact: true,
         },
         SID,
         opened(&p2),
@@ -1146,6 +1153,7 @@ fn a_budget_stop_is_truthful_and_nothing_is_skipped() {
             agent: AgentKind::Claude,
             images: false,
             big: false,
+            redact: true,
         },
         SID,
         opened(&p2),
@@ -1173,6 +1181,7 @@ fn a_big_line_is_charged_by_its_own_length_once() {
             agent: AgentKind::Claude,
             images: true,
             big: true,
+            redact: true,
         },
         SID,
         opened(&p),
@@ -1279,6 +1288,7 @@ fn a_big_line_cut_off_by_page_overflow_is_charged_only_when_it_is_consumed() {
         agent: AgentKind::Claude,
         images: false,
         big: true,
+        redact: true,
     };
     let mut work = 0;
     let r =
