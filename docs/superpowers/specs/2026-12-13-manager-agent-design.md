@@ -20,6 +20,9 @@ link already automate pieces of it.
    owner talks to the manager in a chat view, not in the terminal.
 3. **Fully automatic.** The manager acts without asking for approval.
 4. **Recipes.** Work processes are saved, named recipes the manager follows.
+5. **A fixed work folder (added 2026-12-13).** The owner sets one work folder
+   in yMux; the manager may create project folders and open panels only
+   inside it. Without a work folder set, those tools refuse.
 
 ## Goals
 
@@ -151,6 +154,16 @@ link already automate pieces of it.
   With full automation, injected text can make it spawn panels and type
   commands. This is the cost of owner decision 3; the rails below limit the
   damage, the action log makes it visible, Stop everything ends it.
+- **Work folder (owner decision 5).** `Config.manager.work_root`, set only
+  through a guarded command from the chat view (backend-owned like rule 11:
+  not copied in `merge_layouts_from`, so neither a stale page save nor a
+  manager tool can move it). It must be an existing, absolute, local folder
+  that `fsx::is_refused_root` accepts. `project_create.path`,
+  `recipe_apply.project_dir` and `panel_spawn.cwd` must be inside it
+  (canonical, `fsx::is_within`), else `outside_root`; with none set they
+  answer `no_root`. Limit: this binds yMux's tools only. The manager's own
+  shell (bypass flags) can still write anywhere the owner's account can, and
+  editing `config.toml` by hand takes effect at the next start.
 - **Safety rails (not approvals):**
   - `project_create` refuses rule 20's too-broad folders
     (`fsx::is_refused_root`: drive roots, home and above,
