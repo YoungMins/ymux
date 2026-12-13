@@ -6,12 +6,9 @@
 //! Nothing here holds the token after `manager_start` returns except the
 //! server itself and the one-shot env of the manager pane.
 
-use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use parking_lot::Mutex;
 use serde::Serialize;
@@ -19,7 +16,7 @@ use serde_json::{json, Value};
 use tauri::ipc::Request;
 use tauri::{AppHandle, Emitter, Manager as _, State, Webview};
 
-use super::dispatch::{Host, Pipeline};
+use super::dispatch::{Host, Pipeline, Waits};
 use super::fs_tools::{check_work_root, default_broad, ensure_manager_dir};
 use super::launch::{self, ManagerState};
 use super::mcp_http::{McpServer, StopFlag};
@@ -35,23 +32,12 @@ use crate::remote::proto::ChatPos;
 const REQUEST_EVENT: &str = "manager://request";
 /// The only webview a request is sent to.
 const MAIN: &str = "main";
-/// Most forwarded calls waiting for the page at once.
-const MAX_WAITING: usize = 8;
-/// Longest single sleep of a waiter, so `stop` is noticed promptly.
-const SLICE: Duration = Duration::from_millis(100);
 
 fn refuse(kind: &'static str, message: &str) -> YmuxError {
     YmuxError::Manager {
         kind,
         message: message.to_string(),
     }
-}
-
-/// Calls forwarded to the page that wait for `manager_reply`.
-#[derive(Default)]
-struct Waits {
-    map: Mutex<HashMap<u64, mpsc::Sender<Value>>>,
-    next: AtomicU64,
 }
 
 struct Run {
@@ -68,6 +54,10 @@ pub struct ManagerRuntime {
     log: Arc<Mutex<ActionLog>>,
     /// The transcript path the last `manager_chat` found, keyed by identity.
     found: Mutex<Option<(PathKey, PathBuf)>>,
+    /// Held for the whole of a start, so two starts never interleave.
+    starting: Mutex<()>,
+    /// The (agent, session id) last written to `state.json`.
+    saved: Mutex<Option<(String, String)>>,
 }
 
 impl ManagerRuntime {
@@ -78,7 +68,7 @@ impl ManagerRuntime {
             r.server.stop();
         }
         // Dropping the senders also wakes waiters that missed the flag.
-        self.waits.map.lock().clear();
+        self.waits.clear();
     }
 
     /// Stop the run when `pane` is the manager's pane (called by `kill_pane`).
@@ -90,6 +80,30 @@ impl ManagerRuntime {
             .is_some_and(|r| r.pane == pane.to_string());
         if is_manager {
             self.stop();
+        }
+    }
+
+    /// Save the manager's conversation to `state.json` when it differs from
+    /// what was saved last (compared in memory, not by reading the file).
+    fn remember(&self, agent: &str, session_id: &str) {
+        if !matches!(agent, "claude" | "codex") {
+            return;
+        }
+        let now = (agent.to_string(), session_id.to_string());
+        let mut saved = self.saved.lock();
+        if saved.as_ref() == Some(&now) {
+            return;
+        }
+        let Some(home) = dirs::home_dir() else {
+            return;
+        };
+        let st = ManagerState {
+            agent: now.0.clone(),
+            session_id: now.1.clone(),
+        };
+        // Losing this only costs the next Resume; retried on the next poll.
+        if st.save(&ManagerPaths::under(&home).state).is_ok() {
+            *saved = Some(now);
         }
     }
 
@@ -138,44 +152,24 @@ impl Host for TauriHost {
         if stop.is_set() {
             return Err("stopped");
         }
-        let (tx, rx) = mpsc::channel();
-        let id = {
-            let mut m = self.waits.map.lock();
-            if m.len() >= MAX_WAITING {
-                return Err("busy");
-            }
-            let id = self.waits.next.fetch_add(1, Ordering::SeqCst) + 1;
-            m.insert(id, tx);
-            id
-        };
+        let (id, rx) = self.waits.register()?;
+        // A stop between the first check and the emit must send nothing.
+        if stop.is_set() {
+            self.waits.cancel(id);
+            return Err("stopped");
+        }
         let payload = json!({
             "id": id,
             "tool": tool,
             "args": args,
             "deadline_ms": self.now_ms().saturating_add(deadline_ms),
         });
-        let end = Instant::now() + Duration::from_millis(deadline_ms);
-        let result = if self.app.emit_to(MAIN, REQUEST_EVENT, payload).is_err() {
-            Err("internal")
-        } else {
-            loop {
-                if stop.is_set() {
-                    break Err("stopped");
-                }
-                let left = end.saturating_duration_since(Instant::now());
-                if left.is_zero() {
-                    break Err("timeout");
-                }
-                match rx.recv_timeout(left.min(SLICE)) {
-                    Ok(v) => break Ok(v),
-                    Err(mpsc::RecvTimeoutError::Timeout) => {}
-                    // The run was stopped and the senders dropped.
-                    Err(mpsc::RecvTimeoutError::Disconnected) => break Err("stopped"),
-                }
-            }
-        };
-        self.waits.map.lock().remove(&id);
-        result
+        if self.app.emit_to(MAIN, REQUEST_EVENT, payload).is_err() {
+            self.waits.cancel(id);
+            return Err("internal");
+        }
+        self.waits
+            .wait(id, &rx, Duration::from_millis(deadline_ms), stop)
     }
 }
 
@@ -213,6 +207,9 @@ fn start_blocking(app: &AppHandle, pane_id: &str, resume: bool) -> YmuxResult<Ma
     let pane = uuid::Uuid::parse_str(pane_id).map_err(|_| refuse("invalid", "bad pane id"))?;
     let state = app.state::<AppState>();
     let rt = app.state::<ManagerRuntime>();
+    // One start at a time: stop the old run ... arm the env ... store the
+    // run, so the pane's token is always the stored run's token.
+    let _one_start = rt.starting.lock();
     let cfg = state.config.snapshot();
     if !cfg.agent_tracking {
         return Err(refuse(
@@ -284,8 +281,9 @@ fn start_blocking(app: &AppHandle, pane_id: &str, resume: bool) -> YmuxResult<Ma
     })
 }
 
-/// Stop the manager run.
-#[tauri::command]
+/// Stop the manager run. Async so the server's wake-up connect (up to
+/// 500 ms) never blocks the command thread.
+#[tauri::command(async)]
 pub fn manager_stop(
     webview: Webview,
     request: Request<'_>,
@@ -307,10 +305,7 @@ pub fn manager_reply(
     data: Value,
 ) -> YmuxResult<()> {
     guard_local(&webview, &request, "manager_reply")?;
-    let tx = rt.waits.map.lock().remove(&id);
-    if let Some(tx) = tx {
-        let _ = tx.send(data);
-    }
+    rt.waits.reply(id, data);
     Ok(())
 }
 
@@ -385,7 +380,6 @@ fn chat_blocking(
     let chat = match locate_pane(app, &pane) {
         None => none(),
         Some(l) => {
-            remember_conversation(l.agent.as_str(), &l.session_id);
             let pos = match (after, before) {
                 (Some(a), _) => Some(ChatPos::After(a)),
                 (None, Some(b)) => Some(ChatPos::Before(b)),
@@ -406,6 +400,17 @@ fn chat_blocking(
                 &mut cached,
             );
             *rt.found.lock() = cached.map(|p| (l.key.clone(), p));
+            // Only a conversation the reader vetted (it answered with a
+            // `conv`) may become the resume id: a Disk-guessed binding that
+            // fails the cwd check never does.
+            if answer
+                .as_ref()
+                .and_then(|a| a.get("conv"))
+                .and_then(Value::as_str)
+                .is_some_and(|c| !c.is_empty())
+            {
+                rt.remember(l.agent.as_str(), &l.session_id);
+            }
             answer.unwrap_or_else(none)
         }
     };
@@ -416,23 +421,4 @@ fn chat_blocking(
         "actions": actions,
         "log_seq": log_seq,
     })
-}
-
-/// Save the manager's conversation to `state.json` when it changed.
-fn remember_conversation(agent: &str, session_id: &str) {
-    if !matches!(agent, "claude" | "codex") {
-        return;
-    }
-    let Some(home) = dirs::home_dir() else {
-        return;
-    };
-    let paths = ManagerPaths::under(&home);
-    let now = ManagerState {
-        agent: agent.to_string(),
-        session_id: session_id.to_string(),
-    };
-    if ManagerState::load(&paths.state) != now {
-        // Losing this only costs the next Resume; nothing to report.
-        let _ = now.save(&paths.state);
-    }
 }

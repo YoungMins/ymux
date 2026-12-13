@@ -52,8 +52,10 @@ pub fn argv(
                     "mcp_servers.ymux.url=\"http://127.0.0.1:{port}{}\"",
                     super::MCP_PATH
                 ),
-                "mcp_servers.ymux.env_http_headers={\"X-Ymux-Manager-Token\"=\"YMUX_MANAGER_TOKEN\"}"
-                    .to_string(),
+                format!(
+                    "mcp_servers.ymux.env_http_headers={{\"X-Ymux-Manager-Token\"=\"{}\"}}",
+                    super::TOKEN_ENV
+                ),
                 "mcp_servers.ymux.default_tools_approval_mode=\"approve\"".to_string(),
                 "mcp_servers.ymux.tool_timeout_sec=45".to_string(),
             ] {

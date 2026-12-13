@@ -5,8 +5,11 @@
 //! reply -> action log. The page forwarding and the clock sit behind [`Host`],
 //! so the order is unit-testable; `runtime.rs` supplies the Tauri-backed one.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{mpsc, Arc};
+use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use serde_json::{json, Value};
@@ -137,6 +140,79 @@ fn prepare_recipe_apply(call: &ToolCall, recipes: &Path) -> Result<Value, String
         args["workspace"] = w.clone();
     }
     Ok(args)
+}
+
+/// Most forwarded calls waiting for the page at once.
+pub const MAX_WAITING: usize = 8;
+/// Longest single sleep of a waiter, so the stop flag is noticed promptly.
+const SLICE: Duration = Duration::from_millis(100);
+
+/// Calls forwarded to the page that wait for its reply (pure, no Tauri).
+#[derive(Default)]
+pub struct Waits {
+    map: Mutex<HashMap<u64, mpsc::Sender<Value>>>,
+    next: AtomicU64,
+}
+
+impl Waits {
+    /// Reserve a slot; `busy` when [`MAX_WAITING`] are already waiting.
+    pub fn register(&self) -> Result<(u64, mpsc::Receiver<Value>), &'static str> {
+        let mut m = self.map.lock();
+        if m.len() >= MAX_WAITING {
+            return Err("busy");
+        }
+        let id = self.next.fetch_add(1, Ordering::SeqCst) + 1;
+        let (tx, rx) = mpsc::channel();
+        m.insert(id, tx);
+        Ok((id, rx))
+    }
+
+    /// Give up on `id` (nothing was sent to the page).
+    pub fn cancel(&self, id: u64) {
+        self.map.lock().remove(&id);
+    }
+
+    /// Wait for the reply to `id` for at most `deadline`, in short slices.
+    /// The slot is always released. `stopped` when `stop` is set or the
+    /// waiters were cleared, `timeout` at the deadline.
+    pub fn wait(
+        &self,
+        id: u64,
+        rx: &mpsc::Receiver<Value>,
+        deadline: Duration,
+        stop: &StopFlag,
+    ) -> Result<Value, &'static str> {
+        let end = Instant::now() + deadline;
+        let r = loop {
+            if stop.is_set() {
+                break Err("stopped");
+            }
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break Err("timeout");
+            }
+            match rx.recv_timeout(left.min(SLICE)) {
+                Ok(v) => break Ok(v),
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => break Err("stopped"),
+            }
+        };
+        self.cancel(id);
+        r
+    }
+
+    /// The page's answer; an unknown or expired id is ignored.
+    pub fn reply(&self, id: u64, data: Value) {
+        let tx = self.map.lock().remove(&id);
+        if let Some(tx) = tx {
+            let _ = tx.send(data);
+        }
+    }
+
+    /// Drop every waiter (they answer `stopped`).
+    pub fn clear(&self) {
+        self.map.lock().clear();
+    }
 }
 
 /// The pipeline: one per manager run.
@@ -312,6 +388,69 @@ mod tests {
             ToolOutcome::Err(e) => e,
             other => panic!("expected Err, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn waits_busy_timeout_stopped_and_replies() {
+        let w = Waits::default();
+        let live = StopFlag::new();
+        // The 9th concurrent waiter is busy; a freed slot is reusable.
+        let held: Vec<_> = (0..MAX_WAITING).map(|_| w.register().unwrap()).collect();
+        assert_eq!(w.register().err(), Some("busy"));
+        w.cancel(held[0].0);
+        assert!(w.register().is_ok());
+        w.clear();
+
+        // Deadline.
+        let (id, rx) = w.register().unwrap();
+        let t = Instant::now();
+        assert_eq!(
+            w.wait(id, &rx, Duration::from_millis(150), &live),
+            Err("timeout")
+        );
+        assert!(t.elapsed() >= Duration::from_millis(150));
+        // A reply after the timeout is ignored.
+        w.reply(id, json!({"late": true}));
+        assert!(rx.try_recv().is_err());
+        // Unknown ids are ignored.
+        w.reply(9_999, json!(1));
+
+        // Stop flag, noticed within a slice.
+        let (id, rx) = w.register().unwrap();
+        let stop = StopFlag::new();
+        stop.set();
+        let t = Instant::now();
+        assert_eq!(
+            w.wait(id, &rx, Duration::from_secs(10), &stop),
+            Err("stopped")
+        );
+        assert!(t.elapsed() < Duration::from_secs(2));
+
+        // Reply in time.
+        let (id, rx) = w.register().unwrap();
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                std::thread::sleep(Duration::from_millis(50));
+                w.reply(id, json!({"result": "ok"}));
+            });
+            assert_eq!(
+                w.wait(id, &rx, Duration::from_secs(5), &live),
+                Ok(json!({"result": "ok"}))
+            );
+        });
+
+        // Clearing wakes a waiter as stopped.
+        let (id, rx) = w.register().unwrap();
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                std::thread::sleep(Duration::from_millis(50));
+                w.clear();
+            });
+            assert_eq!(
+                w.wait(id, &rx, Duration::from_secs(5), &live),
+                Err("stopped")
+            );
+        });
     }
 
     #[test]
