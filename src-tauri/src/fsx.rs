@@ -160,6 +160,35 @@ pub fn is_refused_root(root: &Path, home: Option<&Path>, folders: &[PathBuf]) ->
         .any(|f| ypath::same_path(&key, &f.to_string_lossy()))
 }
 
+/// Canonicalise the deepest existing ancestor of `p` and append the part that
+/// does not exist yet (no filesystem call is made for the missing tail). The
+/// verbatim `\\?\` prefix is dropped (`fspath::strip_verbatim`), so the answer
+/// compares with [`is_within`]. `None` when nothing on the path exists, or the
+/// missing tail holds a `..` (it could not be folded without a syscall).
+pub fn canon_with_tail(p: &Path) -> Option<PathBuf> {
+    use std::path::Component;
+    let mut tail: Vec<std::ffi::OsString> = Vec::new();
+    let mut cur = p;
+    loop {
+        if let Ok(c) = std::fs::canonicalize(cur) {
+            let mut out = crate::fspath::strip_verbatim(&c);
+            for t in tail.iter().rev() {
+                out.push(t);
+            }
+            return Some(out);
+        }
+        let name = cur.file_name()?;
+        match Path::new(name).components().next() {
+            Some(Component::Normal(_)) => tail.push(name.to_owned()),
+            _ => return None,
+        }
+        cur = cur.parent()?;
+        if cur.as_os_str().is_empty() {
+            return None;
+        }
+    }
+}
+
 /// Largest image `fs_read_image` returns.
 pub const MAX_IMAGE_BYTES: u64 = 32 * 1024 * 1024;
 
@@ -224,6 +253,19 @@ pub fn within_each(dir: &str, paths: &[String]) -> Vec<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn canon_with_tail_keeps_missing_tail() {
+        let d = tempfile::tempdir().unwrap();
+        let base = crate::fspath::strip_verbatim(&std::fs::canonicalize(d.path()).unwrap());
+        let got = canon_with_tail(&d.path().join("a").join("b")).unwrap();
+        assert_eq!(got, base.join("a").join("b"));
+        assert_eq!(canon_with_tail(d.path()).unwrap(), base);
+        assert!(!got.to_string_lossy().starts_with(r"\\?\"));
+        assert!(canon_with_tail(Path::new("")).is_none());
+        let nowhere = Path::new("zz_no_such_root_dir_ymux").join("x");
+        assert!(canon_with_tail(&nowhere).is_none());
+    }
 
     fn entry(name: &str, is_dir: bool) -> DirEntryInfo {
         DirEntryInfo {

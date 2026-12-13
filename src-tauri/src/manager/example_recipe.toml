@@ -1,0 +1,47 @@
+name = "plan-build-review"
+description = "A planner splits the work, a frontend and a backend agent build it, a reviewer checks the result."
+done = "reviewer reports no open findings"
+
+[[roles]]
+id = "planner"
+agent = "claude"
+cwd = "."
+instruction = "Break the task into a frontend part and a backend part. Hand each part over with the files and interfaces it touches."
+
+[[roles]]
+id = "frontend"
+agent = "claude"
+cwd = "."
+instruction = "Build the frontend part you are handed. Report what you changed."
+
+[[roles]]
+id = "backend"
+agent = "codex"
+cwd = "."
+instruction = "Build the backend part you are handed. Report what you changed."
+
+[[roles]]
+id = "reviewer"
+agent = "claude"
+cwd = "."
+instruction = "Review the combined change for bugs and gaps. List open findings, or say there are none."
+
+[[links]]
+from = "planner"
+to = "frontend"
+instruction = "Here is your part of the plan."
+
+[[links]]
+from = "planner"
+to = "backend"
+instruction = "Here is your part of the plan."
+
+[[links]]
+from = "frontend"
+to = "reviewer"
+instruction = "The frontend part is done; please review it."
+
+[[links]]
+from = "backend"
+to = "reviewer"
+instruction = "The backend part is done; please review it."

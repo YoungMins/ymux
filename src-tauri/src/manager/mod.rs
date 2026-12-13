@@ -1,6 +1,7 @@
 //! Manager agent: an agent CLI pane that drives the other panes through an
 //! MCP server. This module holds the pure pieces shared by the rest.
 
+pub mod fs_tools;
 pub mod mcp_http;
 pub mod tools;
 
