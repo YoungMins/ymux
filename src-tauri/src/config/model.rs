@@ -3397,24 +3397,28 @@ shell = "cmd"
 
     #[test]
     fn manager_config_roundtrips_and_merges() {
-        let mut cfg = Config::default();
-        cfg.manager = ManagerConfig {
-            agent: "codex".into(),
-            flags: "--model x".into(),
-            workspace_id: 3,
-            work_root: "D:\\Work".into(),
+        let cfg = Config {
+            manager: ManagerConfig {
+                agent: "codex".into(),
+                flags: "--model x".into(),
+                workspace_id: 3,
+                work_root: "D:\\Work".into(),
+            },
+            ..Config::default()
         };
         let text = toml::to_string_pretty(&cfg).unwrap();
         let loaded: Config = toml::from_str(&text).unwrap();
         assert_eq!(loaded.manager, cfg.manager);
 
         let mut backend = loaded;
-        let mut incoming = Config::default();
-        incoming.manager = ManagerConfig {
-            agent: "claude".into(),
-            flags: "-x".into(),
-            workspace_id: 9,
-            work_root: "C:\\".into(),
+        let incoming = Config {
+            manager: ManagerConfig {
+                agent: "claude".into(),
+                flags: "-x".into(),
+                workspace_id: 9,
+                work_root: "C:\\".into(),
+            },
+            ..Config::default()
         };
         backend.merge_layouts_from(incoming);
         assert_eq!(backend.manager.agent, "claude");
