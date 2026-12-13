@@ -45,7 +45,8 @@ pub trait Host: Send + Sync + 'static {
 ///
 /// `panel_spawn.cwd` may be the root itself; `project_create.path` and
 /// `recipe_apply.project_dir` must be a subfolder of it. Each is rewritten to
-/// its canonical form. Errors: `no_root`, `invalid`, `not_local`,
+/// its canonical form. `panel_spawn.cwd` must also be an existing folder
+/// (`invalid` otherwise; `project_create` makes one first). Errors: `no_root`, `invalid`, `not_local`,
 /// `outside_root`.
 pub fn precheck(call: &mut ToolCall, work_root: &str) -> Result<(), &'static str> {
     let (key, subfolder_only) = match call.name {
@@ -66,6 +67,11 @@ pub fn precheck(call: &mut ToolCall, work_root: &str) -> Result<(), &'static str
         if ypath::same_path(&root.to_string_lossy(), &canon.to_string_lossy()) {
             return Err("outside_root");
         }
+    }
+    // A spawn into a folder that is missing would fall back to the home
+    // folder (outside the work folder): create it with project_create first.
+    if call.name == "panel_spawn" && !canon.is_dir() {
+        return Err("invalid");
     }
     call.args[key] = Value::String(canon.to_string_lossy().into_owned());
     Ok(())
@@ -514,6 +520,30 @@ mod tests {
         );
         assert_eq!(err(o), "no_root");
         assert!(host.seen.lock().is_empty());
+    }
+
+    #[test]
+    fn panel_spawn_cwd_must_be_an_existing_folder_inside_the_root() {
+        let e = env();
+        let spawn = |cwd: &Path| {
+            e.pipe.call(
+                "panel_spawn",
+                &json!({"workspace":1,"kind":"shell","cwd": cwd.to_string_lossy()}),
+                &stop(),
+            )
+        };
+        // A missing subfolder would fall back to the home folder at spawn.
+        assert_eq!(err(spawn(&e.root.join("missing"))), "invalid");
+        // A file is no folder.
+        let file = e.root.join("f.txt");
+        fs::write(&file, "x").unwrap();
+        assert_eq!(err(spawn(&file)), "invalid");
+        assert!(e.host.seen.lock().is_empty(), "never reached the forwarder");
+        // An existing subfolder and the root itself pass.
+        let sub = e.root.join("sub");
+        fs::create_dir_all(&sub).unwrap();
+        assert!(matches!(spawn(&sub), ToolOutcome::Ok(_)));
+        assert!(matches!(spawn(&e.root), ToolOutcome::Ok(_)));
     }
 
     #[test]
