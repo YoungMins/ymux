@@ -1209,17 +1209,232 @@ fn agy_is_session_file_pins_the_exact_depth() {
     }
 }
 
-#[test]
-fn the_phone_never_reads_an_agy_conversation() {
-    let d = TempDir::new().unwrap();
-    let p = crate::agent_scan_disk::agy_transcript_path(d.path(), SID);
-    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-    std::fs::write(&p, "{\"step_index\":0}\n").unwrap();
-    let b = bind(AgentKind::Agy, "/w", IdSource::Hook);
-    assert_eq!(
-        answer(&b, d.path(), "/w", "", None, &mut None),
-        Some(none())
+fn agy_line(ty: &str, ts: &str, extra: Value) -> String {
+    let mut v = json!({"step_index":0,"source":"MODEL","type":ty,
+                       "status":"DONE","created_at":ts});
+    for (k, x) in extra.as_object().unwrap() {
+        v[k] = x.clone();
+    }
+    v.to_string()
+}
+
+fn agy_user_line(text: &str) -> String {
+    let content = format!(
+        "<USER_REQUEST>\n{text}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nlocal time\n</ADDITIONAL_METADATA>"
     );
+    agy_line(
+        "USER_INPUT",
+        "2026-12-09T10:00:00Z",
+        json!({"content": content}),
+    )
+}
+
+fn agy_file(root: &Path, lines: &[String]) -> PathBuf {
+    let p = crate::agent_scan_disk::agy_transcript_path(root, SID);
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(&p, format!("{}\n", lines.join("\n"))).unwrap();
+    p
+}
+
+#[test]
+fn agy_lines_show_user_text_assistant_text_and_one_line_tools() {
+    let a = AgentKind::Agy;
+    assert_eq!(
+        items(a, &agy_user_line("fix it")),
+        vec![("user", "fix it".to_string())]
+    );
+    let line = agy_line(
+        "PLANNER_RESPONSE",
+        "2026-12-09T10:00:05Z",
+        json!({"content":"Looking","thinking":"secret plan",
+               "tool_calls":[{"name":"run_command","args":{"CommandLine":"cargo test"}}]}),
+    );
+    let got = items(a, &line);
+    assert_eq!(got.len(), 2);
+    assert_eq!(got[0], ("assistant", "Looking".to_string()));
+    assert_eq!(got[1].0, "tool");
+    assert!(got[1].1.contains("run_command") && got[1].1.contains("cargo test"));
+    assert!(!format!("{got:?}").contains("secret plan"));
+    // The timestamp comes from `created_at`.
+    assert_eq!(
+        line_items(a, line.as_bytes())[0].ts_ms,
+        rfc3339_ms("2026-12-09T10:00:05Z").unwrap()
+    );
+}
+
+#[test]
+fn agy_system_generic_and_unfinished_lines_are_dropped() {
+    let a = AgentKind::Agy;
+    let t = "2026-12-09T10:00:00Z";
+    for line in [
+        agy_line(
+            "SYSTEM_MESSAGE",
+            t,
+            json!({"content":"<SYSTEM_MESSAGE>x</SYSTEM_MESSAGE>"}),
+        ),
+        agy_line("GENERIC", t, json!({"content":"tool output"})),
+        agy_line(
+            "PLANNER_RESPONSE",
+            t,
+            json!({"content":"<SYSTEM_MESSAGE>y"}),
+        ),
+        agy_line(
+            "PLANNER_RESPONSE",
+            t,
+            json!({"content":"half","status":"RUNNING"}),
+        ),
+        agy_line(
+            "USER_INPUT",
+            t,
+            json!({"content":"<ADDITIONAL_METADATA>z</ADDITIONAL_METADATA>"}),
+        ),
+        "not json".to_string(),
+    ] {
+        assert!(items(a, &line).is_empty(), "{line}");
+    }
+}
+
+#[test]
+fn agy_cancelled_and_failed_responses_are_shown() {
+    for st in ["CANCELED", "ERROR"] {
+        let line = agy_line(
+            "PLANNER_RESPONSE",
+            "2026-12-09T10:00:00Z",
+            json!({"content":"partial","status":st,
+                   "tool_calls":[{"name":"view_file","args":{"Path":"/w/a.rs"}}]}),
+        );
+        let got = items(AgentKind::Agy, &line);
+        assert_eq!(got.len(), 2, "{st}");
+        assert_eq!(got[0], ("assistant", "partial".to_string()));
+    }
+}
+
+#[test]
+fn agy_user_text_stops_at_metadata_when_the_closing_tag_is_missing() {
+    for tail in [
+        "\n<ADDITIONAL_METADATA>\nlocal time",
+        "\n<USER_SETTINGS_CHANGE>\nx",
+        "",
+    ] {
+        let line = agy_line(
+            "USER_INPUT",
+            "2026-12-09T10:00:00Z",
+            json!({"content": format!("<USER_REQUEST>\nhello{tail}")}),
+        );
+        assert_eq!(
+            items(AgentKind::Agy, &line),
+            vec![("user", "hello".to_string())]
+        );
+    }
+}
+
+#[test]
+fn agy_mcp_calls_show_server_and_tool_never_the_arguments() {
+    let line = agy_line(
+        "PLANNER_RESPONSE",
+        "2026-12-09T10:00:00Z",
+        json!({"tool_calls":[{"name":"call_mcp_tool",
+            "args":{"ServerName":"srv","ToolName":"search","Arguments":"topsecretvalue"}}]}),
+    );
+    let got = items(AgentKind::Agy, &line);
+    assert_eq!(got.len(), 1);
+    assert!(got[0].1.contains("srv.search"), "{got:?}");
+    assert!(!got[0].1.contains("topsecretvalue"));
+}
+
+#[test]
+fn agy_texts_are_redacted() {
+    let key = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
+    let t = "2026-12-09T10:00:00Z";
+    for line in [
+        agy_line(
+            "USER_INPUT",
+            t,
+            json!({"content": format!("<USER_REQUEST>\nuse {key}\n</USER_REQUEST>")}),
+        ),
+        agy_line(
+            "PLANNER_RESPONSE",
+            t,
+            json!({"content": format!("token {key}")}),
+        ),
+    ] {
+        let d = TempDir::new().unwrap();
+        agy_file(d.path(), &[line]);
+        let b = bind(AgentKind::Agy, "", IdSource::Hook);
+        let v = answer(&b, d.path(), "/w", "", None, &mut None).unwrap();
+        assert!(!v.to_string().contains(key), "{v}");
+        assert_eq!(v["items"].as_array().unwrap().len(), 1);
+    }
+}
+
+#[test]
+fn agy_files_page_with_stable_ids() {
+    let d = TempDir::new().unwrap();
+    let lines: Vec<String> = (0..6)
+        .map(|i| {
+            if i % 2 == 0 {
+                agy_user_line(&format!("q{i}"))
+            } else {
+                agy_line(
+                    "PLANNER_RESPONSE",
+                    "2026-12-09T10:00:05Z",
+                    json!({"content":format!("a{i}")}),
+                )
+            }
+        })
+        .collect();
+    agy_file(d.path(), &lines);
+    let b = bind(AgentKind::Agy, "", IdSource::Hook);
+    let v = answer(&b, d.path(), "/w", "", None, &mut None).unwrap();
+    assert_eq!(v["agent"], "agy");
+    assert_eq!(texts(&v), ["q0", "a1", "q2", "a3", "q4", "a5"]);
+    let ids: Vec<String> = v["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["id"].as_str().unwrap().to_string())
+        .collect();
+    assert!(ids.iter().all(|i| i.ends_with(".0")));
+    let conv = v["conv"].as_str().unwrap().to_string();
+    // The same file again gives the same conv and ids.
+    let w = answer(&b, d.path(), "/w", &conv, None, &mut None).unwrap();
+    assert_eq!(w["conv"], v["conv"]);
+    assert_eq!(w["items"], v["items"]);
+}
+
+#[test]
+fn agy_session_file_is_served_and_another_sessions_is_refused() {
+    let d = TempDir::new().unwrap();
+    let p = agy_file(d.path(), &[agy_user_line("hi")]);
+    let b = bind(AgentKind::Agy, "", IdSource::Hook);
+    assert!(open(&b, d.path(), &p, "/w").is_ok());
+    // A disk-inferred id has no recorded cwd to check: the binding vouches.
+    let disk = bind(AgentKind::Agy, "", IdSource::Disk);
+    assert!(open(&disk, d.path(), &p, "/w").is_ok());
+    // The same file under another session's directory is not this session's.
+    let other = Binding {
+        session_id: "0a1b2c3d-0000-4000-8000-0000000000ff",
+        ..bind(AgentKind::Agy, "", IdSource::Hook)
+    };
+    assert_eq!(
+        open(&other, d.path(), &p, "/w").unwrap_err(),
+        OpenErr::Refused
+    );
+    // A file deeper than `<root>/<id>/...` is refused.
+    let deep = d.path().join("nest");
+    let q = agy_file(&deep, &[agy_user_line("hi")]);
+    assert_eq!(open(&b, d.path(), &q, "/w").unwrap_err(), OpenErr::Refused);
+    // The truncating `transcript.jsonl` is never served.
+    let t = p.with_file_name("transcript.jsonl");
+    std::fs::write(&t, "{}\n").unwrap();
+    assert_eq!(open(&b, d.path(), &t, "/w").unwrap_err(), OpenErr::Refused);
+}
+
+#[test]
+fn the_phone_reads_no_agy_pictures() {
+    let d = TempDir::new().unwrap();
+    agy_file(d.path(), &[agy_user_line("hi")]);
+    let b = bind(AgentKind::Agy, "/w", IdSource::Hook);
     assert_eq!(
         super::image(
             &b,

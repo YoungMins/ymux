@@ -216,6 +216,9 @@ pub const CACHE_BYTES: usize = 32 * 1024 * 1024;
 pub struct Stamp {
     pub file_len: u64,
     pub line_len: u64,
+    /// A picture FILE (not an embedded one): its identity (device, inode) and
+    /// modification time in ns; zeros for an embedded picture.
+    pub file_key: (u64, u64, u64),
 }
 
 struct Entry {

@@ -41,6 +41,7 @@
 //! is saturating or checked, bytes are never sliced as text, and a line that
 //! is not valid JSON is simply not an item.
 
+pub mod fileimg;
 pub mod json;
 pub mod last;
 pub mod pics;
@@ -269,12 +270,8 @@ pub fn answer(
     cached: &mut Option<PathBuf>,
     work: &mut u64,
 ) -> Option<Value> {
-    // The phone never reads an agy conversation (rule 19).
-    if b.agent == AgentKind::Agy {
-        return Some(none());
-    }
     match resolve(b, root, pane_cwd, cached) {
-        Resolved::Open(opened) => match read_opened(
+        Resolved::Open(opened) => match read_opened_with(
             Rd {
                 agent: b.agent,
                 images,
@@ -285,6 +282,8 @@ pub fn answer(
             conv,
             pos,
             work,
+            // Sharing on: the picture files the texts name may be listed.
+            images.then(|| fileimg::Files::new(pane_cwd)),
         ) {
             Ok(v) => Some(v),
             // Nothing can be served without a big line the device may not
@@ -368,7 +367,7 @@ fn recorded_in(agent: AgentKind, file: &mut File, pane_cwd: &str) -> Result<bool
             .and_then(parse_codex_meta)
             .is_some_and(|m| ypath::same_path(&m.cwd, pane_cwd)),
         // agy records no cwd: the binding's own rules vouch for the id
-        // (deviation 3). Never reached for the phone, which refuses agy.
+        // (deviation 3), for the phone and the canvas alike.
         AgentKind::Agy => true,
     })
 }
@@ -494,8 +493,9 @@ fn is_wrapper(agent: AgentKind, text: &str) -> bool {
             "<ide_opened_file>",
             "<ide_selection>",
         ],
-        // Never read for the phone (it refuses agy).
-        AgentKind::Agy => &[],
+        // The harness's own turns and the metadata block that rides after the
+        // user's request.
+        AgentKind::Agy => &["<SYSTEM_MESSAGE>", "<ADDITIONAL_METADATA>"],
         AgentKind::Codex => &[
             "<environment_context>",
             "<user_instructions>",
@@ -660,6 +660,95 @@ fn join_texts<'a>(agent: AgentKind, texts: impl Iterator<Item = &'a str>) -> Opt
 
 fn block_type<'t>(b: &'t J<'_>) -> Option<&'t str> {
     b.get("type").and_then(J::as_str)
+}
+
+/// The user's own words of an agy `USER_INPUT` content: what sits inside
+/// `<USER_REQUEST>`, never the metadata block after it. Content without that
+/// tag is kept only when it is not itself harness markup.
+fn agy_user_text(content: &str) -> Option<&str> {
+    if let Some((_, rest)) = content.split_once("<USER_REQUEST>") {
+        // A missing closing tag ends the request at the metadata that follows.
+        let end = [
+            "</USER_REQUEST>",
+            "<ADDITIONAL_METADATA>",
+            "<USER_SETTINGS_CHANGE>",
+        ]
+        .iter()
+        .filter_map(|e| rest.find(e))
+        .min()
+        .unwrap_or(rest.len());
+        let inner = rest.get(..end).unwrap_or("");
+        return Some(inner.trim()).filter(|t| !t.is_empty());
+    }
+    keep_text(AgentKind::Agy, content)
+}
+
+/// The main argument of an agy tool call as one short string: the first of the
+/// usual keys (agy spells them `CommandLine`, `Path`, ...), any case. An MCP
+/// call (`call_mcp_tool`) shows `ServerName.ToolName` only, never `Arguments`.
+fn agy_summary(name: &str, args: &J<'_>) -> String {
+    const KEYS: [&str; 6] = [
+        "commandline",
+        "command",
+        "path",
+        "searchpath",
+        "query",
+        "url",
+    ];
+    let J::Obj(m) = args else {
+        return String::new();
+    };
+    let field = |k: &str| {
+        m.iter()
+            .rev()
+            .find(|(n, _)| n.eq_ignore_ascii_case(k))
+            .and_then(|(_, v)| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+    };
+    if name == "call_mcp_tool" {
+        return match (field("ServerName"), field("ToolName")) {
+            (Some(s), Some(t)) => format!("{s}.{t}"),
+            (None, Some(t)) => t.to_string(),
+            _ => String::new(),
+        };
+    }
+    KEYS.iter()
+        .find_map(|k| field(k))
+        .map(shell_words)
+        .unwrap_or_default()
+}
+
+/// One `transcript_full.jsonl` line of agy: the user's request, the planner's
+/// text and one line per tool call. `thinking`, tool output, system messages
+/// and a response still in progress are never shown.
+fn agy_raw<'t>(v: &'t J<'_>) -> Vec<Raw<'t>> {
+    let status = v.get("status").map(|s| s.as_str());
+    let done = matches!(status, None | Some(Some("DONE")));
+    let content = v.get("content").and_then(J::as_str);
+    match v.get("type").and_then(J::as_str) {
+        Some("USER_INPUT") if done => content
+            .and_then(agy_user_text)
+            .map(|t| Raw::Text("user", t.to_string(), Vec::new()))
+            .into_iter()
+            .collect(),
+        // A cancelled or failed response was still on the user's screen.
+        Some("PLANNER_RESPONSE") if done || matches!(status, Some(Some("CANCELED" | "ERROR"))) => {
+            let mut out: Vec<Raw<'t>> = Vec::new();
+            if let Some(t) = content.and_then(|c| keep_text(AgentKind::Agy, c)) {
+                out.push(Raw::Text("assistant", t.to_string(), Vec::new()));
+            }
+            for c in v.get("tool_calls").and_then(J::as_array).unwrap_or(&[]) {
+                let name = c.get("name").and_then(J::as_str).unwrap_or("");
+                let summary = c
+                    .get("args")
+                    .map(|a| agy_summary(name, a))
+                    .unwrap_or_default();
+                out.push(tool(name, &summary));
+            }
+            out
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// `images`: look for pictures (picture sharing is on).
@@ -898,15 +987,21 @@ fn with_items<R>(
             json::NODE_MAX
         },
     )?;
+    // agy stamps a line `created_at`, the others `timestamp`.
+    let ts_key = if agent == AgentKind::Agy {
+        "created_at"
+    } else {
+        "timestamp"
+    };
     let ts_ms = v
-        .get("timestamp")
+        .get(ts_key)
         .and_then(J::as_str)
         .and_then(rfc3339_ms)
         .unwrap_or(0);
     let raw = match agent {
         AgentKind::Claude => claude_raw(&v, images),
         AgentKind::Codex => codex_raw(&v, images),
-        AgentKind::Agy => Vec::new(),
+        AgentKind::Agy => agy_raw(&v),
     };
     let mut out: Vec<ItemP<'_>> = Vec::new();
     let mut bytes = 0usize;
@@ -1009,11 +1104,14 @@ struct Src {
     /// What the request cost the device's work budget: the length of each big
     /// line it read (once per line), nothing for a line of [`MAX_LINE`] or less.
     work: u64,
+    /// Picture files the conversation names may be listed (sharing is on).
+    files: Option<fileimg::Files>,
 }
 
 impl Src {
     fn new(file: File, len: u64) -> Self {
         Src {
+            files: None,
             file,
             len,
             used: 0,
@@ -1154,7 +1252,14 @@ fn text_bytes(items: &[Item]) -> usize {
 
 /// Items of the line `[ls, le)` (`le` exclusive of its newline) held in `buf`
 /// from `base`. A line over [`IMAGE_LINE_MAX`] is not looked at.
-fn items_of(rd: Rd, buf: &[u8], base: u64, ls: u64, le: u64) -> Vec<Item> {
+fn items_of(
+    rd: Rd,
+    files: Option<&fileimg::Files>,
+    buf: &[u8],
+    base: u64,
+    ls: u64,
+    le: u64,
+) -> Vec<Item> {
     if le.saturating_sub(ls) > IMAGE_LINE_MAX {
         return Vec::new();
     }
@@ -1164,9 +1269,39 @@ fn items_of(rd: Rd, buf: &[u8], base: u64, ls: u64, le: u64) -> Vec<Item> {
     ) else {
         return Vec::new();
     };
-    buf.get(a..b)
+    let mut items = buf
+        .get(a..b)
         .map(|l| line_items(rd.agent, l, rd.images))
-        .unwrap_or_default()
+        .unwrap_or_default();
+    if let Some(f) = files {
+        attach_files(&mut items, f);
+    }
+    items
+}
+
+/// List the picture files the items' texts name (picture sharing is on): each
+/// path that passes [`fileimg::Files::describe`] becomes a descriptor of the
+/// item that names it first, after that item's embedded pictures, at most
+/// [`pics::PER_ITEM`] per item. `n` counts the line's distinct paths, so an id
+/// is the same whether or not the file is there.
+fn attach_files(items: &mut [Item], files: &fileimg::Files) {
+    let found = fileimg::collect(items.iter().map(|i| i.text.as_str()));
+    for (n, (at, path)) in found.into_iter().enumerate() {
+        let Some(item) = items.get_mut(at) else {
+            continue;
+        };
+        if item.images.len() >= pics::PER_ITEM {
+            continue;
+        }
+        if let Some((kind, size)) = files.describe(&path) {
+            item.images.push(Img {
+                // `make_id` adds `ID_BASE`: the id comes out `FILE_ID_BASE + n`.
+                ord: fileimg::FILE_ID_BASE - pics::ID_BASE + n as u32,
+                kind,
+                size,
+            });
+        }
+    }
 }
 
 impl Src {
@@ -1264,7 +1399,7 @@ impl Src {
                 pe = ls;
                 continue;
             }
-            let items = items_of(rd, &buf, lo, ls, pe - 1);
+            let items = items_of(rd, self.files.as_ref(), &buf, lo, ls, pe - 1);
             if !items.is_empty() && overflows(count, bytes, &items) {
                 // Not consumed into this reply: the next request reads it
                 // again, and is charged for it then.
@@ -1360,7 +1495,7 @@ impl Src {
                 cur = le + 1;
                 continue;
             }
-            let items = items_of(rd, &buf, from, cur, le);
+            let items = items_of(rd, self.files.as_ref(), &buf, from, cur, le);
             if !items.is_empty() && overflows(count, bytes, &items) {
                 // Not consumed into this reply: the next request reads it
                 // again, and is charged for it then.
@@ -1477,6 +1612,19 @@ fn read_opened(
     pos: Option<ChatPos>,
     work: &mut u64,
 ) -> Result<Value, Fail> {
+    read_opened_with(rd, session_id, opened, conv, pos, work, None)
+}
+
+/// [`read_opened`], also listing the picture files the texts name (`files`).
+fn read_opened_with(
+    rd: Rd,
+    session_id: &str,
+    opened: Opened,
+    conv: &str,
+    pos: Option<ChatPos>,
+    work: &mut u64,
+    files: Option<fileimg::Files>,
+) -> Result<Value, Fail> {
     let Opened {
         file,
         path,
@@ -1485,6 +1633,7 @@ fn read_opened(
     } = opened;
     let agent = rd.agent;
     let mut src = Src::new(file, len);
+    src.files = files;
     let me = conv_id(agent, session_id, &path, id);
     let lc = src.last_complete_end()?;
     // A position only counts for this very conversation.
@@ -1553,12 +1702,9 @@ pub fn image(
     cache: &mut PicCache,
     work: &mut u64,
 ) -> Option<Value> {
-    // The phone never reads an agy conversation (rule 19).
-    if b.agent == AgentKind::Agy {
-        return Some(gone());
-    }
     match resolve(b, root, pane_cwd, cached) {
-        Resolved::Open(opened) => image_opened(
+        Resolved::Open(opened) => image_opened_in(
+            &fileimg::Files::new(pane_cwd),
             b.agent,
             b.session_id,
             opened,
@@ -1575,8 +1721,30 @@ pub fn image(
     }
 }
 
+/// [`image_opened_in`] for tests that have no pane directory.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 fn image_opened(
+    agent: AgentKind,
+    session_id: &str,
+    opened: Opened,
+    pane: &str,
+    conv: &str,
+    id: &str,
+    part: u32,
+    big: bool,
+    cache: &mut PicCache,
+    work: &mut u64,
+) -> Option<Value> {
+    let none = fileimg::Files::with_roots("", Path::new(""), Path::new(""));
+    image_opened_in(
+        &none, agent, session_id, opened, pane, conv, id, part, big, cache, work,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn image_opened_in(
+    files: &fileimg::Files,
     agent: AgentKind,
     session_id: &str,
     opened: Opened,
@@ -1600,10 +1768,27 @@ fn image_opened(
     if conv != me {
         return Some(gone());
     }
+    let mut src = Src::new(file, len);
+    // A picture file the conversation names (any agent, agy included).
+    if let Some((off, n)) = fileimg::parse_id(id) {
+        return file_image(
+            &mut src,
+            files,
+            (agent, &me),
+            (off, n),
+            (pane, id, part),
+            big,
+            cache,
+            work,
+        );
+    }
+    // Embedded pictures: agy's media is never read (rule 19).
+    if agent == AgentKind::Agy {
+        return Some(gone());
+    }
     let Some((off, ord)) = pics::parse_id(id) else {
         return Some(gone());
     };
-    let mut src = Src::new(file, len);
     if let Some((kind, data, stamp)) = cache.get_stamped(pane, &me, id) {
         // Only while the bytes are still in the file: it did not shrink, and
         // the line at `off` still has the length it had when it was decoded.
@@ -1626,6 +1811,7 @@ fn image_opened(
     let stamp = pics::Stamp {
         file_len: src.len,
         line_len: line.len() as u64,
+        file_key: (0, 0, 0),
     };
     // The same parse as the listing, so ordinal `ord` is the same picture.
     let found = with_items(agent, &line, true, |items| {
@@ -1643,6 +1829,71 @@ fn image_opened(
     let data = std::sync::Arc::new(data);
     let reply = pics::part_reply(&me, id, kind, &data, part).unwrap_or_else(gone);
     cache.put_stamped(pane, &me, id, kind, data, stamp);
+    Some(reply)
+}
+
+/// One part of a picture FILE the line at `off` names (the `n`th distinct path
+/// of its texts). The line is read again and the path vetted from scratch every
+/// time (a file deleted, moved out of its root or swapped since the listing is
+/// `gone`); the cache only saves re-reading the bytes, and is used only while
+/// the file's identity, modification time and length are what they were.
+#[allow(clippy::too_many_arguments)]
+fn file_image(
+    src: &mut Src,
+    files: &fileimg::Files,
+    (agent, me): (AgentKind, &str),
+    (off, n): (u64, usize),
+    (pane, id, part): (&str, &str, u32),
+    big: bool,
+    cache: &mut PicCache,
+    work: &mut u64,
+) -> Option<Value> {
+    let line = src.whole_line(off, big);
+    *work += src.work;
+    let line = match line {
+        Ok(Line::Found(l)) => l,
+        Ok(Line::No) => return Some(gone()),
+        Ok(Line::Denied) => return Some(busy()),
+        Err(_) => return None,
+    };
+    let paths = with_items(agent, &line, false, |items| {
+        fileimg::collect(items.iter().map(|i| i.item.text.as_str()))
+    })
+    .unwrap_or_default();
+    drop(line);
+    let Some((_, path)) = paths.into_iter().nth(n) else {
+        return Some(gone());
+    };
+    let Some(mut c) = files.open(&path) else {
+        cache.remove(pane, me, id);
+        return Some(gone());
+    };
+    let stamp = pics::Stamp {
+        file_len: c.size,
+        line_len: 0,
+        file_key: c.stamp,
+    };
+    // No file identity from the system: nothing is kept (mtime and length alone
+    // are too weak a key for a file someone may replace).
+    let cacheable = (c.stamp.0, c.stamp.1) != (0, 0);
+    if let Some((kind, data, st)) = cache.get_stamped(pane, me, id) {
+        if cacheable && st == stamp {
+            return Some(pics::part_reply(me, id, kind, &data, part).unwrap_or_else(gone));
+        }
+        cache.remove(pane, me, id);
+    }
+    // A file over what one line may cost is paid for like a big line.
+    if c.size > MAX_LINE {
+        if !big {
+            return Some(busy());
+        }
+        *work += c.size;
+    }
+    let data = std::sync::Arc::new(fileimg::read_all(&mut c)?);
+    let reply = pics::part_reply(me, id, c.kind, &data, part).unwrap_or_else(gone);
+    if cacheable {
+        cache.put_stamped(pane, me, id, c.kind, data, stamp);
+    }
     Some(reply)
 }
 
@@ -1710,6 +1961,8 @@ impl Src {
     }
 }
 
+#[cfg(test)]
+mod file_tests;
 #[cfg(test)]
 mod last_tests;
 #[cfg(test)]

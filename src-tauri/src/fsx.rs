@@ -11,6 +11,8 @@
 //! The order and the hidden rule deliberately match the retired `ydir` TUI's, so
 //! the GUI files pane that replaced it feels the same under the hands.
 
+use std::path::{Path, PathBuf};
+
 use serde::{Deserialize, Serialize};
 
 /// One row of a directory listing, as the frontend sees it.
@@ -137,6 +139,25 @@ pub fn is_within(dir: &str, path: &str) -> bool {
     // separator test below then lands on the root's own slash.
     let prefix = d.trim_end_matches('/');
     p.len() > prefix.len() && p.starts_with(prefix) && p.as_bytes()[prefix.len()] == b'/'
+}
+
+/// Is `root` (canonical) too broad to expose: a filesystem root, the home
+/// folder or any folder above it (`C:\Users`, `/home`), or one of `folders`
+/// (Downloads, Desktop, Documents) itself? Their subfolders are fine.
+pub fn is_refused_root(root: &Path, home: Option<&Path>, folders: &[PathBuf]) -> bool {
+    if root.parent().is_none() {
+        return true;
+    }
+    let key = root.to_string_lossy();
+    if let Some(h) = home {
+        // `root` is home or an ancestor of it.
+        if is_within(&key, &h.to_string_lossy()) {
+            return true;
+        }
+    }
+    folders
+        .iter()
+        .any(|f| ypath::same_path(&key, &f.to_string_lossy()))
 }
 
 /// Largest image `fs_read_image` returns.

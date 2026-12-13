@@ -681,7 +681,7 @@ send data to hosts the user names. The rules:
   `agy --conversation <id>` with only the startup flags `agent_sessions`
   knows, and no bypass flag is added. Because a disk-guessed agy conversation
   has no recorded cwd to check (agy records none), `chat::recorded_in` accepts it
-  for the canvas (`canvas_last_answer`); the phone never reads it.
+  for the canvas (`canvas_last_answer`) and the phone's `chat`.
 
   agy's turn
   end is the page's quiet-decay transition only (`canvas/turnEnd.ts`
@@ -765,7 +765,9 @@ carry pictures the phone uploaded (`upload`), and start (capability `prompt`)
 or stop (capability `respond`) a conversation between linked agents (`link`).
 That is all: there is no op for raw keys, new or closed panes, creating,
 editing or deleting links, or reading files (the only file op is
-`upload` of JPEG/PNG pictures for a prompt), and an unknown op is
+`upload` of JPEG/PNG pictures for a prompt; the only files ever read for a
+device are the transcript and, behind `share_images`, picture files the
+conversation names, see the Pictures bullet), and an unknown op is
 `unknown_op`. Code is `src-tauri/src/remote/`.
 
 - **`link` starts or stops a link chain, nothing else.** Fields: `pane`,
@@ -853,8 +855,11 @@ editing or deleting links, or reading files (the only file op is
   text an agent's own TUI wraps stays split.
 - **`chat::last` (`canvas_last_answer`) serves the local canvas the same vetted file** (same `remote::locate` + `chat::resolve` checks), cleaned but not redacted, independent of `share_chat`; for an agy pane it reads `transcript_full.jsonl`, and a Disk-guessed agy conversation is served without a recorded-cwd check (agy records no cwd: the binding rules vouch for it); its text never leaves the machine (only to the `main` page and a local PTY; never logged, `Debug` shows lengths only).
 - **`chat` is answered by the desktop, never by the page.** For an agy pane
-  `chat` answers `{"conv":""}` and `image` answers `gone` without reading
-  anything (the phone never reads agy). After
+  `chat` reads `transcript_full.jsonl` under the same vetting (an exact
+  binding or rule 17's input-gated disk guess; `chat::agy_raw` shows the
+  `<USER_REQUEST>` text, planner text and one-line tool calls, never
+  `thinking`, tool output or system messages), and `image` answers `gone`
+  without reading anything (no pictures for agy). After
   `authorise` (capability `view`) the engine pushes `Out::Chat`;
   `Shared::handle` resolves it through `Host::chat` (no lock held) and hands the
   answer to `Engine::chat_reply`, which goes through the normal in-flight slot,
@@ -975,6 +980,38 @@ editing or deleting links, or reading files (the only file op is
   always served, a miss on a big line is `busy`). A tail poll (`after: end`)
   reads no big line again and is not `busy`, unless what is new is itself a
   big line; the window sliding past restores everything.
+- **Picture FILES a conversation names are the second source of `image`**,
+  behind the same `share_images` switch (off: nothing listed, no file touched;
+  `remote/chat/fileimg.rs`). Any text item (user, assistant, tool line; Claude,
+  Codex and agy alike) that names a `.png/.jpg/.jpeg/.gif/.webp` path, absolute
+  or relative to the pane's LIVE cwd, may list a descriptor, id
+  `<line offset>.<1000+n>` (`n` = index among the line's distinct paths, at
+  most 32, so it does not depend on the file existing; embedded pictures keep
+  `.100..`). Allowed roots only: the live cwd's subtree, `std::env::temp_dir()`,
+  and the pasted-images folder (its real Store path too, rule 18); all compared
+  canonical with `fsx::is_within` (rule 15), so a link or `..` out of a root is
+  refused. The cwd is NO root when rule 20's too-broad test
+  (`fsx::is_refused_root`, shared with `static_http`) refuses it: a filesystem
+  root, the home folder or anything above it, or Downloads/Desktop/Documents
+  themselves (their subfolders are fine), nor when it is not a local path.
+  **No filesystem call is made for a path no root could hold**:
+  `fileimg::lexical_candidate` (pure) refuses UNC, device, `\\wsl$`,
+  `\\localhost` and other non-local spellings (`fspath::cwd_is_local`, not the
+  laxer `network_probe_allowed`: a mapped drive or a cold WSL blocks for
+  seconds, and `Host::chat`/`image` run inline in the remote worker) and, on
+  Windows, any `:` after the drive (alternate data streams); the folded path
+  must then be lexically inside some root (any spelling) before it is
+  canonicalised, and canonicalising stays the final check. Per path:
+  canonicalise, inside a root, `open_plain_leaf` (no link at the leaf, one hard link), real path read
+  back from the handle and inside the root again, 1 byte to 8 MiB, signature
+  PNG/JPEG/GIF/WebP (type = signature). A request probes at most 24 paths.
+  `image` re-reads the line, re-extracts the paths, takes the nth and runs every
+  check again (anything unsatisfiable is `gone`), reads the bytes from the
+  handle, and caches by (identity, mtime, length) (not at all when the system
+  gives no file identity). A file over 2 MiB is charged
+  to the work budget like a big line (and `busy` without `big`). agy: file
+  ids work, embedded agy media stays `gone`. Packaged build: these are real
+  paths from other processes, read through the merged view, so no `real_path`.
 - **Uploads (`upload`) put pictures into a `prompt`; a third, default-OFF
   switch.** `Config::remote.accept_images` (backend-owned, set only by
   `remote_configure`, never in `merge_layouts_from`, no `CONFIG_VERSION`
