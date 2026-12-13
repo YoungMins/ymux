@@ -91,6 +91,12 @@ pub enum YmuxError {
     #[error("not an image: {0}")]
     NotAnImage(String),
 
+    /// A manager-agent refusal the page branches on: `kind` is one of
+    /// `tracking_off`, `agent_missing`, or a work-folder code (`invalid`,
+    /// `not_local`, `missing`, `too_broad`).
+    #[error("{message}")]
+    Manager { kind: &'static str, message: String },
+
     #[error("{0}")]
     Other(String),
 }
@@ -120,6 +126,7 @@ impl YmuxError {
             YmuxError::Forbidden(_) => "forbidden",
             YmuxError::TooBroad(_) => "too_broad",
             YmuxError::NotAnImage(_) => "not_image",
+            YmuxError::Manager { kind, .. } => kind,
             YmuxError::Other(_) => "other",
         }
     }
@@ -209,6 +216,12 @@ mod tests {
         assert_eq!(YmuxError::Conflict(String::new()).kind(), "conflict");
         assert_eq!(YmuxError::NotARepo(String::new()).kind(), "not_a_repo");
         assert_eq!(YmuxError::Forbidden(String::new()).kind(), "forbidden");
+        let m = YmuxError::Manager {
+            kind: "tracking_off",
+            message: "x".into(),
+        };
+        assert_eq!(m.kind(), "tracking_off");
+        assert_eq!(serde_json::to_value(&m).unwrap()["kind"], "tracking_off");
     }
 
     #[test]

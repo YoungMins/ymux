@@ -94,7 +94,7 @@ fn check_spelling(raw: &str) -> Result<(), &'static str> {
 
 /// The folders `check_work_root` is given in the app: Downloads, Desktop,
 /// Documents, canonical, plus the canonical home.
-fn default_broad() -> (Option<PathBuf>, Vec<PathBuf>) {
+pub(crate) fn default_broad() -> (Option<PathBuf>, Vec<PathBuf>) {
     let canon = |p: Option<PathBuf>| p.map(|p| canon_plain(&p).unwrap_or(p));
     let broad = [
         dirs::download_dir(),

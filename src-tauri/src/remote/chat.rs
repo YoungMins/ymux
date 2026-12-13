@@ -300,7 +300,6 @@ pub fn answer(
 /// [`answer`] for the local manager view: no pictures, big lines allowed, and
 /// texts cleaned and clipped but NOT redacted (they never leave the machine).
 /// Same vetting, paging and shape as [`answer`].
-#[allow(dead_code)] // consumed by the manager chat command (later task)
 pub fn answer_local(
     b: &Binding<'_>,
     root: &Path,

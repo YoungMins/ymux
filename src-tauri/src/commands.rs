@@ -456,6 +456,9 @@ pub fn kill_pane(
 ) -> YmuxResult<()> {
     guard_local(&webview, &request, "kill_pane")?;
     state.auto_continue.set(id, false);
+    if let Some(rt) = app.try_state::<crate::manager::runtime::ManagerRuntime>() {
+        rt.pane_killed(id);
+    }
     if let Some(routes) = app.try_state::<PaneDataRoutes>() {
         routes.0.lock().remove(id);
     }

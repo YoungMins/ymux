@@ -8,6 +8,9 @@ pub mod mcp_http;
 pub mod reply;
 pub mod tools;
 
+#[cfg(feature = "desktop")]
+pub mod runtime;
+
 use std::path::{Path, PathBuf};
 
 /// Env var carrying the per-run token, set only in the manager pane.
