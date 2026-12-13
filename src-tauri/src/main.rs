@@ -227,6 +227,7 @@ fn main() {
         .manage(eb_registry)
         .manage(ymux_lib::commands::PaneDataRoutes::default())
         .manage(ymux_lib::quit_gate::QuitGate::default())
+        .manage(ymux_lib::manager::runtime::ManagerRuntime::default())
         .manage(ymux_lib::agents::SharedAgents::default())
         .manage(ymux_lib::agent_scan::SharedLabels::default())
         .manage(ymux_lib::agent_sessions::SharedSessions(
@@ -281,6 +282,12 @@ fn main() {
             ymux_lib::commands::open_url,
             ymux_lib::commands::resolve_paths,
             ymux_lib::links::canvas_last_answer,
+            ymux_lib::manager::runtime::manager_start,
+            ymux_lib::manager::runtime::manager_stop,
+            ymux_lib::manager::runtime::manager_reply,
+            ymux_lib::manager::runtime::manager_chat,
+            ymux_lib::manager::runtime::manager_set_root,
+            ymux_lib::manager::runtime::manager_get_root,
             ymux_lib::commands::open_path,
             ymux_lib::commands::notify,
             ymux_lib::commands::save_scrollback,

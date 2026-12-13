@@ -44,6 +44,11 @@ function setup() {
     refitActive: vi.fn(),
     activePaneId: () => null,
     onActivePaneChange: vi.fn(),
+    onTreeChange: vi.fn(() => () => {}),
+    managerAgentId: () => "claude",
+    managerPaneId: () => null,
+    managerPaneStatus: () => null,
+    agentTrackingOn: () => true,
   };
   const body = document.createElement("div");
   document.body.append(body);
@@ -126,12 +131,16 @@ it("arrow keys, Home and End move between tabs with wrap-around and never close"
   expect(tabs[0].tabIndex).toBe(-1);
   expect(document.activeElement).toBe(tabs[1]);
   press("ArrowRight");
+  expect(tabs[2].getAttribute("aria-selected")).toBe("true");
+  press("ArrowRight");
   expect(tabs[0].getAttribute("aria-selected")).toBe("true");
   press("ArrowLeft");
-  expect(tabs[1].getAttribute("aria-selected")).toBe("true");
+  expect(tabs[2].getAttribute("aria-selected")).toBe("true");
   press("Home");
   expect(tabs[0].getAttribute("aria-selected")).toBe("true");
   press("End");
+  expect(tabs[2].getAttribute("aria-selected")).toBe("true");
+  press("ArrowLeft");
   expect(tabs[1].getAttribute("aria-selected")).toBe("true");
   expect(panel.classList.contains("side-panel--open")).toBe(true);
   const view = panel.querySelector(`#${tabs[1].getAttribute("aria-controls")}`)!;

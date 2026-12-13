@@ -22,6 +22,7 @@ import type {
   RemotePairDecision,
   RemotePairRequest,
   RemotePane,
+  ManagerRequest,
   RemoteRequest,
   LastAnswerReply,
   RemoteStatus,
@@ -831,6 +832,24 @@ export const remoteApi = {
   reply: (id: number, data: unknown): Promise<void> => call("remote_reply", { id, data }),
   publishPanes: (panes: RemotePane[]): Promise<void> => call("remote_publish_panes", { panes }),
 };
+
+/// Manager agent (src-tauri manager module). `start` / `setRoot` keep the
+/// error `kind` (`tracking_off`, `agent_missing`, work-folder codes).
+export const managerApi = {
+  start: (paneId: Uuid, resume: boolean): Promise<{ argv: string[]; cwd: string }> =>
+    callKind("manager_start", { paneId, resume }),
+  stop: (): Promise<void> => call("manager_stop"),
+  /// Answer a `manager://request`. `data` is the tool's reply data.
+  reply: (id: number, data: unknown): Promise<void> => call("manager_reply", { id, data }),
+  chat: (conv: string, after: number | null, before: number | null, logSince: number): Promise<unknown> =>
+    call("manager_chat", { conv, after, before, logSince }),
+  setRoot: (path: string): Promise<string> => callKind("manager_set_root", { path }),
+  getRoot: (): Promise<string> => call("manager_get_root"),
+};
+
+export function onManagerRequest(handler: (req: ManagerRequest) => void): Promise<UnlistenFn> {
+  return safeListen<ManagerRequest>("manager://request", handler);
+}
 
 export function onRemoteRequest(handler: (req: RemoteRequest) => void): Promise<UnlistenFn> {
   return safeListen<RemoteRequest>("remote://request", handler);

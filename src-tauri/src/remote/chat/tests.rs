@@ -38,6 +38,7 @@ fn read_opened(
             agent,
             images: false,
             big: true,
+            redact: true,
         },
         session_id,
         opened,
@@ -2168,4 +2169,55 @@ fn agy_transcript_must_sit_directly_under_the_brain_root() {
     let b = bind(AgentKind::Agy, "/w", IdSource::Hook);
     assert!(matches!(open(&b, &root, &p, "/w"), Err(OpenErr::Refused)));
     assert!(open(&b, &deep, &p, "/w").is_ok());
+}
+
+// ------------------------------------------------------- local (unredacted)
+
+const SECRET_TEXT: &str =
+    "use password=hunter2 and key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789ABCD now";
+
+#[test]
+fn local_reader_keeps_secret_shaped_text() {
+    let d = TempDir::new().unwrap();
+    let cwd = d.path().join("proj").to_string_lossy().into_owned();
+    let p = claude_file(d.path(), &cwd, &cwd);
+    append(&p, &(user("hello") + "\n"));
+    append(
+        &p,
+        &(assistant(json!([{"type":"text","text":SECRET_TEXT}])) + "\n"),
+    );
+    let b = bind(AgentKind::Claude, &cwd, IdSource::Hook);
+    let phone = answer(&b, d.path(), &cwd, "", None, &mut None).unwrap();
+    let local = super::answer_local(&b, d.path(), &cwd, "", None, &mut None).unwrap();
+    let pt = texts(&phone);
+    let lt = texts(&local);
+    assert!(!pt.iter().any(|t| t.contains("hunter2")), "{pt:?}");
+    assert!(!pt.iter().any(|t| t.contains("sk-ant-api03-abc")), "{pt:?}");
+    assert!(lt.iter().any(|t| t.contains("password=hunter2")), "{lt:?}");
+    assert!(
+        lt.iter().any(|t| t.contains("sk-ant-api03-abcdefghij")),
+        "{lt:?}"
+    );
+    for k in ["conv", "start", "end"] {
+        assert_eq!(phone[k], local[k], "{k}");
+    }
+    let ids = |v: &Value| -> Vec<Value> {
+        v["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["id"].clone())
+            .collect()
+    };
+    assert_eq!(ids(&phone), ids(&local));
+}
+
+#[test]
+fn local_reader_keeps_secret_shaped_codex_text() {
+    let line = rollout_msg("assistant", "output_text", SECRET_TEXT);
+    let kept = super::line_items_r(AgentKind::Codex, line.as_bytes(), false, false);
+    assert!(kept.iter().any(|i| i.text.contains("password=hunter2")));
+    let red = super::line_items(AgentKind::Codex, line.as_bytes(), false);
+    assert!(!red.is_empty());
+    assert!(!red.iter().any(|i| i.text.contains("hunter2")));
 }

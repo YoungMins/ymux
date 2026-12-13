@@ -25,6 +25,7 @@ import {
 import { api, onPaneCwd } from "../ipc/bridge";
 import { onLangChange, t } from "../i18n/i18n";
 import { TokenMonitorPane } from "../tokenmonitor/TokenMonitor";
+import { ManagerView } from "../manager/ManagerView";
 import "./sidepanel.css";
 
 const STORAGE_KEY = "ymux.sidePanel";
@@ -39,9 +40,14 @@ const FILES_ID = "file-dock";
 const ICONS: Record<DockView, string> = {
   files: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`,
   usage: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10m8 10V4m8 16v-7"/></svg>`,
+  manager: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>`,
 };
-const TITLE_KEYS: Record<DockView, string> = { files: "files.title", usage: "usage.title" };
-const VIEWS: DockView[] = ["files", "usage"];
+const TITLE_KEYS: Record<DockView, string> = {
+  files: "files.title",
+  usage: "usage.title",
+  manager: "manager.title",
+};
+const VIEWS: DockView[] = ["files", "usage", "manager"];
 
 function readItem(key: string): string | null {
   try {
@@ -71,6 +77,7 @@ class SidePanel {
   readonly element = document.createElement("aside");
   private readonly files: FilesPane;
   private readonly usage = new TokenMonitorPane({ id: "token-dock", ownChrome: false });
+  private readonly managerView: ManagerView;
   private readonly viewEls = {} as Record<DockView, HTMLElement>;
   private readonly tabs = {} as Record<DockView, HTMLButtonElement>;
   private readonly closeBtn = document.createElement("button");
@@ -127,9 +134,11 @@ class SidePanel {
       openHtml: (path) => this.manager.openHtmlPreview(path),
       openTerminal: (dir) => this.manager.splitTerminalAt(null, dir),
     });
+    this.managerView = new ManagerView(manager);
     const panes: Record<DockView, HTMLElement> = {
       files: this.files.element,
       usage: this.usage.element,
+      manager: this.managerView.element,
     };
     this.element.append(resizer, bar);
     for (const view of VIEWS) {
@@ -164,6 +173,7 @@ class SidePanel {
   /// Apply the persisted state. Call once the element is in the DOM.
   async start(): Promise<void> {
     void this.usage.spawn();
+    void this.managerView.spawn();
     // Open on the active pane's directory rather than home-then-jump.
     const id = this.manager.activePaneId();
     const cwd = id ? await api.getPaneCwd(id).catch(() => null) : null;
@@ -210,6 +220,12 @@ class SidePanel {
     this.tabs[VIEWS[to]].focus();
   }
 
+  /// The pane behind `view`: what the panel re-measures and focuses.
+  private paneOf(view: DockView): { scheduleFit(): void; focus(): void } {
+    if (view === "files") return this.files;
+    return view === "manager" ? this.managerView : this.usage;
+  }
+
   private apply(next: DockState, focus: boolean): void {
     const hadFocus = this.element.contains(document.activeElement);
     const wasOpen = this.state.open;
@@ -220,7 +236,7 @@ class SidePanel {
       // Shown after `display: none` (panel or view): re-measure and list
       // whatever the follow queued while hidden, refresh usage (rule 14's
       // "shown again" path — never a raw fit).
-      const pane = next.view === "files" ? this.files : this.usage;
+      const pane = this.paneOf(next.view);
       pane.scheduleFit();
       if (focus) pane.focus();
     } else if (wasOpen && hadFocus) {
@@ -270,7 +286,7 @@ class SidePanel {
       handle.removeEventListener("pointerup", onUp);
       handle.removeEventListener("pointercancel", onUp);
       writeState(this.state);
-      (this.state.view === "files" ? this.files : this.usage).scheduleFit();
+      this.paneOf(this.state.view).scheduleFit();
       requestAnimationFrame(() => this.manager.refitActive());
     };
     handle.addEventListener("pointermove", onMove);

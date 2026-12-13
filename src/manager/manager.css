@@ -1,0 +1,97 @@
+/* Manager chat view (src/manager/ManagerView.ts), inside the side panel. */
+.manager-view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  padding: 8px;
+  color: var(--fg);
+  font-size: 12px;
+}
+.manager-view [hidden] { display: none; }
+.manager-view__header,
+.manager-view__buttons,
+.manager-view__root,
+.manager-view__composer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.manager-view__dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--fg-muted);
+}
+.manager-view__dot--working { background: var(--status-running); }
+.manager-view__dot--done { background: var(--status-done); }
+.manager-view__dot--waiting { background: var(--status-attention); }
+.manager-view__agent { display: flex; align-items: center; gap: 4px; color: var(--fg-muted); }
+.manager-view__select,
+.manager-view__rootinput,
+.manager-view__input {
+  background: var(--bg-alt);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: inherit;
+  padding: 3px 6px;
+}
+.manager-view__rootinput { flex: 1 1 120px; min-width: 0; }
+.manager-view__btn {
+  background: var(--bg-alt);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 3px 8px;
+  font: inherit;
+  cursor: pointer;
+}
+.manager-view__btn:hover:not(:disabled) { background: var(--bg-hover); }
+.manager-view__btn:disabled { opacity: 0.5; cursor: default; }
+.manager-view__btn--danger { border-color: var(--status-critical); color: var(--status-critical); }
+.manager-view__rootlabel { color: var(--fg-muted); }
+.manager-view__banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  border: 1px solid var(--status-attention);
+  border-radius: 4px;
+}
+.manager-view__note { color: var(--status-warn); }
+.manager-view__list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 6px;
+}
+.manager-view__entries { display: flex; flex-direction: column; gap: 6px; }
+.manager-view__older { align-self: center; }
+.manager-view__empty { color: var(--fg-muted); text-align: center; padding: 12px; }
+.manager-view__msg {
+  max-width: 90%;
+  padding: 5px 8px;
+  border-radius: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.manager-view__msg--user { align-self: flex-end; background: var(--bg-hover); }
+.manager-view__msg--assistant { align-self: flex-start; background: var(--bg-alt); border: 1px solid var(--border); }
+.manager-view__card {
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.manager-view__input { flex: 1 1 140px; resize: none; min-width: 0; }

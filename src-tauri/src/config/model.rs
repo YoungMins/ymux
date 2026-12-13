@@ -161,6 +161,37 @@ pub struct Config {
     /// Additive with a serde default, no `CONFIG_VERSION` bump.
     #[serde(default)]
     pub remote: RemoteConfig,
+    /// Manager agent settings. `agent`, `flags` and `workspace_id` are user
+    /// settings copied in `merge_layouts_from`; `work_root` is backend-owned.
+    /// Additive with a serde default, no `CONFIG_VERSION` bump.
+    #[serde(default)]
+    pub manager: ManagerConfig,
+}
+
+/// Manager agent settings. Plain strings and numbers only (rule 3).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct ManagerConfig {
+    /// "claude" | "codex".
+    pub agent: String,
+    /// Extra startup flags for the manager's agent CLI.
+    pub flags: String,
+    /// The Manager workspace's id; 0 = none.
+    pub workspace_id: u32,
+    /// Work folder; "" = unset. Backend-owned: never copied in
+    /// `merge_layouts_from` (only set by `manager_set_root`).
+    pub work_root: String,
+}
+
+impl Default for ManagerConfig {
+    fn default() -> Self {
+        Self {
+            agent: "claude".to_string(),
+            flags: String::new(),
+            workspace_id: 0,
+            work_root: String::new(),
+        }
+    }
 }
 
 /// One paired phone. Plain strings and numbers only (rule 3).
@@ -384,6 +415,7 @@ impl Default for Config {
             summarizer: SummarizerConfig::default(),
             webhooks: Vec::new(),
             remote: RemoteConfig::default(),
+            manager: ManagerConfig::default(),
         }
     }
 }
@@ -496,6 +528,10 @@ impl Config {
         self.activity = incoming.activity;
         self.activity.digest_hour = self.activity.digest_hour.min(23);
         self.summarizer = incoming.summarizer;
+        // `manager.work_root` is backend-owned and stays as it is.
+        self.manager.agent = incoming.manager.agent;
+        self.manager.flags = incoming.manager.flags;
+        self.manager.workspace_id = incoming.manager.workspace_id;
         // Sanitized: invalid/duplicate ids dropped, and `url_hint` is never
         // taken from the frontend (the backend derives it from the secret URL).
         self.webhooks = crate::webhooks::sanitize_destinations(incoming.webhooks, &self.webhooks);
@@ -1887,6 +1923,7 @@ mod tests {
             summarizer: SummarizerConfig::default(),
             webhooks: Vec::new(),
             remote: RemoteConfig::default(),
+            manager: ManagerConfig::default(),
         };
         let frontend_save = Config {
             version: CONFIG_VERSION,
@@ -1914,6 +1951,7 @@ mod tests {
             summarizer: SummarizerConfig::default(),
             webhooks: Vec::new(),
             remote: RemoteConfig::default(),
+            manager: ManagerConfig::default(),
         };
         backend.merge_layouts_from(frontend_save);
         assert_eq!(backend.active_workspace, 2);
@@ -2007,6 +2045,7 @@ mod tests {
             summarizer: SummarizerConfig::default(),
             webhooks: Vec::new(),
             remote: RemoteConfig::default(),
+            manager: ManagerConfig::default(),
         };
         let mut cwds = std::collections::HashMap::new();
         cwds.insert(a, "C:\\Users\\alice\\dev".to_string());
@@ -2054,6 +2093,7 @@ mod tests {
             summarizer: SummarizerConfig::default(),
             webhooks: Vec::new(),
             remote: RemoteConfig::default(),
+            manager: ManagerConfig::default(),
         };
         cfg.migrate();
         assert_eq!(cfg.version, CONFIG_VERSION);
@@ -2204,6 +2244,7 @@ shell = "PowerShell 7"
             summarizer: SummarizerConfig::default(),
             webhooks: Vec::new(),
             remote: RemoteConfig::default(),
+            manager: ManagerConfig::default(),
         };
         let frontend_save = Config {
             version: CONFIG_VERSION,
@@ -2248,6 +2289,7 @@ shell = "PowerShell 7"
             summarizer: SummarizerConfig::default(),
             webhooks: Vec::new(),
             remote: RemoteConfig::default(),
+            manager: ManagerConfig::default(),
         };
         backend.merge_layouts_from(frontend_save);
         // Backend-owned: a stale frontend copy must not clobber it.
@@ -2340,6 +2382,7 @@ shell = "PowerShell 7"
             summarizer: SummarizerConfig::default(),
             webhooks: Vec::new(),
             remote: RemoteConfig::default(),
+            manager: ManagerConfig::default(),
         };
         let toml_str = toml::to_string_pretty(&config).expect("serialize");
         let loaded: Config = toml::from_str(&toml_str).expect("deserialize");
@@ -2816,6 +2859,7 @@ shell = "PowerShell 7"
             summarizer: SummarizerConfig::default(),
             webhooks: Vec::new(),
             remote: RemoteConfig::default(),
+            manager: ManagerConfig::default(),
         };
         let toml_str = toml::to_string_pretty(&config).expect("serialize");
         let loaded: Config = toml::from_str(&toml_str).expect("deserialize");
@@ -3349,5 +3393,43 @@ shell = "cmd"
         );
         assert!(cfg.workspaces[0].panels[0].w.is_nan());
         assert_eq!(cfg.workspaces[1].view.zoom, 0.25);
+    }
+
+    #[test]
+    fn manager_config_roundtrips_and_merges() {
+        let cfg = Config {
+            manager: ManagerConfig {
+                agent: "codex".into(),
+                flags: "--model x".into(),
+                workspace_id: 3,
+                work_root: "D:\\Work".into(),
+            },
+            ..Config::default()
+        };
+        let text = toml::to_string_pretty(&cfg).unwrap();
+        let loaded: Config = toml::from_str(&text).unwrap();
+        assert_eq!(loaded.manager, cfg.manager);
+
+        let mut backend = loaded;
+        let incoming = Config {
+            manager: ManagerConfig {
+                agent: "claude".into(),
+                flags: "-x".into(),
+                workspace_id: 9,
+                work_root: "C:\\".into(),
+            },
+            ..Config::default()
+        };
+        backend.merge_layouts_from(incoming);
+        assert_eq!(backend.manager.agent, "claude");
+        assert_eq!(backend.manager.flags, "-x");
+        assert_eq!(backend.manager.workspace_id, 9);
+        assert_eq!(backend.manager.work_root, "D:\\Work");
+
+        let bare: Config = toml::from_str("").unwrap();
+        assert_eq!(bare.manager.agent, "claude");
+        assert_eq!(bare.manager.flags, "");
+        assert_eq!(bare.manager.workspace_id, 0);
+        assert_eq!(bare.manager.work_root, "");
     }
 }

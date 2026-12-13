@@ -21,6 +21,12 @@ export function findPanelSpec(ws: Workspace, id: Uuid): PaneSpec | null {
   return panelSpecs(ws).find((s) => s.id === id) ?? null;
 }
 
+/** The id of the workspace whose model holds panel `id` (shown this run or not), or null. */
+export function workspaceIdOfPanel(workspaces: readonly Workspace[], id: Uuid): number | null {
+  for (const ws of workspaces) if (findPanelSpec(ws, id)) return ws.id;
+  return null;
+}
+
 /** Patches `panel.spec` in place (no field copy, so no field can be dropped). */
 export function mutatePanelSpec(ws: Workspace, id: Uuid, patch: (s: PaneSpec) => void): boolean {
   const p = findPanel(ws, id);

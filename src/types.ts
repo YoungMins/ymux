@@ -198,6 +198,15 @@ export interface Config {
   summarizer?: SummarizerConfig;
   /// Webhook destinations; absent in older configs. URL and secret are never here.
   webhooks?: WebhookDestination[];
+  /// Manager agent settings; absent in older configs. `work_root` is backend-owned.
+  manager?: ManagerConfig;
+}
+
+export interface ManagerConfig {
+  agent: string;
+  flags: string;
+  workspace_id: number;
+  work_root: string;
 }
 
 /// Mirror of `ActivityConfig` in `config/model.rs`.
@@ -457,6 +466,15 @@ export interface RemotePairDecision {
 }
 
 export type RemoteOp = "list" | "peek" | "answer" | "interrupt" | "prompt" | "link";
+
+/// `manager://request` payload: one tool call from the manager agent. It is
+/// answered with `manager_reply({ id, data })`; `deadline_ms` is an epoch time.
+export interface ManagerRequest {
+  id: number;
+  tool: string;
+  args: Record<string, unknown>;
+  deadline_ms: number;
+}
 
 /// `remote://request` payload: one authorised command to carry out. It is
 /// answered with `remote_reply({ id, data })`.

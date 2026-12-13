@@ -3,6 +3,7 @@ import { activityStrings } from "./activityStrings";
 import { remoteStrings } from "./remoteStrings";
 import { quotaStrings } from "./quotaStrings";
 import { linkStrings } from "./linkStrings";
+import { managerStrings } from "./managerStrings";
 import { canvasStrings } from "./canvasStrings";
 import { viewerStrings } from "./viewerStrings";
 export type Lang =
@@ -93,6 +94,7 @@ const strings: Translations = {
   ...remoteStrings,
   ...quotaStrings,
   ...linkStrings,
+  ...managerStrings,
   ...canvasStrings,
   ...viewerStrings,
   // ── Settings panel (gear icon) ─────────────────────────────────
