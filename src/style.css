@@ -145,6 +145,8 @@ body,
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+  /* Not a scroll container at all where supported (WorkspaceCanvas also resets any scroll). */
+  overflow: clip;
   background-color: var(--canvas-bg, var(--bg));
 }
 

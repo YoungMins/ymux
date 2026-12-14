@@ -210,6 +210,13 @@ export class WorkspaceCanvas {
       const o = this.element.getBoundingClientRect();
       this.host.onCanvasContextMenu?.(this.screenToWorld({ x: e.clientX - o.left, y: e.clientY - o.top }), e);
     });
+    // `overflow: hidden` still lets the browser scroll the canvas box (focusing a
+    // terminal that sits past the edge, a selection drag): the dot grid, minimap and
+    // toolbar then ride up with it. Pan/zoom is ours alone, so undo any such scroll.
+    on<Event>(this.element, "scroll", () => {
+      if (this.element.scrollTop !== 0) this.element.scrollTop = 0;
+      if (this.element.scrollLeft !== 0) this.element.scrollLeft = 0;
+    });
     on<KeyboardEvent>(window, "keydown", (e) => this.onKey(e, true), { capture: true });
     on<KeyboardEvent>(window, "keyup", (e) => this.onKey(e, false), { capture: true });
     on<Event>(window, "blur", () => this.setSpace(false));
