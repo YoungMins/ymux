@@ -506,6 +506,35 @@ fn upload(data: &Value) -> Option<Value> {
     }
 }
 
+/// A `file` reply as it may leave (the engine's own, checked again): `more`
+/// with a part number, `done` with the cleaned name (cleaned, redacted and
+/// clipped like every label) and the size, or a bare `off` / `full` /
+/// `invalid` / `gone` / `refused`.
+fn file(data: &Value) -> Option<Value> {
+    let o = data.as_object()?;
+    match o.get("result")?.as_str()? {
+        "more" => {
+            let next = o
+                .get("next")?
+                .as_u64()
+                .filter(|n| *n <= super::files::FILE_IDX_MAX + 1)?;
+            Some(json!({"result": "more", "next": next}))
+        }
+        "done" => {
+            let name = label(o.get("name")?.as_str()?);
+            let size = o
+                .get("size")?
+                .as_u64()
+                .filter(|s| (1..=super::files::FILE_SIZE_MAX).contains(s))?;
+            if name.is_empty() {
+                return None;
+            }
+            Some(json!({"result": "done", "name": name, "size": size}))
+        }
+        _ => result(data, &["off", "full", "invalid", "gone", "refused"]),
+    }
+}
+
 fn is_image_type(t: &str) -> bool {
     matches!(t, "image/png" | "image/jpeg" | "image/gif" | "image/webp")
 }
@@ -653,6 +682,7 @@ pub fn reply_data(op: Op, data: &Value) -> Option<Value> {
         Op::Answer | Op::Form => result(data, &["sent", "stale", "gone", "failed"]),
         Op::Interrupt => result(data, &["sent", "gone", "failed"]),
         Op::Upload => upload(data),
+        Op::File => file(data),
         // `refused` and `missing` are the desktop's own answers, made in the
         // engine before the page is asked: the page can never give them.
         Op::Prompt => result(
@@ -1575,6 +1605,38 @@ mod tests {
             assert_eq!(ok(bad.clone()), None, "{bad}");
         }
         for r in ["off", "full", "invalid", "gone"] {
+            assert_eq!(ok(json!({"result": r})), Some(json!({"result": r})));
+        }
+    }
+
+    #[test]
+    fn file_reply_rebuilt_field_by_field() {
+        let ok = |v: Value| reply_data(Op::File, &v);
+        assert_eq!(
+            ok(json!({"result":"more","next":3,"x":1})),
+            Some(json!({"result":"more","next":3}))
+        );
+        assert!(ok(json!({"result":"more","next":2134})).is_some());
+        assert_eq!(ok(json!({"result":"more","next":2135})), None);
+        assert_eq!(ok(json!({"result":"more"})), None);
+        assert_eq!(
+            ok(json!({"result":"done","name":"clip.mp4","size":1234,"p":"/x"})),
+            Some(json!({"result":"done","name":"clip.mp4","size":1234}))
+        );
+        for bad in [
+            json!({"result":"done","name":"","size":5}),
+            json!({"result":"done","name":"a","size":0}),
+            json!({"result":"done","name":"a","size":209_715_201u64}),
+            json!({"result":"done","size":5}),
+            json!({"result":"sent"}),
+            json!({"result":"missing"}),
+            json!({}),
+        ] {
+            assert_eq!(ok(bad.clone()), None, "{bad}");
+        }
+        let long = ok(json!({"result":"done","name":"x".repeat(500),"size":5})).unwrap();
+        assert!(long["name"].as_str().unwrap().chars().count() <= LABEL_MAX);
+        for r in ["off", "full", "invalid", "gone", "refused"] {
             assert_eq!(ok(json!({"result": r})), Some(json!({"result": r})));
         }
     }

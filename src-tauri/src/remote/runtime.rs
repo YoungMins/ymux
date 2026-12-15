@@ -29,6 +29,7 @@ use super::audit::Audit;
 use super::backoff;
 use super::devset::{switch_server, DeviceSet, SwitchSteps};
 use super::engine::{Engine, Out, PairOutcome};
+use super::file_store;
 use super::keys::{random_unit, Keypair, LinkKey};
 use super::locate::{locate_pane, Located, PathKey};
 use super::proto::{Cap, ChatPos, MAX_FRAME};
@@ -367,6 +368,7 @@ struct Snapshot {
     share_chat: bool,
     share_images: bool,
     accept_images: bool,
+    accept_files: bool,
     set: PairedSet,
 }
 
@@ -386,6 +388,10 @@ struct Shared {
     /// not exist while the link is off).
     devset: DeviceSet,
     engine: Mutex<Option<Engine>>,
+    /// Files being received: open staging files and their running hashes.
+    /// Memory-only like the engine's own table; cleared with a fresh engine
+    /// and when the link goes off.
+    stagings: Mutex<file_store::Stagings>,
     link: Mutex<Link>,
     /// Bumped by every command that changes what the worker should do.
     gen: AtomicU64,
@@ -419,6 +425,7 @@ impl Shared {
             allowed,
             devset: DeviceSet::default(),
             engine: Mutex::new(None),
+            stagings: Mutex::new(file_store::Stagings::default()),
             link: Mutex::new(Link {
                 state: "connecting",
                 error: String::new(),
@@ -538,9 +545,59 @@ impl Shared {
                     self.with_engine(|e| e.upload_saved(id, outcome, now_ms()));
                     answered = true;
                 }
+                Out::FileAppend {
+                    gen,
+                    offset,
+                    size,
+                    bytes,
+                } => {
+                    // A write on this thread, ahead of the reply that follows
+                    // in the same batch; a failure marks the staging so its
+                    // next part is answered `full` (or `gone`).
+                    let res = self.stagings.lock().append(gen, offset, size, &bytes.0);
+                    drop(bytes);
+                    if let Err(f) = res {
+                        let full = f == file_store::IoFail::Full;
+                        self.with_engine(|e| e.file_io_failed(gen, full));
+                    }
+                }
+                Out::FileFinish {
+                    id,
+                    gen,
+                    leaf,
+                    size,
+                    sha,
+                } => {
+                    // Close, hash check and the move run with no lock held.
+                    let staging = self.stagings.lock().take(gen);
+                    let outcome = match staging {
+                        Some(st) => st.finish(
+                            &file_store::files_dir(),
+                            file_store::FOLDER_CAP,
+                            &leaf,
+                            size,
+                            &sha,
+                            self.host.paste_retention(),
+                        ),
+                        None => file_store::FileOutcome::Failed,
+                    };
+                    self.with_engine(|e| e.file_saved(id, outcome, now_ms()));
+                    answered = true;
+                }
+                Out::FileDrop(gens) => {
+                    let mut s = self.stagings.lock();
+                    for g in gens {
+                        s.drop_gen(g);
+                    }
+                }
                 Out::Delete(paths) => {
+                    let base = file_store::files_dir();
                     for p in paths {
-                        crate::paste_images::delete_remote(&p);
+                        if file_store::owns(&base, &p) {
+                            file_store::delete(&base, &p);
+                        } else {
+                            crate::paste_images::delete_remote(&p);
+                        }
                     }
                 }
                 Out::PairRequest { device_id, name } => {
@@ -711,14 +768,17 @@ impl Shared {
         } else {
             self.secrets.get(SECRET_ID, "api_key").unwrap_or_default()
         };
+        let (accept_images, accept_files) =
+            RemoteConfig::accepts(cfg.accept_images, cfg.accept_files);
         Ok(Snapshot {
+            accept_files,
             desktop_id: cfg.desktop_id.clone(),
             name: cfg.effective_name(),
             notify_waiting: cfg.notify_waiting,
             notify_done: cfg.notify_done,
             share_chat: cfg.share_chat,
             share_images: cfg.share_images,
-            accept_images: cfg.accept_images,
+            accept_images,
             set: self.paired(&cfg.devices),
             origin,
             token,
@@ -736,6 +796,7 @@ impl Shared {
             share_chat,
             share_images,
             accept_images,
+            accept_files,
             set:
                 PairedSet {
                     usable: paired,
@@ -767,8 +828,12 @@ impl Shared {
             e.set_share_chat(share_chat);
             e.set_share_images(share_images);
             e.set_accept_images(accept_images);
+            e.set_accept_files(accept_files);
             e.set_devices(paired);
             e.set_unusable(unreadable);
+            // A new engine knows no upload: whatever an older run left half
+            // written is no one's.
+            self.stagings.lock().clear();
             let panes = self.latest_panes.lock().clone();
             if !panes.is_null() {
                 e.publish_panes(&panes, now_ms());
@@ -781,6 +846,7 @@ impl Shared {
             e.set_share_chat(share_chat);
             e.set_share_images(share_images);
             e.set_accept_images(accept_images);
+            e.set_accept_files(accept_files);
             e.set_devices(paired);
             e.set_unusable(unreadable);
         }
@@ -808,9 +874,15 @@ impl Shared {
                         .take()
                         .map(|mut e| e.take_leftover_files())
                         .unwrap_or_default();
+                    let base = file_store::files_dir();
                     for p in gone {
-                        crate::paste_images::delete_remote(&p);
+                        if file_store::owns(&base, &p) {
+                            file_store::delete(&base, &p);
+                        } else {
+                            crate::paste_images::delete_remote(&p);
+                        }
                     }
+                    self.stagings.lock().clear();
                     self.set_link("connecting", "");
                     attempt = 0;
                     self.wait(Duration::from_secs(3600), gen);
@@ -822,6 +894,15 @@ impl Shared {
                 attempt = attempt.saturating_add(1);
                 self.wait(backoff::delay(attempt, random_unit()), gen);
                 continue;
+            }
+            // Kept files older than the paste-images retention go (a file the
+            // agent was handed stays until then, like a pasted picture).
+            if let Ok(d) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+                file_store::prune(
+                    &file_store::files_dir(),
+                    d.as_millis(),
+                    self.host.paste_retention(),
+                );
             }
             self.set_link("connecting", "");
             match connect(&url) {
@@ -1096,6 +1177,7 @@ pub struct RemoteStatus {
     pub share_chat: bool,
     pub share_images: bool,
     pub accept_images: bool,
+    pub accept_files: bool,
     /// The server's version from its `ready`, for display only; empty when it
     /// sent none, it was not valid, or the link is down. Never persisted.
     pub server_version: String,
@@ -1136,7 +1218,8 @@ fn status_of(sh: &Shared) -> RemoteStatus {
         notify_done: cfg.notify_done,
         share_chat: cfg.share_chat,
         share_images: cfg.share_images,
-        accept_images: cfg.accept_images,
+        accept_images: RemoteConfig::accepts(cfg.accept_images, cfg.accept_files).0,
+        accept_files: cfg.accept_files,
         server_version,
         devices: cfg
             .devices
@@ -1198,9 +1281,12 @@ pub fn remote_configure(
     share_chat: bool,
     share_images: bool,
     accept_images: bool,
+    accept_files: bool,
 ) -> YmuxResult<RemoteStatus> {
     guard_local(&webview, &request, "remote_configure")?;
     let sh = &rt.shared;
+    // Files imply pictures (one three-way choice in Settings).
+    let (accept_images, accept_files) = RemoteConfig::accepts(accept_images, accept_files);
     let url = if server_url.trim().is_empty() {
         String::new()
     } else {
@@ -1226,6 +1312,7 @@ pub fn remote_configure(
         r.share_chat = share_chat;
         r.share_images = share_images;
         r.accept_images = accept_images;
+        r.accept_files = accept_files;
     };
     // Settings changes and the worker's reads of the device set take turns
     // (see `devset.rs`). Pointing the link at another server makes the setup
@@ -1264,6 +1351,9 @@ pub fn remote_configure(
     // frames meant for the socket.
     if !accept_images {
         sh.with_engine(|e| e.set_accept_images(false));
+    }
+    if !accept_files {
+        sh.with_engine(|e| e.set_accept_files(false));
     }
     sh.active.store(sh.allowed && enabled, Ordering::Relaxed);
     sh.wake();

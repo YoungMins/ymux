@@ -235,6 +235,10 @@ pub struct RemoteConfig {
     /// attach to a prompt (`upload`). OFF by default: the files land in the
     /// paste-images folder and their paths are typed into an agent.
     pub accept_images: bool,
+    /// A paired device with the `prompt` capability may also send any file
+    /// (`file`, up to 200 MiB, videos included). OFF by default and implies
+    /// `accept_images`: see [`RemoteConfig::accepts`].
+    pub accept_files: bool,
     /// The server accepted this desktop's key at least once.
     pub registered: bool,
     pub devices: Vec<RemoteDevice>,
@@ -252,6 +256,7 @@ impl Default for RemoteConfig {
             share_chat: true,
             share_images: false,
             accept_images: false,
+            accept_files: false,
             registered: false,
             devices: Vec::new(),
         }
@@ -259,6 +264,13 @@ impl Default for RemoteConfig {
 }
 
 impl RemoteConfig {
+    /// What the two "from devices" switches come to: files imply pictures, so
+    /// `(images, files)` becomes `(images || files, files)`. Applied when the
+    /// settings are saved and again when they are read.
+    pub fn accepts(images: bool, files: bool) -> (bool, bool) {
+        (images || files, files)
+    }
+
     /// The name the phone sees: the configured one, else the host name, else
     /// `yMux`.
     pub fn effective_name(&self) -> String {
@@ -1782,6 +1794,11 @@ mod tests {
         let up: Config =
             toml::from_str("version = 7\n[remote]\naccept_images = true\n").expect("parse");
         assert!(up.remote.accept_images);
+        // Files from a phone are off unless chosen, and imply pictures.
+        assert!(!parsed.remote.accept_files && !old.remote.accept_files && !up.remote.accept_files);
+        let files: Config =
+            toml::from_str("version = 7\n[remote]\naccept_files = true\n").expect("parse");
+        assert!(files.remote.accept_files);
         let config = Config {
             remote: RemoteConfig {
                 enabled: true,
@@ -1793,6 +1810,7 @@ mod tests {
                 share_chat: false,
                 share_images: true,
                 accept_images: true,
+                accept_files: true,
                 registered: true,
                 devices: vec![
                     RemoteDevice {
@@ -1810,6 +1828,14 @@ mod tests {
         let toml_str = toml::to_string_pretty(&config).expect("serialize");
         let loaded: Config = toml::from_str(&toml_str).expect("deserialize");
         assert_eq!(loaded.remote, config.remote);
+    }
+
+    #[test]
+    fn accept_files_implies_accept_images() {
+        assert_eq!(RemoteConfig::accepts(false, false), (false, false));
+        assert_eq!(RemoteConfig::accepts(true, false), (true, false));
+        assert_eq!(RemoteConfig::accepts(false, true), (true, true));
+        assert_eq!(RemoteConfig::accepts(true, true), (true, true));
     }
 
     #[test]

@@ -17,11 +17,14 @@ use serde_json::{json, Value};
 
 use super::audit::{Aggregate, Entry};
 use super::clip;
+use super::file_store::FileOutcome;
+use super::files::{self, Answer as FileAnswer, FileUploads};
 use super::keys::{self, Keypair, LinkKey};
 use super::pairing::{Decided, Pairing, Verdict, MAX_DEVICES, TTL_S};
 use super::panes::{Throttle, Tracker};
 use super::proto::{
-    self, Cap, Code, LinkAction, Op, OpenBody, Request, ServerFrame, MAX_BODY, VERSION,
+    self, Cap, Code, LinkAction, Op, OpenBody, Request, ServerFrame, MAX_BODY, MAX_BODY_FILE,
+    VERSION,
 };
 use super::session::{Decision, Incoming, Opened, Sessions};
 use super::upload::{self, Answer as UpAnswer, Blob, Outcome, Part, Step, Uploads};
@@ -80,7 +83,32 @@ pub enum Out {
         size: u64,
         sha: [u8; 32],
     },
-    /// Delete these files (best effort): staged pictures nobody can use now.
+    /// An accepted part of a `file`: write `bytes` at `offset` of the upload's
+    /// staging file (`size` is the declared size of the whole file; part 0
+    /// creates the file after the folder and disk checks). A failure goes to
+    /// [`Engine::file_io_failed`]. Always followed by the reply, so a `more`
+    /// is sent only once the part is on disk.
+    FileAppend {
+        gen: u64,
+        offset: u64,
+        size: u64,
+        bytes: Blob,
+    },
+    /// The last part of a `file` was appended: close the staging file, check
+    /// hash and length and keep it (`file_store::Staging::finish`), then hand
+    /// the outcome to [`Engine::file_saved`].
+    FileFinish {
+        id: u64,
+        gen: u64,
+        leaf: String,
+        size: u64,
+        sha: [u8; 32],
+    },
+    /// Close and delete these staging files (uploads cancelled, expired,
+    /// refused or dropped).
+    FileDrop(Vec<u64>),
+    /// Delete these files (best effort): staged pictures and files nobody can
+    /// use now.
     Delete(Vec<std::path::PathBuf>),
     /// Emit `remote://pair-request` (the proof already verified). It carries
     /// no check number: that goes to the phone, sealed, and the user types it.
@@ -148,6 +176,9 @@ struct InFlight {
     stage: u64,
     /// The pictures a `prompt` holds reserved; empty otherwise.
     images: Vec<String>,
+    /// The files a `prompt` holds reserved; empty otherwise. For a `file`
+    /// being finished, `upload` is its id and `stage` its staging.
+    files: Vec<String>,
     /// A `link` that asked to stop (its page answers are checked per action).
     link_stop: bool,
 }
@@ -192,8 +223,14 @@ pub struct Engine {
     accept_images: bool,
     /// Pictures being uploaded and finished ones waiting for their prompt.
     uploads: Uploads,
-    /// Same as `chat_times` for accepted `upload` parts.
+    /// Same as `chat_times` for accepted `upload` and `file` parts (one
+    /// budget for both).
     upload_times: HashMap<String, Vec<u64>>,
+    /// May a device with the `prompt` capability also send any file (`file`)?
+    /// Off until the owner switches it on; implies `accept_images`.
+    accept_files: bool,
+    /// Files being uploaded and finished ones waiting for their prompt.
+    file_uploads: FileUploads,
     /// device id -> times of its recent accepted `chat` commands.
     chat_times: HashMap<String, Vec<u64>>,
     /// Same for `image` commands.
@@ -330,6 +367,8 @@ impl Engine {
             accept_images: false,
             uploads: Uploads::default(),
             upload_times: HashMap::new(),
+            accept_files: false,
+            file_uploads: FileUploads::default(),
             chat_times: HashMap::new(),
             image_times: HashMap::new(),
             work: WorkBudget::default(),
@@ -379,11 +418,32 @@ impl Engine {
         }
     }
 
-    /// Every picture file the engine still holds or has queued for deletion,
-    /// reserved ones too; the tables are emptied. For the link being turned
-    /// off, when this engine is about to be dropped and nobody would settle them.
+    /// Whether devices may send files for a prompt. Off answers `off`, and
+    /// drops what is staged or waiting (files deleted).
+    pub fn set_accept_files(&mut self, on: bool) {
+        self.accept_files = on;
+        if !on {
+            let gone = self.file_uploads.drop_all();
+            self.delete_files(gone);
+            self.flush_file_drops();
+        }
+    }
+
+    /// Tell the runtime which staging files to close and delete.
+    fn flush_file_drops(&mut self) {
+        let gens = self.file_uploads.take_dropped();
+        if !gens.is_empty() {
+            self.push(Out::FileDrop(gens));
+        }
+    }
+
+    /// Every picture and file the engine still holds or has queued for
+    /// deletion, reserved ones too; the tables are emptied. For the link being
+    /// turned off, when this engine is about to be dropped and nobody would
+    /// settle them (the runtime deletes the staging files itself).
     pub fn take_leftover_files(&mut self) -> Vec<std::path::PathBuf> {
         let mut paths = self.uploads.drain_all();
+        paths.extend(self.file_uploads.drain_all());
         for o in std::mem::take(&mut self.out) {
             if let Out::Delete(p) = o {
                 paths.extend(p);
@@ -404,6 +464,9 @@ impl Engine {
     fn drop_device_uploads(&mut self, device: &str) {
         let gone = self.uploads.drop_device(device);
         self.delete_files(gone);
+        let gone = self.file_uploads.drop_device(device);
+        self.delete_files(gone);
+        self.flush_file_drops();
         self.upload_times.remove(device);
     }
 
@@ -634,8 +697,9 @@ impl Engine {
         }
     }
 
-    /// Settle what a finished or dropped command held: reserved pictures are
-    /// spent (`spent`) or usable again, an upload in progress is dropped.
+    /// Settle what a finished or dropped command held: reserved pictures and
+    /// files are spent (`spent`) or usable again, an upload in progress is
+    /// dropped.
     fn settle_inflight_uploads(&mut self, f: &InFlight, spent: bool) {
         if !f.images.is_empty() {
             if spent {
@@ -648,8 +712,22 @@ impl Engine {
                 self.delete_files(gone);
             }
         }
+        if !f.files.is_empty() {
+            if spent {
+                self.file_uploads.consume(&f.device_id, &f.files);
+            } else if self.accept_files {
+                self.file_uploads.release(&f.device_id, &f.files);
+            } else {
+                let gone = self.file_uploads.consume(&f.device_id, &f.files);
+                self.delete_files(gone);
+            }
+        }
         if f.op == Op::Upload && spent {
             self.uploads.failed(&f.device_id, &f.upload, f.stage);
+        }
+        if f.op == Op::File && spent {
+            self.file_uploads.failed(&f.device_id, &f.upload, f.stage);
+            self.flush_file_drops();
         }
     }
 
@@ -851,7 +929,9 @@ impl Engine {
             }
             return;
         };
-        if plain.len() > MAX_BODY {
+        // Only a `file` part may pass 64 KiB (`Sessions::authorise` checks the
+        // op); nothing may pass its own cap.
+        if plain.len() > MAX_BODY_FILE {
             self.reject_note(now, device_id, Code::BadRequest.as_str());
             self.fail(device_id, 0, Code::BadRequest);
             return;
@@ -865,7 +945,7 @@ impl Engine {
             .ok()
             .and_then(|v| v.get("k").and_then(Value::as_str).map(str::to_string));
         match kind.as_deref() {
-            Some("open") => self.on_open(now, device, &plain),
+            Some("open") if plain.len() <= MAX_BODY => self.on_open(now, device, &plain),
             Some("cmd") => self.on_command(now, device, &plain),
             _ => {
                 self.reject_note(now, device_id, Code::BadRequest.as_str());
@@ -968,6 +1048,11 @@ impl Engine {
                     self.on_upload(now, device_id, re, session, request);
                     return;
                 }
+                // Same for a file part: only the last one may take a slot.
+                if matches!(request, Request::File { .. }) {
+                    self.on_file(now, device_id, re, session, request);
+                    return;
+                }
                 // A poller may ask often; more than CHAT_PER_SECOND from one
                 // device in a second is `busy`, before anything is read.
                 let is_chat = matches!(request, Request::Chat { .. });
@@ -1018,22 +1103,43 @@ impl Engine {
                 // this device; they are reserved for as long as it is out.
                 let mut images: Vec<String> = Vec::new();
                 let mut image_paths: Vec<std::path::PathBuf> = Vec::new();
-                if let Request::Prompt { images: ids, .. } = &request {
-                    if !ids.is_empty() {
+                let mut files: Vec<String> = Vec::new();
+                let mut file_paths: Vec<std::path::PathBuf> = Vec::new();
+                if let Request::Prompt {
+                    images: image_ids,
+                    files: file_ids,
+                    ..
+                } = &request
+                {
+                    // Both lists, all or nothing: a file that is not there
+                    // gives back the pictures reserved a moment ago.
+                    if !image_ids.is_empty() {
                         // Uploads switched off: nothing is reserved or typed.
                         let reserved = if self.accept_images {
-                            self.uploads.reserve(device_id, ids)
+                            self.uploads.reserve(device_id, image_ids)
                         } else {
                             None
                         };
                         let Some(paths) = reserved else {
-                            self.reject_note(now, device_id, "missing");
-                            let body = proto::reply_ok(re, json!({"result": "missing"}));
-                            self.emit(device_id, &body, Stamp::Session);
+                            self.missing_reply(now, device_id, re);
                             return;
                         };
-                        images = ids.clone();
+                        images = image_ids.clone();
                         image_paths = paths;
+                    }
+                    if !file_ids.is_empty() {
+                        let reserved = if self.accept_files {
+                            self.file_uploads.reserve(device_id, file_ids)
+                        } else {
+                            None
+                        };
+                        let Some(paths) = reserved else {
+                            self.uploads.release(device_id, &images);
+                            self.missing_reply(now, device_id, re);
+                            return;
+                        };
+                        files = file_ids.clone();
+                        file_paths = paths;
                     }
                 }
                 if is_chat {
@@ -1057,6 +1163,7 @@ impl Engine {
                         upload: String::new(),
                         stage: 0,
                         images,
+                        files,
                         link_stop: matches!(
                             request,
                             Request::Link {
@@ -1100,15 +1207,21 @@ impl Engine {
                 let mut payload = request.event(id);
                 if let Some(o) = payload.as_object_mut() {
                     o.insert("deadline_ms".into(), Value::from(deadline));
-                    // A prompt with pictures is typed, never queued: the page
-                    // gets the real paths of the saved files.
-                    if !image_paths.is_empty() {
+                    // A prompt with pictures or files is typed, never queued:
+                    // the page gets the real paths of the saved files.
+                    if !image_paths.is_empty() || !file_paths.is_empty() {
                         o.insert("queue".into(), Value::Bool(false));
-                        let list = image_paths
-                            .iter()
+                    }
+                    let paths = |ps: &[std::path::PathBuf]| -> Vec<Value> {
+                        ps.iter()
                             .map(|p| Value::String(p.to_string_lossy().into_owned()))
-                            .collect();
-                        o.insert("images".into(), Value::Array(list));
+                            .collect()
+                    };
+                    if !image_paths.is_empty() {
+                        o.insert("images".into(), Value::Array(paths(&image_paths)));
+                    }
+                    if !file_paths.is_empty() {
+                        o.insert("files".into(), Value::Array(paths(&file_paths)));
                     }
                 }
                 self.push(Out::Request { id, payload });
@@ -1181,6 +1294,7 @@ impl Engine {
                         upload,
                         stage,
                         images: Vec::new(),
+                        files: Vec::new(),
                         link_stop: false,
                     },
                 );
@@ -1191,6 +1305,271 @@ impl Engine {
                     sha: sha256,
                 });
             }
+        }
+    }
+
+    /// `missing`: a prompt named an id that is not a finished, unused handle
+    /// of this device (or the setting for it is off). The page is not asked.
+    fn missing_reply(&mut self, now: u64, device_id: &str, re: u64) {
+        self.reject_note(now, device_id, "missing");
+        let body = proto::reply_ok(re, json!({"result": "missing"}));
+        self.emit(device_id, &body, Stamp::Session);
+    }
+
+    /// One part of a file, or a cancel. Every part is answered here at once
+    /// (the part itself is written by [`Out::FileAppend`], ahead of the
+    /// reply); the last one takes an in-flight slot with a 30 s deadline while
+    /// the desktop checks and keeps the file ([`Out::FileFinish`], then
+    /// [`Engine::file_saved`]).
+    fn on_file(&mut self, now: u64, device_id: &str, re: u64, session: String, request: Request) {
+        let Request::File { file, part } = request else {
+            return;
+        };
+        // A cancel takes nothing from the part budget and always answers
+        // `gone`; the upload and its data are dropped.
+        let Some(p) = part else {
+            self.file_uploads.cancel(device_id, &file);
+            self.flush_file_drops();
+            self.file_answer(now, device_id, re, &FileAnswer::Gone);
+            return;
+        };
+        if !rate_room(
+            &mut self.upload_times,
+            now,
+            device_id,
+            upload::PARTS_PER_SECOND,
+        ) {
+            self.reject_note(now, device_id, Code::Busy.as_str());
+            self.fail(device_id, re, Code::Busy);
+            return;
+        }
+        let stale = self.file_uploads.expire(now);
+        self.delete_files(stale);
+        self.flush_file_drops();
+        if !self.accept_files {
+            rate_take(&mut self.upload_times, now, device_id);
+            self.file_answer(now, device_id, re, &FileAnswer::Off);
+            return;
+        }
+        let part = files::Part {
+            file: &file,
+            idx: p.idx,
+            size: p.size,
+            sha: &p.sha256,
+            name: &p.name,
+            data: &p.data.0,
+        };
+        let room = self.inflight.len() < MAX_INFLIGHT;
+        let step = self.file_uploads.part(now, device_id, &part, room);
+        // A staging that was dropped (changed size, io failure) is told to the
+        // runtime before anything else.
+        self.flush_file_drops();
+        match step {
+            files::Step::Reply(a) => {
+                rate_take(&mut self.upload_times, now, device_id);
+                self.file_answer(now, device_id, re, &a);
+            }
+            files::Step::Busy => {
+                self.reject_note(now, device_id, Code::Busy.as_str());
+                self.fail(device_id, re, Code::Busy);
+            }
+            files::Step::Append {
+                gen,
+                offset,
+                bytes,
+                reply,
+            } => {
+                rate_take(&mut self.upload_times, now, device_id);
+                self.push(Out::FileAppend {
+                    gen,
+                    offset,
+                    size: p.size,
+                    bytes,
+                });
+                self.file_answer(now, device_id, re, &reply);
+            }
+            files::Step::Complete {
+                gen,
+                offset,
+                bytes,
+                leaf,
+            } => {
+                rate_take(&mut self.upload_times, now, device_id);
+                self.push(Out::FileAppend {
+                    gen,
+                    offset,
+                    size: p.size,
+                    bytes,
+                });
+                let id = self.next_id;
+                self.next_id += 1;
+                self.inflight.insert(
+                    id,
+                    InFlight {
+                        device_id: device_id.to_string(),
+                        session,
+                        re,
+                        op: Op::File,
+                        pane: String::new(),
+                        deadline: now.saturating_add(files::FILE_FINISH_MS),
+                        upload: file,
+                        stage: gen,
+                        images: Vec::new(),
+                        files: Vec::new(),
+                        link_stop: false,
+                    },
+                );
+                self.push(Out::FileFinish {
+                    id,
+                    gen,
+                    leaf,
+                    size: p.size,
+                    sha: p.sha256,
+                });
+            }
+        }
+    }
+
+    /// Answer a `file` part in the current session, counted (a phone sends
+    /// many parts: no audit line each).
+    fn file_answer(&mut self, now: u64, device_id: &str, re: u64, a: &FileAnswer) {
+        self.agg
+            .note_op(now, device_id, Op::File.as_str(), a.code());
+        let body = match clip::reply_data(Op::File, &a.data()) {
+            Some(d) => proto::reply_ok(re, d),
+            None => proto::reply_err(re, Code::Internal),
+        };
+        self.emit(device_id, &body, Stamp::Session);
+    }
+
+    /// The runtime could not write a part of this staging (`full`: the folder
+    /// or the disk is at its limit). The staging is dropped; the device's next
+    /// part is answered `full` (or `gone`).
+    pub fn file_io_failed(&mut self, gen: u64, full: bool) {
+        self.file_uploads.io_failed(gen, full);
+        self.push(Out::FileDrop(vec![gen]));
+    }
+
+    /// The desktop's own answer to an [`Out::FileFinish`]: what checking and
+    /// keeping the file came to. A result for an id that is no longer waiting
+    /// (timed out, the connection dropped) deletes what was saved.
+    pub fn file_saved(&mut self, id: u64, outcome: FileOutcome, now: u64) {
+        self.now = now;
+        let (device, file, stage, f) = match self.inflight.remove(&id) {
+            Some(f) if f.op == Op::File => (f.device_id.clone(), f.upload.clone(), f.stage, f),
+            Some(f) => {
+                // Not ours: put it back untouched.
+                self.inflight.insert(id, f);
+                self.delete_outcome(outcome);
+                return;
+            }
+            None => {
+                // Timed out meanwhile (the staging is dropped): nobody can use
+                // what was saved.
+                self.delete_outcome(outcome);
+                return;
+            }
+        };
+        let info = self.file_uploads.stage_info(&device, &file, stage);
+        let answer = match (outcome, info) {
+            (FileOutcome::Saved { path, .. }, Some((_, size))) => {
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                self.finish_file(now, &device, &file, stage, path, name, size)
+            }
+            (FileOutcome::Picture(upload::Outcome::Saved(s)), Some((leaf, size))) => {
+                let ext = match s.kind {
+                    super::upload_check::Kind::Jpeg => "jpg",
+                    super::upload_check::Kind::Png => "png",
+                };
+                let stem = std::path::Path::new(&leaf)
+                    .file_stem()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "file".into());
+                self.finish_file(
+                    now,
+                    &device,
+                    &file,
+                    stage,
+                    s.path,
+                    format!("{stem}.{ext}"),
+                    size,
+                )
+            }
+            (o, None) => {
+                // The upload is gone meanwhile: nothing to bind.
+                self.delete_outcome(o);
+                FileAnswer::Gone
+            }
+            (FileOutcome::Invalid | FileOutcome::Picture(upload::Outcome::Invalid), Some(_)) => {
+                self.file_uploads.failed(&device, &file, stage);
+                FileAnswer::Invalid
+            }
+            (FileOutcome::Full | FileOutcome::Picture(upload::Outcome::Full), Some(_)) => {
+                self.file_uploads.failed(&device, &file, stage);
+                FileAnswer::Full
+            }
+            (FileOutcome::Failed | FileOutcome::Picture(upload::Outcome::Failed), Some(_)) => {
+                self.file_uploads.failed(&device, &file, stage);
+                self.flush_file_drops();
+                self.agg
+                    .note_op(now, &device, Op::File.as_str(), "internal");
+                let body = proto::reply_err(f.re, Code::Internal);
+                self.reply_in_session(&f, &body, now);
+                return;
+            }
+        };
+        self.flush_file_drops();
+        if !matches!(answer, FileAnswer::Done { .. }) {
+            self.agg
+                .note_op(now, &device, Op::File.as_str(), answer.code());
+        }
+        let body = match clip::reply_data(Op::File, &answer.data()) {
+            Some(d) => proto::reply_ok(f.re, d),
+            None => proto::reply_err(f.re, Code::Internal),
+        };
+        self.reply_in_session(&f, &body, now);
+    }
+
+    /// Bind a kept file to its upload id; `Gone` (and the file deleted) when
+    /// the upload is no longer there.
+    #[allow(clippy::too_many_arguments)]
+    fn finish_file(
+        &mut self,
+        now: u64,
+        device: &str,
+        file: &str,
+        stage: u64,
+        path: std::path::PathBuf,
+        name: String,
+        size: u64,
+    ) -> FileAnswer {
+        let saved = files::Saved {
+            path: path.clone(),
+            name,
+            size,
+        };
+        match self.file_uploads.finished(now, device, file, stage, saved) {
+            Some(a) => {
+                // One line per finished file: no name, no hash, no path.
+                self.audit(now, device, Op::File.as_str(), "", "ok");
+                a
+            }
+            None => {
+                self.delete_files(vec![path]);
+                FileAnswer::Gone
+            }
+        }
+    }
+
+    /// Queue the deletion of what a result saved when nobody can use it.
+    fn delete_outcome(&mut self, outcome: FileOutcome) {
+        match outcome {
+            FileOutcome::Saved { path, .. } => self.delete_files(vec![path]),
+            FileOutcome::Picture(upload::Outcome::Saved(s)) => self.delete_files(vec![s.path]),
+            _ => {}
         }
     }
 
@@ -1284,7 +1663,7 @@ impl Engine {
         if self
             .inflight
             .get(&id)
-            .is_some_and(|f| matches!(f.op, Op::Chat | Op::Image | Op::Upload))
+            .is_some_and(|f| matches!(f.op, Op::Chat | Op::Image | Op::Upload | Op::File))
         {
             return;
         }
@@ -1396,7 +1775,7 @@ impl Engine {
         };
         // A prompt's pictures: usable again when the prompt did not reach the
         // pane (and its session is still the device's), spent otherwise.
-        if !f.images.is_empty() {
+        if !f.images.is_empty() || !f.files.is_empty() {
             let untouched = code == "ok"
                 && matches!(
                     data.get("result").and_then(Value::as_str),
@@ -1440,6 +1819,9 @@ impl Engine {
             .collect();
         let stale = self.uploads.expire(now);
         self.delete_files(stale);
+        let stale = self.file_uploads.expire(now);
+        self.delete_files(stale);
+        self.flush_file_drops();
         for id in late {
             if let Some(f) = self.inflight.remove(&id) {
                 self.settle_inflight_uploads(&f, true);
@@ -5244,5 +5626,365 @@ mod tests {
             );
             r.e.drain();
         }
+    }
+
+    // --------------------------------------------------------------- files
+
+    use crate::remote::file_store::FileOutcome;
+    use crate::remote::files::FILE_PART_BYTES as FP;
+
+    const F1: &str = "filenumber000001";
+    const F2: &str = "filenumber000002";
+    const F_SMALL: u64 = 10;
+    const F_TWO: u64 = FP as u64 + 10;
+
+    fn file_part(id: &str, idx: u64, size: u64, name: &str) -> Value {
+        let parts = size.div_ceil(FP as u64);
+        let want = if idx + 1 < parts {
+            FP as u64
+        } else {
+            size - (parts - 1) * FP as u64
+        };
+        json!({"op":"file","file":id,"idx":idx,"size":size,"name":name,
+               "sha256":keys::b64u(&[5u8; 32]),"data":keys::b64u(&vec![7u8; want as usize])})
+    }
+
+    fn file_rig() -> Rig {
+        let mut r = Rig::new("prompt");
+        r.e.set_accept_images(true);
+        r.e.set_accept_files(true);
+        r
+    }
+
+    fn finish_out(out: &[Out]) -> Option<(u64, u64, String, u64)> {
+        out.iter().find_map(|o| match o {
+            Out::FileFinish {
+                id,
+                gen,
+                leaf,
+                size,
+                ..
+            } => Some((*id, *gen, leaf.clone(), *size)),
+            _ => None,
+        })
+    }
+
+    fn appends(out: &[Out]) -> Vec<(u64, u64, usize)> {
+        out.iter()
+            .filter_map(|o| match o {
+                Out::FileAppend {
+                    gen, offset, bytes, ..
+                } => Some((*gen, *offset, bytes.0.len())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn drops(out: &[Out]) -> Vec<u64> {
+        out.iter()
+            .filter_map(|o| match o {
+                Out::FileDrop(g) => Some(g.clone()),
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    }
+
+    fn kept(path: &str) -> FileOutcome {
+        FileOutcome::Saved {
+            path: std::path::PathBuf::from(path),
+            size: F_SMALL,
+        }
+    }
+
+    /// A one-part file, kept at `/f/<id>/<name>`: the handle exists afterwards.
+    fn make_file_handle(r: &mut Rig, id: &str, now: u64) {
+        let out = r.cmd(file_part(id, 0, F_SMALL, "notes.txt"), now);
+        let (fid, ..) = finish_out(&out).expect("the last part completes");
+        r.e.file_saved(fid, kept(&format!("/f/{id}/notes.txt")), now);
+        let out = r.e.drain();
+        assert_eq!(data_of(r, &out)["result"], "done");
+    }
+
+    fn prompt_files(r: &mut Rig, images: &[&str], files: &[&str], now: u64) -> Vec<Out> {
+        r.cmd(
+            json!({"op":"prompt","pane":PANE,"text":"see","queue":true,
+                   "images":images,"files":files}),
+            now,
+        )
+    }
+
+    fn payload_of(out: &[Out]) -> Value {
+        out.iter()
+            .find_map(|o| match o {
+                Out::Request { payload, .. } => Some(payload.clone()),
+                _ => None,
+            })
+            .expect("a request event")
+    }
+
+    #[test]
+    fn file_parts_are_appended_in_order_and_the_last_is_finished_by_the_desktop() {
+        let mut r = file_rig();
+        let out = r.cmd(file_part(F1, 0, F_TWO, "clip.mp4"), NOW);
+        assert!(!has_request(&out), "the page is never asked");
+        let a = appends(&out);
+        assert_eq!((a.len(), a[0].1, a[0].2), (1, 0, FP));
+        assert_eq!(data_of(&mut r, &out), json!({"result":"more","next":1}));
+        let out = r.cmd(file_part(F1, 1, F_TWO, "clip.mp4"), NOW + 1);
+        let a = appends(&out);
+        assert_eq!((a.len(), a[0].1, a[0].2), (1, FP as u64, 10));
+        let (id, gen, leaf, size) = finish_out(&out).expect("finish action");
+        assert_eq!((leaf.as_str(), size, gen), ("clip.mp4", F_TWO, a[0].0));
+        assert!(
+            frames(&out).is_empty(),
+            "no reply until the desktop is done"
+        );
+        r.e.file_saved(id, kept("/f/x/clip.mp4"), NOW + 2);
+        let out = r.e.drain();
+        let au = audits(&out);
+        assert_eq!(au.len(), 1);
+        assert_eq!(
+            (au[0].op, au[0].code, au[0].pane.as_str()),
+            ("file", "ok", "")
+        );
+        assert_eq!(
+            data_of(&mut r, &out),
+            json!({"result":"done","name":"clip.mp4","size":F_TWO})
+        );
+        // The last part again: done again, nothing appended.
+        let out = r.cmd(file_part(F1, 1, F_TWO, "clip.mp4"), NOW + 3);
+        assert!(appends(&out).is_empty() && finish_out(&out).is_none());
+        assert_eq!(data_of(&mut r, &out)["result"], "done");
+    }
+
+    #[test]
+    fn file_is_off_by_default_and_for_low_capabilities() {
+        let mut r = Rig::new("prompt");
+        r.e.set_accept_images(true);
+        let out = r.cmd(file_part(F1, 0, F_SMALL, "a.txt"), NOW);
+        assert_eq!(data_of(&mut r, &out), json!({"result":"off"}));
+        assert!(appends(&out).is_empty() && finish_out(&out).is_none());
+        for cap in ["view", "respond"] {
+            let mut r = Rig::new(cap);
+            r.e.set_accept_files(true);
+            let out = r.cmd(file_part(F1, 0, F_SMALL, "a.txt"), NOW);
+            let b = r.reply(&out);
+            assert_eq!(
+                (b["ok"].clone(), b["code"].clone()),
+                (json!(false), json!("forbidden"))
+            );
+            assert!(appends(&out).is_empty());
+        }
+    }
+
+    #[test]
+    fn file_refused_invalid_gone_and_full_answers() {
+        let mut r = file_rig();
+        // A refused type stores nothing.
+        let out = r.cmd(file_part(F1, 0, F_SMALL, "setup.exe"), NOW);
+        assert_eq!(data_of(&mut r, &out), json!({"result":"refused"}));
+        assert!(appends(&out).is_empty() && finish_out(&out).is_none());
+        let out = r.cmd(file_part(F1, 0, F_SMALL, "desktop.ini"), NOW);
+        assert_eq!(data_of(&mut r, &out)["result"], "refused");
+        // Scripts are kept.
+        let out = r.cmd(file_part(F2, 0, F_TWO, "run.ps1"), NOW);
+        assert_eq!(data_of(&mut r, &out)["result"], "more");
+        // A changed size: invalid, staging dropped, its data told to go.
+        let out = r.cmd(file_part(F2, 1, F_TWO + 1, "run.ps1"), NOW + 1);
+        assert_eq!(data_of(&mut r, &out), json!({"result":"invalid"}));
+        assert_eq!(drops(&out).len(), 1);
+        // An unknown id past part 0: gone.
+        let out = r.cmd(file_part(F2, 1, F_TWO, "run.ps1"), NOW + 2);
+        assert_eq!(data_of(&mut r, &out), json!({"result":"gone"}));
+        // Staging limit per device: full.
+        for n in 0..files::FILE_STAGING_PER_DEVICE {
+            let out = r.cmd(
+                file_part(&format!("filenumber{n:06}"), 0, F_TWO, "a.bin"),
+                NOW + 3,
+            );
+            assert_eq!(data_of(&mut r, &out)["result"], "more");
+        }
+        let out = r.cmd(file_part("filenumber999999", 0, F_TWO, "a.bin"), NOW + 3);
+        assert_eq!(data_of(&mut r, &out), json!({"result":"full"}));
+    }
+
+    #[test]
+    fn a_disk_full_part_answers_full_on_the_next_part_and_clears() {
+        let mut r = file_rig();
+        let out = r.cmd(file_part(F1, 0, F_TWO, "a.bin"), NOW);
+        let gen = appends(&out)[0].0;
+        r.e.file_io_failed(gen, true);
+        assert_eq!(drops(&r.e.drain()), vec![gen]);
+        let out = r.cmd(file_part(F1, 1, F_TWO, "a.bin"), NOW + 1);
+        assert_eq!(data_of(&mut r, &out), json!({"result":"full"}));
+        let out = r.cmd(file_part(F1, 1, F_TWO, "a.bin"), NOW + 2);
+        assert_eq!(data_of(&mut r, &out)["result"], "gone");
+    }
+
+    #[test]
+    fn cancel_drops_the_staging_and_answers_gone() {
+        let mut r = file_rig();
+        let out = r.cmd(file_part(F1, 0, F_TWO, "a.bin"), NOW);
+        let gen = appends(&out)[0].0;
+        let out = r.cmd(json!({"op":"file","file":F1,"cancel":true}), NOW + 1);
+        assert_eq!(drops(&out), vec![gen]);
+        assert_eq!(data_of(&mut r, &out), json!({"result":"gone"}));
+        // Cancelling what does not exist is also gone; and works with files off.
+        let out = r.cmd(json!({"op":"file","file":F2,"cancel":true}), NOW + 2);
+        assert_eq!(data_of(&mut r, &out)["result"], "gone");
+        r.e.set_accept_files(false);
+        let out = r.cmd(json!({"op":"file","file":F2,"cancel":true}), NOW + 3);
+        assert_eq!(data_of(&mut r, &out)["result"], "gone");
+    }
+
+    #[test]
+    fn the_last_part_has_a_30_s_deadline_and_a_late_result_is_deleted() {
+        let mut r = file_rig();
+        let out = r.cmd(file_part(F1, 0, F_SMALL, "a.bin"), NOW);
+        let (id, gen, ..) = finish_out(&out).unwrap();
+        r.e.frontend_reply(id, &json!({"result":"done"}), NOW + 1);
+        assert!(
+            frames(&r.e.drain()).is_empty(),
+            "the page cannot answer a file"
+        );
+        r.e.tick(NOW + files::FILE_FINISH_MS - 1);
+        assert!(frames(&r.e.drain()).is_empty());
+        r.e.tick(NOW + files::FILE_FINISH_MS);
+        let out = r.e.drain();
+        assert_eq!(r.reply(&out)["code"], "timeout");
+        assert!(drops(&out).contains(&gen));
+        r.e.file_saved(id, kept("/f/late/a.bin"), NOW + files::FILE_FINISH_MS + 1);
+        let out = r.e.drain();
+        assert!(frames(&out).is_empty());
+        assert_eq!(
+            deleted(&out),
+            vec![std::path::PathBuf::from("/f/late/a.bin")]
+        );
+        assert_eq!(r.e.file_uploads.handle_count(), 0);
+    }
+
+    #[test]
+    fn a_refused_failed_or_invalid_finish_answers_and_drops() {
+        for (outcome, want) in [
+            (FileOutcome::Invalid, "invalid"),
+            (FileOutcome::Full, "full"),
+        ] {
+            let mut r = file_rig();
+            let out = r.cmd(file_part(F1, 0, F_SMALL, "a.bin"), NOW);
+            let (id, ..) = finish_out(&out).unwrap();
+            r.e.file_saved(id, outcome, NOW + 1);
+            let out = r.e.drain();
+            assert_eq!(data_of(&mut r, &out)["result"], want);
+            assert_eq!(r.e.file_uploads.handle_count(), 0);
+        }
+        let mut r = file_rig();
+        let out = r.cmd(file_part(F1, 0, F_SMALL, "a.bin"), NOW);
+        let (id, ..) = finish_out(&out).unwrap();
+        r.e.file_saved(id, FileOutcome::Failed, NOW + 1);
+        let out = r.e.drain();
+        assert_eq!(r.reply(&out)["code"], "internal");
+    }
+
+    #[test]
+    fn prompt_with_files_reserves_types_and_spends() {
+        let mut r = file_rig();
+        make_file_handle(&mut r, F1, NOW);
+        make_handle(&mut r, UP1, NOW);
+        let out = prompt_files(&mut r, &[UP1], &[F1], NOW + 1);
+        let p = payload_of(&out);
+        assert_eq!(p["queue"], false);
+        assert_eq!(p["images"], json!([format!("/x/{UP1}.png")]));
+        assert_eq!(p["files"], json!([format!("/f/{F1}/notes.txt")]));
+        // Both are reserved meanwhile.
+        let out2 = prompt_files(&mut r, &[], &[F1], NOW + 1);
+        assert_eq!(data_of(&mut r, &out2)["result"], "missing");
+        let id = request_id(&out);
+        r.e.frontend_reply(id, &json!({"result":"sent"}), NOW + 2);
+        r.e.drain();
+        assert_eq!(r.e.file_uploads.handle_count(), 0);
+        assert_eq!(r.e.uploads.handle_count(), 0);
+        // Files alone, text empty.
+        make_file_handle(&mut r, F2, NOW + 3);
+        let out = r.cmd(
+            json!({"op":"prompt","pane":PANE,"text":"","files":[F2]}),
+            NOW + 4,
+        );
+        assert!(has_request(&out));
+    }
+
+    #[test]
+    fn prompt_reserves_images_and_files_all_or_nothing() {
+        let mut r = file_rig();
+        make_handle(&mut r, UP1, NOW);
+        // The file does not exist: the picture reserved a moment ago is back.
+        let out = prompt_files(&mut r, &[UP1], &[F1], NOW + 1);
+        assert!(!has_request(&out));
+        assert_eq!(data_of(&mut r, &out)["result"], "missing");
+        assert!(!r.e.uploads.is_reserved(DEV, UP1));
+        let out = prompt_files(&mut r, &[UP1], &[], NOW + 2);
+        assert!(has_request(&out));
+    }
+
+    #[test]
+    fn prompt_with_files_missing_when_off_and_released_by_waiting() {
+        let mut r = file_rig();
+        make_file_handle(&mut r, F1, NOW);
+        let id = request_id(&prompt_files(&mut r, &[], &[F1], NOW + 1));
+        r.e.frontend_reply(id, &json!({"result":"waiting"}), NOW + 2);
+        r.e.drain();
+        assert_eq!(r.e.file_uploads.handle_count(), 1, "released, still usable");
+        r.e.accept_files = false;
+        let out = prompt_files(&mut r, &[], &[F1], NOW + 3);
+        assert!(!has_request(&out));
+        assert_eq!(data_of(&mut r, &out)["result"], "missing");
+    }
+
+    #[test]
+    fn switching_files_off_or_the_link_off_deletes_stagings_and_handles() {
+        let mut r = file_rig();
+        make_file_handle(&mut r, F1, NOW);
+        let out = r.cmd(file_part(F2, 0, F_TWO, "a.bin"), NOW + 1);
+        let gen = appends(&out)[0].0;
+        r.e.set_accept_files(false);
+        let out = r.e.drain();
+        assert_eq!(drops(&out), vec![gen]);
+        assert_eq!(
+            deleted(&out),
+            vec![std::path::PathBuf::from(format!("/f/{F1}/notes.txt"))]
+        );
+        // Link off: the leftovers are handed over for deletion.
+        let mut r = file_rig();
+        make_file_handle(&mut r, F1, NOW);
+        r.cmd(file_part(F2, 0, F_TWO, "a.bin"), NOW + 1);
+        let gone = r.e.take_leftover_files();
+        assert_eq!(
+            gone,
+            vec![std::path::PathBuf::from(format!("/f/{F1}/notes.txt"))]
+        );
+        assert_eq!(r.e.file_uploads.handle_count(), 0);
+    }
+
+    #[test]
+    fn file_parts_share_the_per_second_budget_with_uploads() {
+        let mut r = file_rig();
+        let size = 2 * FP as u64;
+        for _ in 0..upload::PARTS_PER_SECOND {
+            let out = r.cmd(file_part(F1, 0, size, "a.bin"), NOW);
+            assert_eq!(data_of(&mut r, &out)["result"], "more");
+        }
+        let out = r.cmd(file_part(F1, 0, size, "a.bin"), NOW + 500);
+        assert_eq!(r.reply(&out)["code"], "busy");
+    }
+
+    #[test]
+    fn a_file_is_cleaned_before_it_is_named_in_the_reply() {
+        let mut r = file_rig();
+        let out = r.cmd(file_part(F1, 0, F_SMALL, "..\\..\\evil name?.TXT"), NOW);
+        let (id, _, leaf, _) = finish_out(&out).unwrap();
+        assert_eq!(leaf, "evil_name_.txt");
+        r.e.file_saved(id, kept("/f/y/evil_name_.txt"), NOW + 1);
+        let out = r.e.drain();
+        assert_eq!(data_of(&mut r, &out)["name"], "evil_name_.txt");
     }
 }

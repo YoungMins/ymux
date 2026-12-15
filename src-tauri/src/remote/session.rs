@@ -20,7 +20,9 @@ use std::collections::{HashMap, VecDeque};
 use serde_json::Value;
 
 use super::keys::{self, random_b64u};
-use super::proto::{self, Cap, CmdBody, Code, Prev, Request, MAX_BODY, TS_WINDOW_MS};
+use super::proto::{
+    self, Cap, CmdBody, Code, Op, Prev, Request, MAX_BODY, MAX_BODY_FILE, TS_WINDOW_MS,
+};
 use crate::config::model::RemoteDevice;
 
 /// A device may open this many sessions per [`OPEN_WINDOW_MS`]; the rest are
@@ -223,14 +225,19 @@ impl Sessions {
     /// Run checks 2 to 6 of section 5.1 on an opened command plaintext. The
     /// `seq` is consumed as soon as the session and `seq` checks pass.
     pub fn authorise(&mut self, inc: &Incoming<'_>, now_ms: u64) -> Decision {
-        // 6 (size half). Before parsing anything.
-        if inc.plaintext.len() > MAX_BODY {
+        // 6 (size half). Before parsing anything: no command may be longer
+        // than a `file` part can be.
+        if inc.plaintext.len() > MAX_BODY_FILE {
             return reject(0, Code::BadRequest);
         }
         // 6 (well-formed half).
         let Ok(body) = serde_json::from_str::<CmdBody>(inc.plaintext) else {
             return reject(0, Code::BadRequest);
         };
+        // ... and only a `file` command may be longer than 64 KiB.
+        if inc.plaintext.len() > MAX_BODY && proto::op_of(&body.cmd) != Some(Op::File) {
+            return reject(0, Code::BadRequest);
+        }
         if body.k != "cmd" {
             return reject(0, Code::BadRequest);
         }
@@ -634,6 +641,57 @@ mod tests {
         assert_eq!(code(&r.run(&big)), Some(Code::BadRequest));
         let ok = r.body(1, json!({"op":"list"}));
         assert!(code(&r.run(&ok)).is_none());
+    }
+
+    #[test]
+    fn plaintext_over_64k_only_for_file() {
+        use crate::remote::files::FILE_PART_BYTES;
+        let mut r = rig("prompt");
+        let part = |seq: u64, name: &str| {
+            r.body(
+                seq,
+                json!({"op":"file","file":"abcdefghijklmnop","idx":0,"size":FILE_PART_BYTES * 2,
+                       "name":name,
+                       "sha256":keys::b64u(&[3u8; 32]),
+                       "data":keys::b64u(&vec![7u8; FILE_PART_BYTES])}),
+            )
+        };
+        // A full `file` part is far over 64 KiB and allowed.
+        let b = part(1, "clip.mp4");
+        assert!(
+            b.len() > MAX_BODY && b.len() <= MAX_BODY_FILE,
+            "{}",
+            b.len()
+        );
+        let d = r.run(&b);
+        assert!(matches!(
+            d,
+            Decision::Allow {
+                request: Request::File { .. },
+                ..
+            }
+        ));
+        // Any other op over 64 KiB is `bad_request`, the cap for `file` too.
+        let big = r.body(
+            2,
+            json!({"op":"prompt","pane":PANE,"text":"x","pad":"y".repeat(MAX_BODY)}),
+        );
+        assert!(big.len() > MAX_BODY && big.len() <= MAX_BODY_FILE);
+        assert_eq!(code(&r.run(&big)), Some(Code::BadRequest));
+        let huge = r.body(
+            2,
+            json!({"op":"file","file":"abcdefghijklmnop","pad":"y".repeat(MAX_BODY_FILE)}),
+        );
+        assert_eq!(code(&r.run(&huge)), Some(Code::BadRequest));
+        // A device below `prompt` is `forbidden` even for a big `file`.
+        let mut low = rig("respond");
+        let b = low.body(
+            1,
+            json!({"op":"file","file":"abcdefghijklmnop","idx":0,"size":FILE_PART_BYTES * 2,
+                   "name":"a.bin","sha256":keys::b64u(&[3u8; 32]),
+                   "data":keys::b64u(&vec![7u8; FILE_PART_BYTES])}),
+        );
+        assert_eq!(code(&low.run(&b)), Some(Code::Forbidden));
     }
 
     #[test]

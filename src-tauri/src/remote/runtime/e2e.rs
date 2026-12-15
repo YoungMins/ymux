@@ -583,6 +583,7 @@ impl Fake {
             // The fake desktop always shares pictures and takes uploads.
             share_images: true,
             accept_images: true,
+            accept_files: false,
             ..RemoteConfig::default()
         });
         let secrets = Arc::new(SecretStore::new(&s.dir.join("desktop")));

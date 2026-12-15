@@ -281,7 +281,7 @@ pub const UNNAMED_DEVICE: &str = "Unnamed device";
 /// `Alphabetic` property misses (whole blocks). A digit is never one: the
 /// whole-block ranges of the Indic scripts hold their digits too, so those are
 /// ruled out here and not left to the caller's order of checks.
-fn is_mark_like(c: char) -> bool {
+pub(super) fn is_mark_like(c: char) -> bool {
     !c.is_numeric()
         && matches!(c as u32,
             0x0300..=0x036F | 0x0483..=0x0489 | 0x0591..=0x05BD | 0x05BF | 0x05C1..=0x05C2

@@ -9,17 +9,20 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::upload;
+use super::{files, upload};
 
 pub const VERSION: u32 = 1;
 /// Largest WebSocket frame either way.
 pub const MAX_FRAME: usize = 256 * 1024;
-/// Largest command body the desktop will look at (checked before the
-/// signature, so a huge body costs nothing).
+/// Largest command plaintext of every op but `file`.
 pub const MAX_BODY: usize = 64 * 1024;
-/// Longest sealed body worth looking at: the base64 of a 64 KiB plaintext plus
-/// nonce and tag, with a little slack. Longer is dropped before any crypto.
-pub const MAX_SEALED: usize = (MAX_BODY + 28) / 3 * 4 + 8;
+/// Largest `file` command plaintext: a 96 KiB part is 131 072 chars of
+/// base64url and a 200-char name escapes to at most 2 400 bytes.
+pub const MAX_BODY_FILE: usize = 136 * 1024;
+/// Longest sealed body worth looking at: the base64 of the largest plaintext
+/// (a `file` part) plus nonce and tag, with a little slack. Longer is dropped
+/// before any crypto, so a huge body costs nothing.
+pub const MAX_SEALED: usize = (MAX_BODY_FILE + 28) / 3 * 4 + 8;
 pub const MENU_ID_MAX: usize = 32;
 /// A device clock and ours may differ by this much before a command is stale.
 pub const TS_WINDOW_MS: u64 = 30_000;
@@ -131,6 +134,9 @@ pub enum Op {
     /// One part of a picture for a later `prompt` (`remote::upload`). Answered
     /// by the desktop itself, never by the page.
     Upload,
+    /// One part of any file for a later `prompt` (`remote::files`). Answered by
+    /// the desktop itself, never by the page.
+    File,
     Prompt,
     /// Starts or stops agent-link conversations, carried out by the page.
     Link,
@@ -147,6 +153,7 @@ impl Op {
             "form" => Some(Op::Form),
             "interrupt" => Some(Op::Interrupt),
             "upload" => Some(Op::Upload),
+            "file" => Some(Op::File),
             "prompt" => Some(Op::Prompt),
             "link" => Some(Op::Link),
             _ => None,
@@ -163,6 +170,7 @@ impl Op {
             Op::Form => "form",
             Op::Interrupt => "interrupt",
             Op::Upload => "upload",
+            Op::File => "file",
             Op::Prompt => "prompt",
             Op::Link => "link",
         }
@@ -173,7 +181,7 @@ impl Op {
         match self {
             Op::List | Op::Peek | Op::Chat | Op::Image => Cap::View,
             Op::Answer | Op::Form | Op::Interrupt | Op::Link => Cap::Respond,
-            Op::Upload | Op::Prompt => Cap::Prompt,
+            Op::Upload | Op::File | Op::Prompt => Cap::Prompt,
         }
     }
 }
@@ -359,13 +367,14 @@ pub enum Request {
     Interrupt {
         pane: String,
     },
-    /// `text` is empty only when `images` is not. `images` are distinct
-    /// upload ids ([`upload::is_upload_id`]), at most 4.
+    /// `text` is empty only when `images` or `files` is not. Both are
+    /// distinct upload ids ([`upload::is_upload_id`]), at most 4 each.
     Prompt {
         pane: String,
         text: String,
         queue: bool,
         images: Vec<String>,
+        files: Vec<String>,
     },
     /// One part of a picture. Validated: ids, `idx` < parts(`size`), `data`
     /// exactly 32 KiB (the last: what is left of `size`).
@@ -376,11 +385,28 @@ pub enum Request {
         sha256: [u8; 32],
         data: upload::Blob,
     },
+    /// One part of a file, or (`part` is `None`) a cancel of that upload.
+    File {
+        file: String,
+        part: Option<FilePart>,
+    },
     /// Start or stop the agent-link conversations of a pane.
     Link {
         pane: String,
         action: LinkAction,
     },
+}
+
+/// One validated part of a file: ids, `idx` < parts(`size`), `data` exactly
+/// 96 KiB (the last: what is left of `size`), `name` 1 to 200 characters
+/// without control characters.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FilePart {
+    pub idx: u32,
+    pub size: u64,
+    pub sha256: [u8; 32],
+    pub name: String,
+    pub data: upload::Blob,
 }
 
 /// Which way a [`Request::Form`] moves.
@@ -430,6 +456,7 @@ impl Request {
             Request::Form { .. } => Op::Form,
             Request::Interrupt { .. } => Op::Interrupt,
             Request::Upload { .. } => Op::Upload,
+            Request::File { .. } => Op::File,
             Request::Prompt { .. } => Op::Prompt,
             Request::Link { .. } => Op::Link,
         }
@@ -437,7 +464,7 @@ impl Request {
 
     pub fn pane(&self) -> &str {
         match self {
-            Request::List | Request::Upload { .. } => "",
+            Request::List | Request::Upload { .. } | Request::File { .. } => "",
             Request::Peek { pane, .. }
             | Request::Chat { pane, .. }
             | Request::Image { pane, .. }
@@ -491,6 +518,7 @@ impl Request {
             Request::Interrupt { pane } => json!({"id": id, "op": "interrupt", "pane": pane}),
             // Never sent to the page (the desktop answers an upload itself).
             Request::Upload { .. } => json!({"id": id, "op": "upload"}),
+            Request::File { .. } => json!({"id": id, "op": "file"}),
             // The upload ids stay here: the engine adds the real paths.
             Request::Prompt {
                 pane, text, queue, ..
@@ -698,38 +726,113 @@ pub fn parse_request(cmd: &Value) -> Result<Request, Code> {
                 data: upload::Blob::new(data),
             })
         }
+        Op::File => {
+            let file = obj
+                .get("file")
+                .and_then(Value::as_str)
+                .filter(|u| upload::is_upload_id(u))
+                .ok_or(Code::BadRequest)?;
+            if let Some(c) = obj.get("cancel") {
+                // `{"op":"file","file":id,"cancel":true}` and nothing else.
+                return match c {
+                    Value::Bool(true) if obj.len() == 3 => Ok(Request::File {
+                        file: file.to_string(),
+                        part: None,
+                    }),
+                    _ => Err(Code::BadRequest),
+                };
+            }
+            let idx = obj
+                .get("idx")
+                .and_then(Value::as_u64)
+                .filter(|i| *i <= files::FILE_IDX_MAX)
+                .and_then(|i| u32::try_from(i).ok())
+                .ok_or(Code::BadRequest)?;
+            let size = obj
+                .get("size")
+                .and_then(Value::as_u64)
+                .filter(|s| (1..=files::FILE_SIZE_MAX).contains(s))
+                .ok_or(Code::BadRequest)?;
+            let sha256: [u8; 32] = obj
+                .get("sha256")
+                .and_then(Value::as_str)
+                .filter(|s| s.len() == 43)
+                .and_then(super::keys::b64u_decode)
+                .and_then(|b| b.try_into().ok())
+                .ok_or(Code::BadRequest)?;
+            let name = obj
+                .get("name")
+                .and_then(Value::as_str)
+                .filter(|n| {
+                    let c = n.chars().count();
+                    (1..=files::FILE_NAME_MAX).contains(&c) && !n.chars().any(char::is_control)
+                })
+                .ok_or(Code::BadRequest)?;
+            let parts = files::parts(size);
+            if u64::from(idx) >= parts {
+                return Err(Code::BadRequest);
+            }
+            let want = if u64::from(idx) + 1 < parts {
+                files::FILE_PART_BYTES as u64
+            } else {
+                size - (parts - 1) * files::FILE_PART_BYTES as u64
+            };
+            // 4/3 of a part plus slack: a longer string is not even decoded.
+            let data = obj
+                .get("data")
+                .and_then(Value::as_str)
+                .filter(|d| d.len() as u64 <= want.div_ceil(3) * 4)
+                .and_then(super::keys::b64u_decode)
+                .filter(|d| d.len() as u64 == want)
+                .ok_or(Code::BadRequest)?;
+            Ok(Request::File {
+                file: file.to_string(),
+                part: Some(FilePart {
+                    idx,
+                    size,
+                    sha256,
+                    name: name.to_string(),
+                    data: upload::Blob::new(data),
+                }),
+            })
+        }
         Op::Prompt => {
             let text = obj
                 .get("text")
                 .and_then(Value::as_str)
                 .ok_or(Code::BadRequest)?;
-            let images = match obj.get("images") {
-                None | Some(Value::Null) => Vec::new(),
-                Some(Value::Array(a)) if a.len() <= upload::IMAGES_PER_PROMPT => {
-                    let mut ids: Vec<String> = Vec::with_capacity(a.len());
-                    for v in a {
-                        let id = v
-                            .as_str()
-                            .filter(|i| upload::is_upload_id(i))
-                            .ok_or(Code::BadRequest)?;
-                        if ids.iter().any(|x| x == id) {
-                            return Err(Code::BadRequest);
+            let id_list = |key: &str, max: usize| -> Result<Vec<String>, Code> {
+                match obj.get(key) {
+                    None | Some(Value::Null) => Ok(Vec::new()),
+                    Some(Value::Array(a)) if a.len() <= max => {
+                        let mut ids: Vec<String> = Vec::with_capacity(a.len());
+                        for v in a {
+                            let id = v
+                                .as_str()
+                                .filter(|i| upload::is_upload_id(i))
+                                .ok_or(Code::BadRequest)?;
+                            if ids.iter().any(|x| x == id) {
+                                return Err(Code::BadRequest);
+                            }
+                            ids.push(id.to_string());
                         }
-                        ids.push(id.to_string());
+                        Ok(ids)
                     }
-                    ids
+                    Some(_) => Err(Code::BadRequest),
                 }
-                Some(_) => return Err(Code::BadRequest),
             };
+            let images = id_list("images", upload::IMAGES_PER_PROMPT)?;
+            let files = id_list("files", files::FILES_PER_PROMPT)?;
+            let attached = !images.is_empty() || !files.is_empty();
             let n = text.chars().count();
-            if n > PROMPT_MAX_CHARS || (n == 0 && images.is_empty()) {
+            if n > PROMPT_MAX_CHARS || (n == 0 && !attached) {
                 return Err(Code::BadRequest);
             }
             // Controls out (CR and CRLF become a newline) before anything
             // else looks at the text; what is left may still be blank.
             let mut text = super::clip::clean_prompt(text);
             if text.trim().is_empty() {
-                if images.is_empty() {
+                if !attached {
                     return Err(Code::BadRequest);
                 }
                 text.clear();
@@ -744,6 +847,7 @@ pub fn parse_request(cmd: &Value) -> Result<Request, Code> {
                 text,
                 queue,
                 images,
+                files,
             })
         }
         Op::Link => {
@@ -1079,7 +1183,8 @@ mod tests {
                 pane: P.into(),
                 text: "hi".into(),
                 queue: false,
-                images: vec![]
+                images: vec![],
+                files: vec![],
             }
         );
         assert_eq!(parse_request(&json!({"op":"list"})).unwrap(), Request::List);
@@ -1414,6 +1519,196 @@ mod tests {
         );
     }
 
+    fn file_cmd(idx: u64, size: u64, data_len: usize) -> Value {
+        json!({"op":"file","file":UP,"idx":idx,"size":size,"name":"clip.mp4",
+               "sha256":keys::b64u(&[3u8; 32]),"data":keys::b64u(&vec![7u8; data_len])})
+    }
+
+    const FP: usize = files::FILE_PART_BYTES;
+
+    #[test]
+    fn file_needs_prompt_and_parses_a_whole_part() {
+        assert_eq!(Op::parse("file"), Some(Op::File));
+        assert_eq!(Op::File.needs(), Cap::Prompt);
+        assert_eq!(Op::File.as_str(), "file");
+        let r = parse_request(&file_cmd(0, 200_000, FP)).unwrap();
+        assert_eq!(r.op(), Op::File);
+        assert_eq!(r.pane(), "");
+        assert_eq!(r.needs(), Cap::Prompt);
+        // The page is never asked.
+        assert_eq!(r.event(2), json!({"id":2,"op":"file"}));
+        let Request::File {
+            file,
+            part: Some(p),
+        } = r
+        else {
+            panic!()
+        };
+        assert_eq!(file, UP);
+        assert_eq!(
+            (p.idx, p.size, p.sha256, p.data.0.len()),
+            (0, 200_000, [3u8; 32], FP)
+        );
+        assert_eq!(p.name, "clip.mp4");
+        // The last part holds what is left of `size`; the edges.
+        assert!(parse_request(&file_cmd(2, 200_000, 200_000 - 2 * FP)).is_ok());
+        assert!(parse_request(&file_cmd(0, 1, 1)).is_ok());
+        assert!(parse_request(&file_cmd(
+            files::FILE_IDX_MAX,
+            files::FILE_SIZE_MAX,
+            files::FILE_SIZE_MAX as usize - 2133 * FP
+        ))
+        .is_ok());
+        // Debug never prints the bytes.
+        let s = format!("{:?}", parse_request(&file_cmd(0, 1, 1)).unwrap());
+        assert!(!s.contains("[7"), "{s}");
+    }
+
+    #[test]
+    fn file_part_length_is_exact() {
+        let bad = |v: Value| assert_eq!(parse_request(&v), Err(Code::BadRequest), "{v}");
+        bad(file_cmd(0, 200_000, FP - 1));
+        bad(file_cmd(0, 200_000, FP + 1));
+        bad(file_cmd(1, 200_000, FP + 1));
+        bad(file_cmd(2, 200_000, 200_000 - 2 * FP + 1));
+        bad(file_cmd(2, 200_000, 200_000 - 2 * FP - 1));
+        bad(file_cmd(0, 10, 11));
+        bad(file_cmd(0, 10, 0));
+        // A part of an upload's length is not a file part.
+        bad(file_cmd(0, 200_000, 32_768));
+        bad(file_cmd(0, 0, 0));
+    }
+
+    #[test]
+    fn file_idx_beyond_parts_is_bad_request() {
+        let bad = |v: Value| assert_eq!(parse_request(&v), Err(Code::BadRequest), "{v}");
+        bad(file_cmd(3, 200_000, 100));
+        bad(file_cmd(files::FILE_IDX_MAX + 1, files::FILE_SIZE_MAX, FP));
+        bad(file_cmd(0, files::FILE_SIZE_MAX + 1, FP));
+    }
+
+    #[test]
+    fn file_name_with_control_chars_is_bad_request() {
+        let bad = |v: Value| assert_eq!(parse_request(&v), Err(Code::BadRequest), "{v}");
+        for n in [
+            json!(""),
+            json!("a\u{0}b"),
+            json!("a\nb"),
+            json!("a\u{1b}[0m"),
+            json!("x".repeat(201)),
+            json!(7),
+            json!(null),
+        ] {
+            let mut c = file_cmd(0, 10, 10);
+            c["name"] = n;
+            bad(c);
+        }
+        let mut c = file_cmd(0, 10, 10);
+        c.as_object_mut().unwrap().remove("name");
+        bad(c);
+        // 200 characters of a wide script is fine (the plaintext cap allows it).
+        let mut c = file_cmd(0, 10, 10);
+        c["name"] = json!("가".repeat(200));
+        assert!(parse_request(&c).is_ok());
+        // Other malformed fields.
+        for (k, v) in [
+            ("file", json!("short")),
+            ("file", json!("abcdefghijklmno!")),
+            ("file", json!(5)),
+            ("idx", json!(-1)),
+            ("idx", json!("0")),
+            ("size", json!("10")),
+            ("sha256", json!(keys::b64u(&[3u8; 31]))),
+            ("sha256", json!(null)),
+            ("data", json!("!!!!")),
+            ("data", json!(null)),
+        ] {
+            let mut c = file_cmd(0, 10, 10);
+            c[k] = v;
+            bad(c);
+        }
+    }
+
+    #[test]
+    fn file_cancel_is_exactly_cancel_true() {
+        let r = parse_request(&json!({"op":"file","file":UP,"cancel":true})).unwrap();
+        assert_eq!(
+            r,
+            Request::File {
+                file: UP.into(),
+                part: None
+            }
+        );
+        assert_eq!(r.op(), Op::File);
+        let bad = |v: Value| assert_eq!(parse_request(&v), Err(Code::BadRequest), "{v}");
+        bad(json!({"op":"file","file":UP,"cancel":false}));
+        bad(json!({"op":"file","file":UP,"cancel":"yes"}));
+        bad(json!({"op":"file","file":UP,"cancel":null}));
+        // A cancel that also carries a part is not one.
+        let mut c = file_cmd(0, 10, 10);
+        c["cancel"] = json!(true);
+        bad(c);
+        bad(json!({"op":"file","cancel":true}));
+        bad(json!({"op":"file","file":"short","cancel":true}));
+    }
+
+    #[test]
+    fn a_sealed_96k_part_fits_the_cap() {
+        // The largest `file` command: a full part and a 200-char name whose
+        // every character escapes to six bytes in JSON.
+        let mut c = file_cmd(0, files::FILE_SIZE_MAX, FP);
+        c["name"] = json!("\u{1}".repeat(200));
+        let plain = json!({"k":"cmd","desktop_id":"d","device_id":"e","session":"s",
+                           "seq":1,"ts_ms":1_700_000_000_000u64,"cmd":c})
+        .to_string();
+        assert!(
+            plain.len() > MAX_BODY && plain.len() <= MAX_BODY_FILE,
+            "{}",
+            plain.len()
+        );
+        let sealed_chars = (plain.len() + 28).div_ceil(3) * 4;
+        assert!(sealed_chars <= MAX_SEALED, "{sealed_chars} > {MAX_SEALED}");
+        assert_eq!(MAX_SEALED, 185_728);
+        // Still under the relay's limits (PROTOCOL.md: body 204 800, frame 262 144).
+        const _: () = assert!(MAX_SEALED <= 204_800 && MAX_SEALED + 1024 <= MAX_FRAME);
+    }
+
+    #[test]
+    fn prompt_files_are_distinct_ids() {
+        let ids = |v: Value| parse_request(&json!({"op":"prompt","pane":P,"text":"hi","files":v}));
+        let Ok(Request::Prompt { files, images, .. }) = ids(json!([UP, "bcdefghijklmnopq"])) else {
+            panic!()
+        };
+        assert_eq!(files, vec![UP.to_string(), "bcdefghijklmnopq".to_string()]);
+        assert!(images.is_empty());
+        assert!(ids(json!([])).is_ok());
+        assert!(ids(json!(null)).is_ok());
+        let four: Vec<String> = (0..4).map(|n| format!("file-number-{n:05}")).collect();
+        assert!(ids(json!(four)).is_ok());
+        let five: Vec<String> = (0..5).map(|n| format!("file-number-{n:05}")).collect();
+        assert_eq!(ids(json!(five)), Err(Code::BadRequest));
+        assert_eq!(ids(json!([UP, UP])), Err(Code::BadRequest));
+        assert_eq!(ids(json!(["short"])), Err(Code::BadRequest));
+        assert_eq!(ids(json!([5])), Err(Code::BadRequest));
+        assert_eq!(ids(json!(UP)), Err(Code::BadRequest));
+        // Text may be empty when files (or images) are attached, not otherwise.
+        let c = json!({"op":"prompt","pane":P,"text":"","files":[UP]});
+        let Ok(Request::Prompt { text, files, .. }) = parse_request(&c) else {
+            panic!()
+        };
+        assert_eq!((text.as_str(), files.len()), ("", 1));
+        let c = json!({"op":"prompt","pane":P,"text":"  ","images":[UP],"files":[]});
+        assert!(parse_request(&c).is_ok());
+        let c = json!({"op":"prompt","pane":P,"text":"","files":[]});
+        assert_eq!(parse_request(&c), Err(Code::BadRequest));
+        // The ids never reach the page through the event.
+        let r = parse_request(&json!({"op":"prompt","pane":P,"text":"hi","files":[UP]})).unwrap();
+        assert_eq!(
+            r.event(1),
+            json!({"id":1,"op":"prompt","pane":P,"text":"hi","queue":false})
+        );
+    }
+
     #[test]
     fn unknown_server_frames_are_not_errors() {
         assert!(matches!(
@@ -1436,6 +1731,7 @@ mod tests {
             text: "go".into(),
             queue: true,
             images: vec!["abcdefghijklmnop".into()],
+            files: vec!["bcdefghijklmnopq".into()],
         }
         .event(7);
         assert_eq!(

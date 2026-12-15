@@ -19,6 +19,8 @@ pub mod chat;
 pub mod clip;
 pub mod devset;
 pub mod engine;
+pub mod file_store;
+pub mod files;
 pub mod keys;
 pub mod pairing;
 pub mod panes;
