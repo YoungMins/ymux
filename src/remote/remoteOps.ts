@@ -244,10 +244,10 @@ export async function prompt(
     !Array.isArray(l) || l.length > 4 || l.some((p) => typeof p !== "string" || p.trim() === "");
   if (bad(images) || bad(files)) return "failed";
   const attachments = [...images, ...files];
-  const withImages = attachments.length > 0;
+  const withAttachments = attachments.length > 0;
   if (typeof text !== "string" || text.length > MAX_PROMPT_CHARS) return "failed";
   // Text may be empty only when there are attachments.
-  if (text.trim() === "" && !withImages) return "failed";
+  if (text.trim() === "" && !withAttachments) return "failed";
   if (deadlineMs !== undefined && now() >= deadlineMs) return "failed";
   const term = host.terminal(id);
   if (!term) return "gone";
@@ -255,10 +255,10 @@ export async function prompt(
   if (phase === "none") return "gone";
   if (phase === "waiting" || term.screenBlock() !== null) return "blocked";
   if (phase === "working" || host.queued(id) > 0) {
-    if (!queue || withImages) return "waiting";
+    if (!queue || withAttachments) return "waiting";
     return host.enqueue(id, text) ? "queued" : "failed";
   }
-  return mapSendResult(await host.send(id, text, deadlineMs, withImages ? attachments : undefined));
+  return mapSendResult(await host.send(id, text, deadlineMs, withAttachments ? attachments : undefined));
 }
 
 /// Start or stop an agent-link chain. No fit or dialog pre-check is made for

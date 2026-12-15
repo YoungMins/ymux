@@ -13,7 +13,7 @@ import {
   sendRemoteAttachments,
   type PasteEventLike,
   type PasteRun,
-  type RemoteImageSend,
+  type RemoteAttachmentSend,
 } from "./paste";
 
 const START = "\x1b[200~";
@@ -469,9 +469,9 @@ describe("pictures from a phone's prompt", () => {
   const B = "C:\\Users\\John Smith\\paste-images\\remote-2-b.jpg";
 
   /// Every effect in the order it happened.
-  function rig(over: Partial<RemoteImageSend> = {}) {
+  function rig(over: Partial<RemoteAttachmentSend> = {}) {
     const log: string[] = [];
-    const s: RemoteImageSend = {
+    const s: RemoteAttachmentSend = {
       paths: [A, B],
       family: "powershell",
       wsl: false,

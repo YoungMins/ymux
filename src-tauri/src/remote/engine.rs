@@ -1472,12 +1472,17 @@ impl Engine {
         };
         let info = self.file_uploads.stage_info(&device, &file, stage);
         let answer = match (outcome, info) {
-            (FileOutcome::Saved { path, .. }, Some((_, size))) => {
+            (
+                FileOutcome::Saved {
+                    path, page_path, ..
+                },
+                Some((_, size)),
+            ) => {
                 let name = path
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default();
-                self.finish_file(now, &device, &file, stage, path, name, size)
+                self.finish_file(now, &device, &file, stage, (path, page_path), name, size)
             }
             (FileOutcome::Picture(upload::Outcome::Saved(s)), Some((leaf, size))) => {
                 let ext = match s.kind {
@@ -1493,15 +1498,22 @@ impl Engine {
                     &device,
                     &file,
                     stage,
-                    s.path,
+                    (s.path.clone(), s.path),
                     format!("{stem}.{ext}"),
                     size,
                 )
             }
             (o, None) => {
-                // The upload is gone meanwhile: nothing to bind.
+                // The upload is gone meanwhile, or its last part could not be
+                // written (the runtime wrote the staging off): nothing to
+                // bind, and the dead staging must not stay counted.
                 self.delete_outcome(o);
-                FileAnswer::Gone
+                let a = self
+                    .file_uploads
+                    .dead_answer(&device, &file, stage)
+                    .unwrap_or(FileAnswer::Gone);
+                self.file_uploads.failed(&device, &file, stage);
+                a
             }
             (FileOutcome::Invalid | FileOutcome::Picture(upload::Outcome::Invalid), Some(_)) => {
                 self.file_uploads.failed(&device, &file, stage);
@@ -1542,12 +1554,13 @@ impl Engine {
         device: &str,
         file: &str,
         stage: u64,
-        path: std::path::PathBuf,
+        (path, page_path): (std::path::PathBuf, std::path::PathBuf),
         name: String,
         size: u64,
     ) -> FileAnswer {
         let saved = files::Saved {
             path: path.clone(),
+            page_path,
             name,
             size,
         };
@@ -5693,6 +5706,7 @@ mod tests {
     fn kept(path: &str) -> FileOutcome {
         FileOutcome::Saved {
             path: std::path::PathBuf::from(path),
+            page_path: std::path::PathBuf::from(path.replacen("/f/", "/real/f/", 1)),
             size: F_SMALL,
         }
     }
@@ -5895,7 +5909,7 @@ mod tests {
         let p = payload_of(&out);
         assert_eq!(p["queue"], false);
         assert_eq!(p["images"], json!([format!("/x/{UP1}.png")]));
-        assert_eq!(p["files"], json!([format!("/f/{F1}/notes.txt")]));
+        assert_eq!(p["files"], json!([format!("/real/f/{F1}/notes.txt")]));
         // Both are reserved meanwhile.
         let out2 = prompt_files(&mut r, &[], &[F1], NOW + 1);
         assert_eq!(data_of(&mut r, &out2)["result"], "missing");
@@ -5986,5 +6000,30 @@ mod tests {
         r.e.file_saved(id, kept("/f/y/evil_name_.txt"), NOW + 1);
         let out = r.e.drain();
         assert_eq!(data_of(&mut r, &out)["name"], "evil_name_.txt");
+    }
+
+    #[test]
+    fn a_failed_last_part_answers_full_and_frees_the_staging() {
+        let mut r = file_rig();
+        let out = r.cmd(file_part(F1, 0, F_SMALL, "a.bin"), NOW);
+        let (id, gen, ..) = finish_out(&out).unwrap();
+        // The runtime could not write the only part: full, not gone.
+        r.e.file_io_failed(gen, true);
+        r.e.file_saved(id, FileOutcome::Failed, NOW + 1);
+        let out = r.e.drain();
+        assert_eq!(data_of(&mut r, &out)["result"], "full");
+        assert_eq!(
+            r.e.file_uploads.stage_count(),
+            0,
+            "the dead staging is gone"
+        );
+        // Not full: gone.
+        let out = r.cmd(file_part(F2, 0, F_SMALL, "a.bin"), NOW + 2);
+        let (id, gen, ..) = finish_out(&out).unwrap();
+        r.e.file_io_failed(gen, false);
+        r.e.file_saved(id, FileOutcome::Failed, NOW + 3);
+        let out = r.e.drain();
+        assert_eq!(data_of(&mut r, &out)["result"], "gone");
+        assert_eq!(r.e.file_uploads.stage_count(), 0);
     }
 }

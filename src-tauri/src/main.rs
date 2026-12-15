@@ -453,6 +453,9 @@ fn main() {
             if let Err(e) = ymux_lib::paste_images::prune(retention) {
                 tracing::warn!(error = %e, "failed to prune old paste images at startup");
             }
+            // Files a phone sent live under their own folder and follow the
+            // same retention; this runs whether or not the remote link is on.
+            ymux_lib::remote::file_store::prune_now(retention);
             // While agent tracking is on, re-run the hook install on every
             // launch in every account's Claude dir: it points the hooks at a
             // port that had to change, and migrates the retired `y` command

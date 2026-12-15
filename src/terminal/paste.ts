@@ -263,7 +263,7 @@ export async function runPaste(r: PasteRun): Promise<void> {
 export const IMAGE_GAP_MS = 150;
 
 /// What a prompt sent from a phone with pictures needs from its pane.
-export interface RemoteImageSend {
+export interface RemoteAttachmentSend {
   /// Absolute paths of the saved pictures (from the desktop, never the phone).
   paths: readonly string[];
   family: ShellFamily;
@@ -288,7 +288,7 @@ export interface RemoteImageSend {
 /// shell, a write was rejected, or the pane stopped being fit (a dialog came up). `no-paste`: the text could not be pasted.
 /// `late`: the deadline passed after the paths went in; nothing more is typed
 /// (and so the caller must not press Enter).
-export type RemoteImageResult = "ok" | "failed" | "no-paste" | "late";
+export type RemoteAttachmentResult = "ok" | "failed" | "no-paste" | "late";
 
 /// Every path quoted for the pane's shell, each followed by one space, or
 /// `null` when any of them cannot be typed (nothing must be written then).
@@ -306,7 +306,7 @@ export function planImagePaths(paths: readonly string[], family: ShellFamily, ws
 /// clipboard image paste does (each quoted path as its own raw write,
 /// IMAGE_GAP_MS apart), then the text as one bracketed paste. The caller
 /// submits (Enter) only on `ok`.
-export async function sendRemoteAttachments(s: RemoteImageSend): Promise<RemoteImageResult> {
+export async function sendRemoteAttachments(s: RemoteAttachmentSend): Promise<RemoteAttachmentResult> {
   const plan = planImagePaths(s.paths, s.family, s.wsl);
   if (plan === null || plan.length === 0) return "failed";
   try {

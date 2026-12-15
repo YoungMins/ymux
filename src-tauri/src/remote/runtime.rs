@@ -554,6 +554,11 @@ impl Shared {
                     // A write on this thread, ahead of the reply that follows
                     // in the same batch; a failure marks the staging so its
                     // next part is answered `full` (or `gone`).
+                    // A new file first drops what is past its retention, so a
+                    // link that stays up for days never fills the folder.
+                    if offset == 0 {
+                        file_store::prune_now(self.host.paste_retention());
+                    }
                     let res = self.stagings.lock().append(gen, offset, size, &bytes.0);
                     drop(bytes);
                     if let Err(f) = res {
@@ -897,13 +902,7 @@ impl Shared {
             }
             // Kept files older than the paste-images retention go (a file the
             // agent was handed stays until then, like a pasted picture).
-            if let Ok(d) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
-                file_store::prune(
-                    &file_store::files_dir(),
-                    d.as_millis(),
-                    self.host.paste_retention(),
-                );
-            }
+            file_store::prune_now(self.host.paste_retention());
             self.set_link("connecting", "");
             match connect(&url) {
                 Ok(ws) => {

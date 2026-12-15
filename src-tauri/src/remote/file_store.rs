@@ -12,7 +12,7 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -72,7 +72,13 @@ pub enum IoFail {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileOutcome {
     /// Kept byte for byte at `path`.
-    Saved { path: PathBuf, size: u64 },
+    /// `path` is where this process put it (ownership, deletion); `page_path`
+    /// is what another process is told (the real path on a packaged build).
+    Saved {
+        path: PathBuf,
+        page_path: PathBuf,
+        size: u64,
+    },
     /// A JPEG or PNG: the picture path's own answer (rebuilt and saved in the
     /// paste-images folder, or not accepted).
     Picture(upload::Outcome),
@@ -90,6 +96,10 @@ pub struct Staging {
     sha: Sha256,
     len: u64,
     path: PathBuf,
+    /// The first bytes written (for the picture signature), so finishing
+    /// need not reopen the file.
+    head: [u8; 8],
+    head_len: usize,
 }
 
 impl std::fmt::Debug for Staging {
@@ -165,6 +175,8 @@ impl Stagings {
                     sha: Sha256::new(),
                     len: 0,
                     path,
+                    head: [0; 8],
+                    head_len: 0,
                 },
             );
         }
@@ -176,6 +188,9 @@ impl Stagings {
         }
         st.file.write_all(bytes).map_err(|_| IoFail::Io)?;
         st.sha.update(bytes);
+        let take = bytes.len().min(st.head.len() - st.head_len);
+        st.head[st.head_len..st.head_len + take].copy_from_slice(&bytes[..take]);
+        st.head_len += take;
         st.len += bytes.len() as u64;
         Ok(())
     }
@@ -233,10 +248,20 @@ impl Staging {
             sha: hasher,
             len,
             path,
+            head,
+            head_len,
         } = self;
         drop(file);
         let result = finish_inner(
-            &path, base, folder_cap, leaf, size, sha, hasher, len, retention,
+            &path,
+            base,
+            folder_cap,
+            leaf,
+            size,
+            sha,
+            hasher,
+            (len, &head[..head_len]),
+            retention,
         );
         // After a rename the staging path is gone and this does nothing.
         let _ = std::fs::remove_file(&path);
@@ -253,18 +278,12 @@ fn finish_inner(
     size: u64,
     sha: &[u8; 32],
     hasher: Sha256,
-    len: u64,
+    (len, head): (u64, &[u8]),
     retention: Duration,
 ) -> FileOutcome {
     if len != size || hasher.finalize().as_slice() != sha {
         return FileOutcome::Invalid;
     }
-    let mut head = [0u8; 8];
-    let got = match File::open(path).and_then(|mut f| read_up_to(&mut f, &mut head)) {
-        Ok(n) => n,
-        Err(_) => return FileOutcome::Failed,
-    };
-    let head = &head[..got];
     let is_picture = head.starts_with(&[0xFF, 0xD8, 0xFF])
         || head.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]);
     if is_picture {
@@ -296,20 +315,10 @@ fn finish_inner(
         tracing::warn!(error = %e, "could not mark a file from a phone as downloaded");
     }
     FileOutcome::Saved {
-        path: crate::fspath::real_path(dest),
+        page_path: crate::fspath::real_path(dest.clone()),
+        path: dest,
         size,
     }
-}
-
-fn read_up_to(f: &mut File, buf: &mut [u8]) -> io::Result<usize> {
-    let mut n = 0;
-    while n < buf.len() {
-        match f.read(&mut buf[n..])? {
-            0 => break,
-            k => n += k,
-        }
-    }
-    Ok(n)
 }
 
 // ------------------------------------------------------------------ folders
@@ -383,6 +392,13 @@ pub fn delete(base: &Path, path: &Path) {
         let _ = std::fs::remove_file(path);
     }
     let _ = std::fs::remove_dir(folder);
+}
+
+/// [`prune`] of the real folder at the current time.
+pub fn prune_now(retention: Duration) {
+    if let Ok(d) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        prune(&files_dir(), d.as_millis(), retention);
+    }
 }
 
 /// Remove saved files older than `max(retention, 1 h)` (by the folder's own
@@ -535,6 +551,29 @@ mod tests {
     }
 
     #[test]
+    fn the_stored_handle_path_is_owned_and_deletable_whatever_the_page_path() {
+        let base = tempdir();
+        let mut s = Stagings::new(base.clone());
+        let data = b"plain bytes".to_vec();
+        let st = staged(&mut s, 1, &data);
+        let FileOutcome::Saved {
+            path, page_path, ..
+        } = s.finish(st, "a.txt", data.len() as u64, &sha(&data), RET)
+        else {
+            panic!("saved")
+        };
+        // Ownership and deletion go by the path as this process spelled it,
+        // not by the real path another process is handed (a packaged build's
+        // real path need not be under `base` as `real_dir` can prove it).
+        assert!(owns(&base, &path), "{path:?}");
+        assert!(path.starts_with(&base));
+        assert!(page_path.exists());
+        delete(&base, &path);
+        assert!(!path.exists());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
     fn append_refuses_wrong_offset() {
         let base = tempdir();
         let mut s = Stagings::new(base.clone());
@@ -564,7 +603,7 @@ mod tests {
         // Right: kept byte for byte, in a new folder, under the leaf.
         let st = staged(&mut s, 1, &data);
         let out = s.finish(st, "clip.mp4", data.len() as u64, &sha(&data), RET);
-        let FileOutcome::Saved { path, size } = out else {
+        let FileOutcome::Saved { path, size, .. } = out else {
             panic!("{out:?}")
         };
         assert_eq!(size, data.len() as u64);

@@ -61,6 +61,9 @@ pub fn parts(size: u64) -> u64 {
 const REFUSED_SHELL: &[&str] = &[
     "lnk",
     "url",
+    "webloc",
+    "inetloc",
+    "fileloc",
     "website",
     "scf",
     "library-ms",
@@ -294,7 +297,12 @@ pub enum Step {
 /// What a finished file is: where it is, the cleaned name and its size.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Saved {
+    /// Where the file is as this process spelled it: what ownership checks
+    /// and deletion use.
     pub path: PathBuf,
+    /// The path handed to the page and so to another process (the real path
+    /// on a packaged build, rule 18); equal to `path` otherwise.
+    pub page_path: PathBuf,
     pub name: String,
     pub size: u64,
 }
@@ -501,6 +509,17 @@ impl FileUploads {
             .map(|s| (s.leaf.clone(), s.size))
     }
 
+    /// The answer for a finishing staging that the runtime wrote off (its last
+    /// part could not be written): `full` or `gone`. `None` when it is not
+    /// dead or not that staging.
+    pub fn dead_answer(&self, device: &str, id: &str, gen: u64) -> Option<Answer> {
+        let s = self.stages.get(&key(device, id)).filter(|s| s.gen == gen)?;
+        s.dead.map(|d| match d {
+            Dead::Full => Answer::Full,
+            _ => Answer::Gone,
+        })
+    }
+
     /// One part from `device`. `room` says whether the engine could take an
     /// in-flight slot for a completion right now.
     pub fn part(&mut self, now: u64, device: &str, p: &Part<'_>, room: bool) -> Step {
@@ -673,7 +692,7 @@ impl FileUploads {
         for i in ids {
             if let Some(h) = self.handles.get_mut(&key(device, i)) {
                 h.reserved = true;
-                paths.push(h.saved.path.clone());
+                paths.push(h.saved.page_path.clone());
             }
         }
         Some(paths)
@@ -738,6 +757,7 @@ mod tests {
     fn saved(id: &str) -> Saved {
         Saved {
             path: PathBuf::from(format!("/x/{id}/notes.pdf")),
+            page_path: PathBuf::from(format!("/real/x/{id}/notes.pdf")),
             name: "notes.pdf".into(),
             size: 10,
         }
@@ -801,10 +821,28 @@ mod tests {
     }
 
     #[test]
+    fn a_long_stem_cannot_hide_a_refused_suffix() {
+        let long = format!("{}.exe", "a".repeat(100));
+        assert_eq!(sanitize_leaf(&long).len(), 60 + ".exe".len());
+        assert!(sanitize_leaf(&long).ends_with(".exe"));
+        assert!(refused_name(&long));
+        assert!(refused_name(&format!(
+            "{} {}.exe",
+            "b".repeat(70),
+            "c".repeat(70)
+        )));
+        assert!(refused_name(&format!("{}.Exe", "가".repeat(80))));
+    }
+
+    #[test]
     fn refused_types_and_kept_scripts() {
         for n in [
             "a.lnk",
             "a.url",
+            "a.webloc",
+            "a.inetloc",
+            "a.fileloc",
+            "A.WebLoc",
             "a.scf",
             "a.library-ms",
             "a.searchconnector-ms",
@@ -1129,7 +1167,8 @@ mod tests {
         assert!(!u.is_reserved(D, ID));
         assert!(u.reserve(E, &ids[..1]).is_none(), "another device's id");
         let p = u.reserve(D, &ids[..1]).unwrap();
-        assert_eq!(p, vec![PathBuf::from(format!("/x/{ID}/notes.pdf"))]);
+        // The page gets the real path; deletion keeps the stored one.
+        assert_eq!(p, vec![PathBuf::from(format!("/real/x/{ID}/notes.pdf"))]);
         assert!(u.reserve(D, &ids[..1]).is_none(), "already reserved");
         u.release(D, &ids[..1]);
         assert!(!u.is_reserved(D, ID));

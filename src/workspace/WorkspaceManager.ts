@@ -2848,9 +2848,9 @@ export class WorkspaceManager {
         this.queueChanged(id);
         return true;
       },
-      send: (id, text, notAfterMs, images) => {
+      send: (id, text, notAfterMs, attachments) => {
         this.emitUserInput(id);
-        return this.sendToPane(id, text, true, undefined, { from: null, kind: "prompt" }, false, notAfterMs, images);
+        return this.sendToPane(id, text, true, undefined, { from: null, kind: "prompt" }, false, notAfterMs, attachments);
       },
       linkStart: (id, text) => {
         const r = this.startLinkChain(id, text);
@@ -4172,7 +4172,7 @@ export class WorkspaceManager {
     /// Saved pictures and files from a phone's prompt (absolute paths): each
     /// is typed as a quoted path, like a local image paste, before `text`.
     /// Nothing is written when any path cannot be typed into this pane's shell.
-    images?: readonly string[],
+    attachments?: readonly string[],
   ): Promise<"sent" | "pasted" | "waiting" | "no-paste" | "gone" | "failed"> {
     void origin;
     const pane = this.findPaneById(paneId);
@@ -4188,14 +4188,14 @@ export class WorkspaceManager {
     if (refusal) return refusal;
     // A dialog (trust, select menu) needs the user: a paste could answer it.
     if (pane.screenBlock() !== null) return "waiting";
-    if (images && images.length > 0) {
+    if (attachments && attachments.length > 0) {
       // The same readiness a text paste needs, checked before anything is typed.
       if (!pane.bracketedPaste) return "no-paste";
       const exe = this.paneShellExecutable(paneId);
       // A torn paste from earlier must not break this prompt's flush.
       pane.clearPasteFailed();
       const sent = await sendRemoteAttachments({
-        paths: images,
+        paths: attachments,
         family: shellFamilyFromExecutable(exe),
         wsl: isWslExecutable(exe),
         text,
