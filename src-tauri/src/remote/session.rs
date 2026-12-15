@@ -558,12 +558,19 @@ mod tests {
                 json!({"op":"prompt","pane":pane,"text":"hi","queue":false}),
                 json!({"op":"link","pane":pane,"action":"stop"}),
                 json!({"op":"link","pane":pane,"action":"start","text":"go"}),
+                json!({"op":"form","pane":pane,"menu_id":"m1","action":"next"}),
             ]
         };
         for (cap, allowed) in [
-            ("view", [true, true, false, false, false, false, false]),
-            ("respond", [true, true, true, true, false, true, false]),
-            ("prompt", [true, true, true, true, true, true, true]),
+            (
+                "view",
+                [true, true, false, false, false, false, false, false],
+            ),
+            (
+                "respond",
+                [true, true, true, true, false, true, false, true],
+            ),
+            ("prompt", [true, true, true, true, true, true, true, true]),
         ] {
             for (i, cmd) in all(PANE).into_iter().enumerate() {
                 let mut r = rig(cap);

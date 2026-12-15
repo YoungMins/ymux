@@ -3454,6 +3454,50 @@ mod tests {
     }
 
     #[test]
+    fn form_is_forwarded_and_audited_like_answer() {
+        // `respond` may step through a form; `view` may not.
+        let cmd = json!({"op":"form","pane":PANE,"menu_id":"abc_-9","action":"back"});
+        let mut v = Rig::new("view");
+        let out = v.cmd(cmd.clone(), NOW);
+        assert!(!has_request(&out));
+        assert_eq!(v.opened(&out)[0]["code"], "forbidden");
+
+        let mut r = Rig::new("respond");
+        let out = r.cmd(cmd, NOW);
+        let payload = out
+            .iter()
+            .find_map(|o| match o {
+                Out::Request { payload, .. } => Some(payload.clone()),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(payload["op"], "form");
+        assert_eq!(payload["menu_id"], "abc_-9");
+        assert_eq!(payload["action"], "back");
+        // The page's reply is rebuilt: only the answer results pass.
+        r.e.frontend_reply(request_id(&out), &json!({"result":"sent","x":1}), NOW + 1);
+        let d = r.e.drain();
+        assert_eq!(r.reply(&d)["data"], json!({"result":"sent"}));
+        let a = audits(&d);
+        assert_eq!((a[0].op, a[0].code, a[0].count), ("form", "ok", 1));
+
+        let out = r.cmd(
+            json!({"op":"form","pane":PANE,"menu_id":"m","action":"next"}),
+            NOW + 2,
+        );
+        r.e.frontend_reply(request_id(&out), &json!({"result":"queued"}), NOW + 3);
+        let d = r.e.drain();
+        assert_eq!(r.reply(&d)["code"], "internal");
+
+        let out = r.cmd(
+            json!({"op":"form","pane":PANE,"menu_id":"m","action":"submit"}),
+            NOW + 4,
+        );
+        assert!(!has_request(&out));
+        assert_eq!(r.opened(&out)[0]["code"], "bad_request");
+    }
+
+    #[test]
     fn prompt_text_reaches_the_page_without_controls() {
         let mut r = Rig::new("prompt");
         let out = r.cmd(

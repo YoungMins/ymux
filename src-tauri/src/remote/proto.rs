@@ -125,6 +125,8 @@ pub enum Op {
     /// Answered by the desktop itself, like `Chat`.
     Image,
     Answer,
+    /// One step through an agent's question form (a Right or Left arrow).
+    Form,
     Interrupt,
     /// One part of a picture for a later `prompt` (`remote::upload`). Answered
     /// by the desktop itself, never by the page.
@@ -142,6 +144,7 @@ impl Op {
             "chat" => Some(Op::Chat),
             "image" => Some(Op::Image),
             "answer" => Some(Op::Answer),
+            "form" => Some(Op::Form),
             "interrupt" => Some(Op::Interrupt),
             "upload" => Some(Op::Upload),
             "prompt" => Some(Op::Prompt),
@@ -157,6 +160,7 @@ impl Op {
             Op::Chat => "chat",
             Op::Image => "image",
             Op::Answer => "answer",
+            Op::Form => "form",
             Op::Interrupt => "interrupt",
             Op::Upload => "upload",
             Op::Prompt => "prompt",
@@ -168,7 +172,7 @@ impl Op {
     pub fn needs(self) -> Cap {
         match self {
             Op::List | Op::Peek | Op::Chat | Op::Image => Cap::View,
-            Op::Answer | Op::Interrupt | Op::Link => Cap::Respond,
+            Op::Answer | Op::Form | Op::Interrupt | Op::Link => Cap::Respond,
             Op::Upload | Op::Prompt => Cap::Prompt,
         }
     }
@@ -346,6 +350,12 @@ pub enum Request {
         label: String,
         menu_id: String,
     },
+    /// Moves a question form one step; `menu_id` is checked like an answer's.
+    Form {
+        pane: String,
+        menu_id: String,
+        action: FormAction,
+    },
     Interrupt {
         pane: String,
     },
@@ -371,6 +381,22 @@ pub enum Request {
         pane: String,
         action: LinkAction,
     },
+}
+
+/// Which way a [`Request::Form`] moves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FormAction {
+    Next,
+    Back,
+}
+
+impl FormAction {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FormAction::Next => "next",
+            FormAction::Back => "back",
+        }
+    }
 }
 
 /// What a [`Request::Link`] asks for. `Start` text is already cleaned and
@@ -401,6 +427,7 @@ impl Request {
             Request::Chat { .. } => Op::Chat,
             Request::Image { .. } => Op::Image,
             Request::Answer { .. } => Op::Answer,
+            Request::Form { .. } => Op::Form,
             Request::Interrupt { .. } => Op::Interrupt,
             Request::Upload { .. } => Op::Upload,
             Request::Prompt { .. } => Op::Prompt,
@@ -415,6 +442,7 @@ impl Request {
             | Request::Chat { pane, .. }
             | Request::Image { pane, .. }
             | Request::Answer { pane, .. }
+            | Request::Form { pane, .. }
             | Request::Interrupt { pane }
             | Request::Prompt { pane, .. }
             | Request::Link { pane, .. } => pane,
@@ -451,6 +479,14 @@ impl Request {
             } => {
                 json!({"id": id, "op": "answer", "pane": pane, "n": n, "label": label,
                        "menu_id": menu_id})
+            }
+            Request::Form {
+                pane,
+                menu_id,
+                action,
+            } => {
+                json!({"id": id, "op": "form", "pane": pane, "menu_id": menu_id,
+                       "action": action.as_str()})
             }
             Request::Interrupt { pane } => json!({"id": id, "op": "interrupt", "pane": pane}),
             // Never sent to the page (the desktop answers an upload itself).
@@ -591,6 +627,23 @@ pub fn parse_request(cmd: &Value) -> Result<Request, Code> {
                 n,
                 label: label.to_string(),
                 menu_id: menu_id.to_string(),
+            })
+        }
+        Op::Form => {
+            let action = match obj.get("action").and_then(Value::as_str) {
+                Some("next") => FormAction::Next,
+                Some("back") => FormAction::Back,
+                _ => return Err(Code::BadRequest),
+            };
+            let menu_id = obj
+                .get("menu_id")
+                .and_then(Value::as_str)
+                .filter(|m| is_menu_id(m))
+                .ok_or(Code::BadRequest)?;
+            Ok(Request::Form {
+                pane: pane_field(cmd)?,
+                menu_id: menu_id.to_string(),
+                action,
             })
         }
         Op::Interrupt => Ok(Request::Interrupt {
@@ -1030,6 +1083,39 @@ mod tests {
             }
         );
         assert_eq!(parse_request(&json!({"op":"list"})).unwrap(), Request::List);
+    }
+
+    #[test]
+    fn form_parses_only_next_and_back() {
+        assert_eq!(Op::parse("form"), Some(Op::Form));
+        assert_eq!(Op::Form.needs(), Cap::Respond);
+        let r =
+            parse_request(&json!({"op":"form","pane":P,"menu_id":"m-1","action":"next"})).unwrap();
+        assert_eq!(r.op(), Op::Form);
+        assert_eq!(r.needs(), Cap::Respond);
+        assert_eq!(r.pane(), P);
+        assert_eq!(
+            r.event(4),
+            json!({"id":4,"op":"form","pane":P,"menu_id":"m-1","action":"next"})
+        );
+        let b =
+            parse_request(&json!({"op":"form","pane":P,"menu_id":"m-1","action":"back"})).unwrap();
+        assert!(matches!(
+            b,
+            Request::Form {
+                action: FormAction::Back,
+                ..
+            }
+        ));
+        let bad = |v: Value| assert_eq!(parse_request(&v), Err(Code::BadRequest), "{v}");
+        bad(json!({"op":"form","pane":P,"menu_id":"m"}));
+        bad(json!({"op":"form","pane":P,"menu_id":"m","action":"submit"}));
+        bad(json!({"op":"form","pane":P,"menu_id":"m","action":"Next"}));
+        bad(json!({"op":"form","pane":P,"menu_id":"m","action":5}));
+        bad(json!({"op":"form","pane":P,"action":"next"}));
+        bad(json!({"op":"form","pane":P,"menu_id":"","action":"next"}));
+        bad(json!({"op":"form","pane":P,"menu_id":"a b","action":"next"}));
+        bad(json!({"op":"form","pane":"nope","menu_id":"m","action":"next"}));
     }
 
     #[test]

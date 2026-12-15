@@ -762,7 +762,7 @@ With `remote.enabled`, ymux holds an outbound WebSocket to the user's own
 relay server (protocol: `yMux-Server/PROTOCOL.md`). A paired phone can list
 agent panes, read a pane's screen, read a pane's agent conversation (`chat`)
 and, if the owner switched it on, the pictures in it (`image`), answer a menu
-option, send Escape and send a prompt, which, if the owner switched it on, may
+option, step through an agent's question form (`form`), send Escape and send a prompt, which, if the owner switched it on, may
 carry pictures the phone uploaded (`upload`), and start (capability `prompt`)
 or stop (capability `respond`) a conversation between linked agents (`link`).
 That is all: there is no op for raw keys, new or closed panes, creating,
@@ -772,6 +772,30 @@ device are the transcript and, behind `share_images`, picture files the
 conversation names, see the Pictures bullet), and an unknown op is
 `unknown_op`. Code is `src-tauri/src/remote/`.
 
+- **`form` types one Right or Left arrow into a detected question form, nothing else.**
+  Fields: `pane`, `menu_id`, `action` (`next` | `back`, nothing else is
+  `bad_request`); capability `respond`; results `sent|stale|gone|failed`
+  (`clip::reply_data`, same set as `answer`; the page can answer no other).
+  It follows `answer`: the id must be the pane's current one with its three
+  bindings unchanged, retired BEFORE the key goes out, and `remoteOps.formStep`
+  re-reads the screen through `menuDetect.formSteps` (a Claude Code
+  AskUserQuestion form: check-box options or a tab row of questions) and sends
+  the one arrow (`TerminalPane.typeKey`: SS3 in application-cursor mode, one
+  `writePane`, so `inputGen` moves). It ticks, chooses and submits nothing: the
+  final `1. Submit answers` stays an `answer`. `failed` = no such form, the step
+  is not offered (`next` is withheld on the review step and on a last
+  multi-select with only a `Submit` button and no tab row) or the pointer is on
+  the free-text row; every other doubt is `stale`. A step retires its id only
+  for 1.5 s (`MenuIds.retireStep`), so a step that changed nothing does not hide
+  the form. `peek` carries `form: {next, back}` (two booleans, rebuilt in
+  `clip::peek`) only while a form is up. `answer` is also `failed` when the
+  pointer is on a `Type something` row (`menuDetect.pointerOnText`; a digit
+  would land in that text; a permission prompt's "tell Claude" row is not
+  covered). One individual audit line per accepted `form`. Built from the Claude
+  Code 2.0.77 source: whether 2.1.347 moves on Right from inside the option
+  list and what follows a multi-select last question is NOT verified live (a
+  step that does nothing is a harmless no-op). "No raw keys" still holds: two
+  fixed keys, only to a detected form.
 - **`link` starts or stops a link chain, nothing else.** Fields: `pane`,
   `action` (`start` with `text`, or `stop`; there is no `stop_all`). The engine
   checks the capability per action, `clean_prompt` is applied to the text, and a

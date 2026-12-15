@@ -31,6 +31,9 @@ export function randomMenuId(): string {
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+/// How long a form step's id stays retired when the screen does not change.
+export const STEP_RETIRE_MS = 1500;
+
 /// Most rows of a menu block.
 export const BLOCK_ROWS = 60;
 /// Rows from the bottom of the screen the detector looks at.
@@ -125,11 +128,16 @@ export class MenuIds {
   private live = new Map<string, Live>();
   /// The menu an answer was just typed into: it stays on screen for a moment,
   /// and must not be handed a fresh id until it is gone or the agent moved on.
-  private retired = new Map<string, { fp: string; status: number }>();
+  /// `until` (epoch ms) is set for a form step: a step that changed nothing
+  /// must not hide the form until the screen changes, so the entry lapses.
+  private retired = new Map<string, { fp: string; status: number; until?: number }>();
   /// Per pane: the last raw agent key seen and how many times it changed.
   private agents = new Map<string, { key: string; gen: number }>();
 
-  constructor(private readonly mint: () => string = randomMenuId) {}
+  constructor(
+    private readonly mint: () => string = randomMenuId,
+    private readonly now: () => number = Date.now,
+  ) {}
 
   /// Note the pane's raw agent state; a change advances its status generation.
   noteAgent(pane: string, key: string): void {
@@ -174,7 +182,8 @@ export class MenuIds {
     }
     const r = this.retired.get(pane);
     if (r) {
-      if (r.fp === at.fp && r.status === at.status) return "";
+      const lapsed = r.until !== undefined && this.now() >= r.until;
+      if (!lapsed && r.fp === at.fp && r.status === at.status) return "";
       this.retired.delete(pane);
     }
     const cur = this.live.get(pane);
@@ -215,6 +224,16 @@ export class MenuIds {
     const cur = this.live.get(pane);
     if (!cur) return;
     this.retired.set(pane, { fp: cur.at.fp, status: cur.at.status });
+    this.live.delete(pane);
+  }
+
+  /// A form step is about to be typed: like `retire`, but the pane gets a
+  /// fresh id after `STEP_RETIRE_MS` even if the screen did not change (the
+  /// step did nothing), so the form is not hidden for good.
+  retireStep(pane: string): void {
+    const cur = this.live.get(pane);
+    if (!cur) return;
+    this.retired.set(pane, { fp: cur.at.fp, status: cur.at.status, until: this.now() + STEP_RETIRE_MS });
     this.live.delete(pane);
   }
 

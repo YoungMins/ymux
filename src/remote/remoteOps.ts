@@ -6,7 +6,7 @@
 // Nothing here focuses a pane, switches workspace or waits for a frame, so it
 // works for a pane of a background workspace and with the window in the tray.
 
-import { menuOptions, menuQuestion, sameOption } from "../terminal/menuDetect";
+import { formSteps, menuOptions, menuQuestion, pointerOnText, sameOption } from "../terminal/menuDetect";
 import type { AgentPhase } from "../workspace/promptQueue";
 import type { RemotePane, RemoteRequest, Uuid } from "../types";
 import { MenuIds, menuBlock, menuFingerprint, type Gens } from "./menuId";
@@ -29,6 +29,9 @@ export interface RemoteTerminal {
   screenLogicalText(history?: number): string[];
   screenBlock(): string | null;
   typeText(text: string): void;
+  /// One Left or Right arrow, as the terminal's current cursor-keys mode
+  /// sends it: a single write.
+  typeKey(key: "left" | "right"): void;
 }
 
 /// What the app offers the remote ops (implemented by WorkspaceManager's
@@ -84,6 +87,9 @@ export interface PeekReply {
   question: string[];
   blocked: string | null;
   status: RemotePane["status"];
+  /// Present only while an agent's question form is up: which `form` steps
+  /// would be accepted now.
+  form?: { next: boolean; back: boolean };
 }
 
 export const DEFAULT_PEEK_LINES = 80;
@@ -124,7 +130,9 @@ export function peek(host: RemoteHost, id: Uuid, lines: number | undefined): Pee
   const question = menuQuestion(rows);
   // No generations to bind an id to: show the menu but hand out no id.
   const gens = gensNow(host, id, rows);
+  const form = formSteps(rows);
   return {
+    ...(form ? { form } : {}),
     lines: term.screenLogicalText(MAX_PEEK_LINES).slice(-want),
     menu: menu.map((o) => ({
       n: Number(o.n),
@@ -166,10 +174,38 @@ export function answer(host: RemoteHost, id: Uuid, n: number, label: string, men
   // Re-check through the same `menuDetect` function that built the options, on a fresh read.
   if (!sameOption(term.screenText(MAX_PEEK_LINES), o)) return "stale";
   if (o.input) return "failed";
+  // A digit typed with the pointer on the agent's free-text row goes into that text.
+  if (pointerOnText(rows)) return "failed";
   // One answer per appearance of a menu: retired before the key goes out.
   host.menus.retire(id);
   term.typeText(o.n);
   host.answered(id);
+  return "sent";
+}
+
+/// Move the agent's question form one step: exactly one Right (`next`) or Left
+/// (`back`) arrow, and only to a form on screen. The checks are `answer`'s (id
+/// current, its three bindings unchanged), then a fresh read that must still
+/// show a form offering that step. It never ticks, chooses or submits. `failed`:
+/// no form, the step is not offered, or the pointer is on the free-text row;
+/// `stale` for every other doubt. The id is retired (for a moment only, see
+/// `retireStep`) BEFORE the key goes out.
+export function formStep(host: RemoteHost, id: Uuid, action: unknown, menuId: string): AnswerResult {
+  const term = host.terminal(id);
+  if (!term) {
+    return buildPaneList(host.listInput()).some((p) => p.pane === id) ? "stale" : "gone";
+  }
+  if (action !== "next" && action !== "back") return "failed";
+  if (typeof menuId !== "string" || menuId === "") return "stale";
+  const rows = term.screenText(MAX_PEEK_LINES);
+  if (menuOptions(rows).length === 0) return "stale";
+  const gens = gensNow(host, id, rows);
+  if (!gens || !host.menus.holds(id, menuId, gens)) return "stale";
+  if (!formSteps(rows)?.[action]) return "failed";
+  // A fresh read, through the same detector, still offering the step.
+  if (!formSteps(term.screenText(MAX_PEEK_LINES))?.[action]) return "stale";
+  host.menus.retireStep(id);
+  term.typeKey(action === "next" ? "right" : "left");
   return "sent";
 }
 
@@ -249,6 +285,7 @@ const FAILURE: Record<RemoteRequest["op"], unknown> = {
   list: { panes: [] },
   peek: { lines: [], menu: [], menu_id: "", question: [], blocked: null, status: "none" },
   answer: { result: "failed" },
+  form: { result: "failed" },
   interrupt: { result: "failed" },
   prompt: { result: "failed" },
   link: { result: "failed" },
@@ -265,6 +302,8 @@ export async function handleRequest(host: RemoteHost, req: RemoteRequest): Promi
         return peek(host, id, req.lines);
       case "answer":
         return { result: answer(host, id, req.n ?? 0, req.label ?? "", req.menu_id ?? "") };
+      case "form":
+        return { result: formStep(host, id, req.action, req.menu_id ?? "") };
       case "interrupt":
         return { result: interrupt(host, id) };
       case "prompt":

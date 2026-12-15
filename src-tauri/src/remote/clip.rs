@@ -464,6 +464,14 @@ fn peek(data: &Value) -> Option<Value> {
     );
     out.insert("blocked".into(), blocked);
     out.insert("status".into(), Value::String(status_of(o.get("status"))));
+    // Present only when the page saw a question form: two booleans, nothing else.
+    if let Some(f) = o.get("form").and_then(Value::as_object) {
+        let flag = |k: &str| f.get(k).and_then(Value::as_bool).unwrap_or(false);
+        out.insert(
+            "form".into(),
+            json!({"next": flag("next"), "back": flag("back")}),
+        );
+    }
     Some(Value::Object(out))
 }
 
@@ -642,7 +650,7 @@ pub fn reply_data(op: Op, data: &Value) -> Option<Value> {
         Op::Peek => peek(data),
         Op::Chat => chat(data),
         Op::Image => image(data),
-        Op::Answer => result(data, &["sent", "stale", "gone", "failed"]),
+        Op::Answer | Op::Form => result(data, &["sent", "stale", "gone", "failed"]),
         Op::Interrupt => result(data, &["sent", "gone", "failed"]),
         Op::Upload => upload(data),
         // `refused` and `missing` are the desktop's own answers, made in the
@@ -676,6 +684,36 @@ mod tests {
     use super::*;
 
     const P: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+
+    #[test]
+    fn form_reply_allows_only_answer_results() {
+        for r in ["sent", "stale", "gone", "failed"] {
+            assert_eq!(
+                reply_data(Op::Form, &json!({"result": r, "extra": 1})),
+                Some(json!({"result": r}))
+            );
+        }
+        for r in ["queued", "refused", "waiting", "missing", "started"] {
+            assert_eq!(reply_data(Op::Form, &json!({"result": r})), None, "{r}");
+        }
+        assert_eq!(reply_data(Op::Form, &json!({})), None);
+    }
+
+    #[test]
+    fn peek_keeps_only_boolean_form_flags() {
+        let with = |f: Value| reply_data(Op::Peek, &json!({"form": f})).unwrap();
+        assert_eq!(
+            with(json!({"next": true, "back": false, "keys": "x"}))["form"],
+            json!({"next": true, "back": false})
+        );
+        assert_eq!(
+            with(json!({"next": "yes", "back": 1}))["form"],
+            json!({"next": false, "back": false})
+        );
+        assert!(with(json!("text")).get("form").is_none());
+        let none = reply_data(Op::Peek, &json!({})).unwrap();
+        assert!(none.get("form").is_none());
+    }
 
     #[test]
     fn link_replies_allow_only_the_link_results() {

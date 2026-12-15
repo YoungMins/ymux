@@ -19,6 +19,7 @@ import type { Pane } from "../layout/Pane";
 import { api, describeError, onPaneCwd, onPaneData, onPaneExit } from "../ipc/bridge";
 import { registerResubscriber, reportWriteFailure } from "../ipc/ipcFallback";
 import { HotKeyBar } from "./HotKeyBar";
+import { arrowKeyBytes } from "./arrowKey";
 import { t, onLangChange } from "../i18n/i18n";
 import { PaneStatusMachine, type PaneStatus } from "./paneStatus";
 import {
@@ -1631,6 +1632,13 @@ export class TerminalPane implements Pane {
     // Text with its Enter is a prompt (a remote send); a menu key is not.
     if (text.length > 1 && text.endsWith("\r") && !text.startsWith("\x1b")) this.lastSentText = text.slice(0, -1);
     return true;
+  }
+
+  /// Write one Left or Right arrow as xterm would send it in the terminal's
+  /// current cursor-keys mode (the remote `form` op). One write, through
+  /// `typeText`, so the input generation advances like for any other write.
+  typeKey(key: "left" | "right"): boolean {
+    return this.typeText(arrowKeyBytes(key, this.term.modes.applicationCursorKeysMode));
   }
 
   /// Write what the user typed in another pane (broadcast input). Goes behind

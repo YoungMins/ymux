@@ -1,6 +1,15 @@
 // Menu detection: the numbered menu on an agent's screen (remote answer/peek, dialog check).
 import { describe, expect, it } from "vitest";
-import { isInputOption, menuOptions, menuQuestion, sameOption } from "./menuDetect";
+import {
+  checkBox,
+  formSteps,
+  isInputOption,
+  menuOptions,
+  menuQuestion,
+  pointerOnText,
+  questionForm,
+  sameOption,
+} from "./menuDetect";
 
 describe("menuOptions", () => {
   it("finds a live menu by its pointer", () => {
@@ -62,5 +71,102 @@ describe("sameOption", () => {
     expect(sameOption(["Done.", "> "], two)).toBeNull();
     expect(sameOption(["❯ 1. Yes", "  2. Something else"], two)).toBeNull();
     expect(sameOption(null, two)).toBeNull();
+  });
+});
+
+const TABS = "←  ☐ Colour  ☐ Size  ✔ Submit  →";
+const MULTI_TABS = [
+  TABS,
+  "",
+  "Which colours?",
+  "",
+  "❯ 1. [ ] Red",
+  "  2. [✔] Green",
+  "  3. [ ] Blue",
+  "  4. [ ] Type something",
+  "",
+  "     Next",
+];
+
+describe("checkBox", () => {
+  it("reads the box and the label", () => {
+    expect(checkBox("[ ] Red")).toEqual({ checked: false, rest: "Red" });
+    expect(checkBox("[✔] Green")).toEqual({ checked: true, rest: "Green" });
+    expect(checkBox("[×] Blue")).toEqual({ checked: true, rest: "Blue" });
+    expect(checkBox("Red")).toBeNull();
+    expect(checkBox("[x]Red")).toBeNull();
+  });
+});
+
+describe("questionForm", () => {
+  it("finds a 2.0.77 multi-select with tabs", () => {
+    const f = questionForm(MULTI_TABS);
+    expect(f).toEqual({ multi: true, tabs: true, review: false, onText: false, submitButton: false });
+    expect(formSteps(MULTI_TABS)).toEqual({ next: true, back: true });
+  });
+
+  it("works with the legacy console glyphs", () => {
+    const rows = [
+      "<-  [ ] Colour  [×] Size  √ Submit  ->".replace("<-", "←").replace("->", "→"),
+      "",
+      "Which colours?",
+      "> 1. [ ] Red",
+      "  2. [×] Green",
+      "  3. [ ] Type something",
+    ];
+    expect(questionForm(rows)).toMatchObject({ multi: true, tabs: true });
+    expect(formSteps(rows)).toEqual({ next: true, back: true });
+  });
+
+  it("offers back but not next on the review step", () => {
+    const rows = [TABS, "", "Ready?", "❯ 1. Submit answers", "  2. Cancel"];
+    expect(questionForm(rows)).toMatchObject({ review: true, tabs: true, multi: false });
+    expect(formSteps(rows)).toEqual({ next: false, back: true });
+  });
+
+  it("a single single-select question is not a form", () => {
+    const rows = ["Pick one", "❯ 1. Red", "  2. Green", "  3. Type something."];
+    expect(questionForm(rows)).toBeNull();
+    expect(formSteps(rows)).toBeNull();
+  });
+
+  it("a single-select question of several has tabs and both steps", () => {
+    const rows = [TABS, "", "Size?", "❯ 1. Small", "  2. Large", "  3. Type something."];
+    expect(formSteps(rows)).toEqual({ next: true, back: true });
+  });
+
+  it("a permission prompt is not a form", () => {
+    expect(questionForm(["Do you want to proceed?", "❯ 1. Yes", "  2. No, and tell Claude what to do differently"])).toBeNull();
+  });
+
+  it("a numbered list in an agent answer is not a form", () => {
+    expect(questionForm(["Steps:", "  1. [ ] write", "  2. [ ] test"])).toBeNull();
+  });
+
+  it("turns both steps off while the pointer is on the text row", () => {
+    const rows = MULTI_TABS.map((r) => r.replace("❯ 1.", "  1.").replace("  4. [ ]", "❯ 4. [ ]"));
+    expect(questionForm(rows)).toMatchObject({ onText: true });
+    expect(formSteps(rows)).toEqual({ next: false, back: false });
+  });
+
+  it("has no next on a last multi-select with a Submit button and no tab row", () => {
+    const rows = ["Which?", "❯ 1. [ ] Red", "  2. [ ] Blue", "  3. [ ] Type something", "", "     Submit"];
+    expect(questionForm(rows)).toMatchObject({ multi: true, tabs: false, submitButton: true });
+    expect(formSteps(rows)).toEqual({ next: false, back: false });
+  });
+
+  it("a lone multi-select with a Next button has next but no back", () => {
+    const rows = ["Which?", "❯ 1. [ ] Red", "  2. [ ] Blue", "", "     Next"];
+    expect(formSteps(rows)).toEqual({ next: true, back: false });
+  });
+});
+
+describe("pointerOnText", () => {
+  it("sees Type something, with or without a box, but not a tell-Claude row", () => {
+    expect(pointerOnText(["Q", "  1. Red", "❯ 2. Type something."])).toBe(true);
+    expect(pointerOnText(["Q", "  1. [ ] Red", "❯ 2. [ ] Type something"])).toBe(true);
+    expect(pointerOnText(["Q", "❯ 1. Red", "  2. Type something."])).toBe(false);
+    expect(pointerOnText(["Run?", "  1. Yes", "❯ 2. No, and tell Claude what to do differently"])).toBe(false);
+    expect(pointerOnText(["plain text"])).toBe(false);
   });
 });

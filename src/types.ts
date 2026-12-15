@@ -465,7 +465,7 @@ export interface RemotePairDecision {
   status: RemoteStatus;
 }
 
-export type RemoteOp = "list" | "peek" | "answer" | "interrupt" | "prompt" | "link";
+export type RemoteOp = "list" | "peek" | "answer" | "form" | "interrupt" | "prompt" | "link";
 
 /// `manager://request` payload: one tool call from the manager agent. It is
 /// answered with `manager_reply({ id, data })`; `deadline_ms` is an epoch time.
@@ -489,7 +489,7 @@ export interface RemoteRequest {
   menu_id?: string;
   text?: string;
   /// `link`: start a chain with `text`, or stop the pane's chains.
-  action?: "start" | "stop";
+  action?: "start" | "stop" | "next" | "back";
   queue?: boolean;
   /// `prompt`: absolute paths of the pictures the phone attached, saved by the
   /// desktop itself (never a path the phone chose). Typed before the text.

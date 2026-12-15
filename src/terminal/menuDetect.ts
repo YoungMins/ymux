@@ -70,6 +70,95 @@ export function findMenu(lines: readonly string[]): { options: MenuOption[]; end
   return { options: best, end, pointer };
 }
 
+/// A multi-select row's check box (`[ ] label`, `[✔] label`; the legacy
+/// console draws `[×]`): whether it is ticked and the label without it.
+/// `null` for a label with no box.
+export function checkBox(label: string): { checked: boolean; rest: string } | null {
+  const m = /^\[([ ✔✓√×xX])\]\s+(\S.*)$/.exec(label);
+  return m ? { checked: m[1] !== " ", rest: m[2] } : null;
+}
+
+/// The agent's own free-text row of a question ("Type something").
+const FREE_TEXT_ROW = /^type something\b/i;
+
+/// Is the menu's pointer on the agent's free-text row? A digit typed there
+/// goes into that text. Deliberately narrower than `isInputOption`, which also
+/// covers a permission prompt's "No, and tell Claude what to do differently".
+export function pointerOnText(rows: readonly string[]): boolean {
+  const sel = menuOptions(rows).find((o) => o.selected);
+  if (!sel) return false;
+  const label = checkBox(sel.label)?.rest ?? sel.label;
+  return FREE_TEXT_ROW.test(label);
+}
+
+/// The tab row of a question form: a chip per question (`☐ Header`, `☒` once
+/// answered; `[ ]` / `[×]` on the legacy console) then `✔ Submit` (`√`).
+const FORM_TABS = /(?:☐|☒|\[ \]|\[×\])\s+\S.*(?:✔|√)\s+Submit\b/;
+
+/// What a Claude Code question form looks like on the screen now.
+export interface QuestionForm {
+  /// A multi-select question: at least two options carry a check box.
+  multi: boolean;
+  /// The tab row of a several-question form is shown above the options.
+  tabs: boolean;
+  /// The final step: an option reading "Submit answers".
+  review: boolean;
+  /// The pointer is on the free-text row.
+  onText: boolean;
+  /// A bare `Submit` button row follows the options (the last question).
+  submitButton: boolean;
+}
+
+/// The question form at the bottom of `rows`, or `null` when no form is up
+/// (a plain menu, a permission prompt, a numbered list in an answer, or a
+/// single single-select question).
+export function questionForm(rows: readonly string[]): QuestionForm | null {
+  const { options, end } = findMenu(rows);
+  if (options.length < 2 || end < 0) return null;
+  const multi = options.filter((o) => !o.input && checkBox(o.label) !== null).length >= 2;
+  // The first option's row, searching up from the last one.
+  let first = -1;
+  for (let i = end; i >= Math.max(0, rows.length - MENU_ROWS); i--) {
+    const m = OPTION.exec(unframe(rows[i]));
+    if (m && m[2] === "1" && m[3] === options[0].label) {
+      first = i;
+      break;
+    }
+  }
+  let tabs = false;
+  for (let i = first - 1; i >= 0 && i >= first - 12 && first > 0; i--) {
+    if (FORM_TABS.test(unframe(rows[i]))) {
+      tabs = true;
+      break;
+    }
+  }
+  if (!multi && !tabs) return null;
+  const review = options.some((o) => /^submit answers$/i.test((checkBox(o.label)?.rest ?? o.label).trim()));
+  let submitButton = false;
+  for (let i = end + 1; i < rows.length && i <= end + 4; i++) {
+    if (unframe(rows[i]).replace(/^[❯›>→▶]\s*/, "").trim() === "Submit") {
+      submitButton = true;
+      break;
+    }
+  }
+  return { multi, tabs, review, onText: pointerOnText(rows), submitButton };
+}
+
+/// Which steps a phone may take through the form on screen: `next` (the
+/// following question; from the last one, its submit step) and `back`.
+/// `null` when no form is up. Both are off while the pointer is on the
+/// free-text row (the arrows would not move the form there), and a last
+/// multi-select question with only a `Submit` button and no tab row has no
+/// step to take.
+export function formSteps(rows: readonly string[]): { next: boolean; back: boolean } | null {
+  const f = questionForm(rows);
+  if (!f) return null;
+  return {
+    next: !f.review && !f.onText && !(f.submitButton && !f.tabs),
+    back: f.tabs && !f.onText,
+  };
+}
+
 /// The choice `o` as the screen shows it now: same number and label, or null
 /// when the menu changed under the user (answered elsewhere, a new prompt).
 export function sameOption(lines: readonly string[] | null, o: MenuOption): MenuOption | null {

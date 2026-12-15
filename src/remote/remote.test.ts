@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
 import { newPane } from "../layout/LayoutTree";
 import type { AgentSnapshot, PaneSpec, RemotePane } from "../types";
 import type { PaneStatus } from "../terminal/paneStatus";
@@ -22,6 +22,7 @@ import {
 import { bumpInput, inputGeneration } from "./inputGen";
 import { MenuIds, agentKey } from "./menuId";
 import { handleRequest, type RemoteHost, type RemoteTerminal } from "./remoteOps";
+import { arrowKeyBytes } from "../terminal/arrowKey";
 import { createPublisher } from "./remotePublisher";
 import { DialogDebounce, screenShowsDialog } from "./dialogState";
 import { StatusClock } from "./statusClock";
@@ -420,10 +421,13 @@ function fakeTerm(
       bumpInput("a");
       typed.push(s);
     },
+    // Like TerminalPane.typeKey: the arrow in the cursor-keys mode, one write.
+    typeKey: (k: "left" | "right") => t.typeText(arrowKeyBytes(k, appCursor)),
   };
   return t;
 }
 
+let appCursor = false;
 let mintCount = 0;
 const mint = () => `id${++mintCount}`;
 
@@ -1136,5 +1140,142 @@ describe("link", () => {
       },
     };
     expect(await L(host, { action: "start", text: "go" })).toEqual({ result: "failed" });
+  });
+});
+
+// ── form ───────────────────────────────────────────────────────────────────
+
+const FORM = [
+  "←  ☐ Colour  ☐ Size  ✔ Submit  →",
+  "",
+  "Which colours?",
+  "",
+  "❯ 1. [ ] Red",
+  "  2. [ ] Green",
+  "  3. [ ] Type something",
+  "",
+  "     Next",
+];
+const FORM_ON_TEXT = FORM.map((r) => r.replace("❯ 1.", "  1.").replace("  3. [ ]", "❯ 3. [ ]"));
+const frm = (host: RemoteHost, menu_id: string, action: string) =>
+  handleRequest(host, req({ op: "form", pane: "a", menu_id, action }));
+
+describe("form", () => {
+  beforeEach(() => {
+    appCursor = false;
+  });
+
+  it("next types one Right arrow and retires the id; back types Left", async () => {
+    const menus = new MenuIds(mint);
+    const seenAtType: string[] = [];
+    const t = fakeTerm(FORM, null, undefined, () => seenAtType.push(menus.current("a")));
+    const host = fakeHost({ terminals: { a: t }, menus });
+    const id = await menuIdOf(host);
+    expect(await frm(host, id, "next")).toEqual({ result: "sent" });
+    expect(t.typed).toEqual(["\x1b[C"]);
+    expect(seenAtType).toEqual([""]);
+    // The id cannot be used twice, and no `answer` ack is made for a step.
+    expect(await frm(host, id, "next")).toEqual({ result: "stale" });
+    expect(host.acked).toEqual([]);
+    const t2 = fakeTerm(FORM);
+    const host2 = fakeHost({ terminals: { a: t2 } });
+    expect(await frm(host2, await menuIdOf(host2), "back")).toEqual({ result: "sent" });
+    expect(t2.typed).toEqual(["\x1b[D"]);
+  });
+
+  it("uses SS3 arrows in application-cursor mode", async () => {
+    appCursor = true;
+    const t = fakeTerm(FORM);
+    const host = fakeHost({ terminals: { a: t } });
+    expect(await frm(host, await menuIdOf(host), "next")).toEqual({ result: "sent" });
+    expect(t.typed).toEqual(["\x1bOC"]);
+  });
+
+  it("is stale after a write, a status change or a menu change", async () => {
+    const t = fakeTerm(FORM);
+    const agent: FakeAgent = { status: "waiting", tool: null };
+    const host = fakeHost({ terminals: { a: t }, agent });
+    let id = await menuIdOf(host);
+    bumpInput("a");
+    expect(await frm(host, id, "next")).toEqual({ result: "stale" });
+    id = await menuIdOf(host);
+    agent.status = "working";
+    expect(await frm(host, id, "next")).toEqual({ result: "stale" });
+    agent.status = "waiting";
+    id = await menuIdOf(host);
+    t.lines = FORM.map((r) => r.replace("Which colours?", "Which sizes?"));
+    expect(await frm(host, id, "next")).toEqual({ result: "stale" });
+    expect(await frm(host, "", "next")).toEqual({ result: "stale" });
+    expect(t.typed).toEqual([]);
+  });
+
+  it("fails with no form, with the pointer on the text row, or an unknown action", async () => {
+    const plain = fakeTerm(MENU);
+    const h1 = fakeHost({ terminals: { a: plain } });
+    expect(await frm(h1, await menuIdOf(h1), "next")).toEqual({ result: "failed" });
+    const onText = fakeTerm(FORM_ON_TEXT);
+    const h2 = fakeHost({ terminals: { a: onText } });
+    const id = await menuIdOf(h2);
+    expect(await frm(h2, id, "next")).toEqual({ result: "failed" });
+    expect(await frm(h2, id, "back")).toEqual({ result: "failed" });
+    expect(await frm(h2, id, "submit")).toEqual({ result: "failed" });
+    expect(plain.typed).toEqual([]);
+    expect(onText.typed).toEqual([]);
+  });
+
+  it("is gone for an unknown pane and stale when the terminal is not up", async () => {
+    const host = fakeHost({ terminals: {} });
+    expect(await handleRequest(host, req({ op: "form", pane: "zz", menu_id: "m", action: "next" }))).toEqual({
+      result: "gone",
+    });
+    expect(await frm(host, "m", "next")).toEqual({ result: "stale" });
+  });
+
+  it("answer fails when the pointer is on a free-text row", async () => {
+    const t = fakeTerm(FORM_ON_TEXT);
+    const host = fakeHost({ terminals: { a: t } });
+    const id = await menuIdOf(host);
+    expect(await ans(host, id, 1, "[ ] Red")).toEqual({ result: "failed" });
+    expect(t.typed).toEqual([]);
+    // With the pointer on a real option the same answer goes out.
+    const ok = fakeTerm(FORM);
+    const h3 = fakeHost({ terminals: { a: ok } });
+    expect(await ans(h3, await menuIdOf(h3), 1, "[ ] Red")).toEqual({ result: "sent" });
+    const t2 = fakeTerm(["Q?", "  1. Red", "❯ 2. Type something."]);
+    const h2 = fakeHost({ terminals: { a: t2 } });
+    const id2 = await menuIdOf(h2);
+    expect(await ans(h2, id2, 1, "Red")).toEqual({ result: "failed" });
+    expect(t2.typed).toEqual([]);
+  });
+
+  it("a step that changed nothing gets a fresh id after 1.5 s", async () => {
+    let clock = 10_000;
+    const menus = new MenuIds(mint, () => clock);
+    const t = fakeTerm(FORM);
+    const host = fakeHost({ terminals: { a: t }, menus });
+    const id = await menuIdOf(host);
+    expect(await frm(host, id, "next")).toEqual({ result: "sent" });
+    // The screen is unchanged: the form stays hidden for a moment only.
+    expect(await menuIdOf(host)).toBe("");
+    clock += 1_499;
+    expect(await menuIdOf(host)).toBe("");
+    clock += 2;
+    const fresh = await menuIdOf(host);
+    expect(fresh).not.toBe("");
+    expect(fresh).not.toBe(id);
+  });
+
+  it("peek carries the form flags only while a form is up", async () => {
+    const t = fakeTerm(FORM);
+    const host = fakeHost({ terminals: { a: t } });
+    const p = (await handleRequest(host, req({ op: "peek", pane: "a" }))) as { form?: unknown };
+    expect(p.form).toEqual({ next: true, back: true });
+    t.lines = FORM_ON_TEXT;
+    expect(((await handleRequest(host, req({ op: "peek", pane: "a" }))) as { form?: unknown }).form).toEqual({
+      next: false,
+      back: false,
+    });
+    t.lines = MENU;
+    expect("form" in ((await handleRequest(host, req({ op: "peek", pane: "a" }))) as object)).toBe(false);
   });
 });
