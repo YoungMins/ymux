@@ -38,12 +38,13 @@ export interface RemoteTerminal {
   /// One string per logical line: soft-wrapped rows joined (what is sent out).
   screenLogicalText(history?: number): string[];
   screenBlock(): string | null;
-  typeText(text: string): void;
+  /// `false`: nothing was written (the real pane returns it).
+  typeText(text: string): boolean | void;
   /// One Left or Right arrow, as the terminal's current cursor-keys mode
   /// sends it: a single write.
-  typeKey(key: "left" | "right"): void;
+  typeKey(key: "left" | "right"): boolean | void;
   /// `count` Down arrows in one write (cursor-keys mode as above).
-  typeDowns(count: number): void;
+  typeDowns(count: number): boolean | void;
 }
 
 /// What the app offers the remote ops (implemented by WorkspaceManager's
@@ -262,6 +263,15 @@ export const FILL_POLL_MS = 100;
 export const FILL_POLL_MAX_MS = 1000;
 const FILL_MAX_CHARS = 500;
 
+/// Does the row show the whole `text`, or (an 80-column field cuts a long
+/// text with `…`) a non-empty start of it ending in `…`? A bare start is not
+/// enough: Enter would submit half an answer.
+function rowShowsText(label: string, text: string): boolean {
+  const t = squash(text);
+  if (squash(label) === t) return true;
+  return /…\s*$/.test(label) && prefixOfText(label, text);
+}
+
 export type FillResult = "sent" | "typed" | "stale" | "gone" | "failed";
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -291,9 +301,9 @@ export async function fill(
   if (!term) {
     return buildPaneList(host.listInput()).some((p) => p.pane === id) ? "stale" : "gone";
   }
-  if (typeof text !== "string" || text.trim() === "" || text.length > FILL_MAX_CHARS) return "failed";
+  if (typeof text !== "string" || text.trim() === "" || [...text].length > FILL_MAX_CHARS) return "failed";
   // Until the live check (CLAUDE.md rule 19): a first digit might pick an option.
-  if (/^[0-9]/.test(text.trimStart()) || /[\r\n]/.test(text)) return "failed";
+  if (/^[0-9]/.test(text.trimStart()) || /[\x00-\x1f\x7f]/.test(text)) return "failed";
   if (typeof menuId !== "string" || menuId === "") return "stale";
   if (host.agentKind(id) !== "claude") return "failed";
   if (deadlineMs !== undefined && now() >= deadlineMs) return "stale";
@@ -337,7 +347,7 @@ export async function fill(
   };
   host.menus.retireStep(id);
   if (target.pointer < target.n) {
-    term.typeDowns(target.n - target.pointer);
+    if (term.typeDowns(target.n - target.pointer) === false) return "stale";
     writes++;
   }
   const onRow = (r: string[]) => {
@@ -346,7 +356,7 @@ export async function fill(
   };
   if ((await until(onRow)) !== "ok") return "stale";
   if (deadlineMs !== undefined && now() >= deadlineMs) return "stale";
-  term.typeText(text);
+  if (term.typeText(text) === false) return "stale";
   writes++;
   const typed = (): FillResult => {
     host.menus.noteLeftover(id, target.n, text);
@@ -354,11 +364,11 @@ export async function fill(
   };
   const shows = (r: string[]) => {
     const sel = menuOptions(r).find((o) => o.selected);
-    return sel !== undefined && Number(sel.n) === target.n && prefixOfText(sel.label, text);
+    return sel !== undefined && Number(sel.n) === target.n && rowShowsText(sel.label, text);
   };
   if ((await until(shows)) !== "ok") return typed();
   if (deadlineMs !== undefined && now() >= deadlineMs) return typed();
-  term.typeText("\r");
+  if (term.typeText("\r") === false) return typed();
   host.menus.retire(id);
   host.menus.clearLeftover(id);
   host.answered(id);

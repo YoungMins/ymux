@@ -1463,6 +1463,59 @@ describe("fill", () => {
     expect(p2.fill).toBe(true);
   });
 
+  it("is typed, with no Enter, when the row shows only the start of the text", async () => {
+    const t = fillSim({ afterText: () => void 0 });
+    const full = "three days from now";
+    // The row shows a bare start (no ellipsis): not enough to submit.
+    const orig = t.typeText;
+    t.typeText = (s: string) => {
+      orig(s);
+      if (s === full) t.lines = qScreen(4, "three days");
+    };
+    const host = fakeHost({ terminals: { a: t } });
+    expect(await runFill(host, await menuIdOf(host), full)).toBe("typed");
+    expect(t.typed.at(-1)).toBe(full);
+    // With an ellipsis (the 80-column cut) a start is accepted.
+    const t2 = fillSim({ start: 4 });
+    const o2 = t2.typeText;
+    t2.typeText = (s: string) => {
+      o2(s);
+      if (s === full) t2.lines = qScreen(4, "three days…");
+    };
+    const h2 = fakeHost({ terminals: { a: t2 } });
+    expect(await runFill(h2, await menuIdOf(h2), full)).toBe("sent");
+  });
+
+  it("refuses any control character and counts code points", async () => {
+    const t = fillSim();
+    const host = fakeHost({ terminals: { a: t } });
+    const id = await menuIdOf(host);
+    expect(await runFill(host, id, "a\x1bb")).toBe("failed");
+    expect(await runFill(host, id, "a\x00b")).toBe("failed");
+    expect(await runFill(host, id, "a\x7fb")).toBe("failed");
+    expect(await runFill(host, id, "😀".repeat(501))).toBe("failed");
+    expect(t.typed).toEqual([]);
+  });
+
+  it("a write that reports false ends it: stale before the text, typed after", async () => {
+    const mk = (failAt: string) => {
+      const t = fillSim({ start: failAt === "downs" ? 1 : 4 });
+      const orig = t.typeText;
+      t.typeText = (s: string) => {
+        if (failAt === "downs" ? s.startsWith("\x1b") : failAt === "text" ? s === "x y" : s === "\r") return false;
+        return orig(s);
+      };
+      t.typeDowns = (n: number) => t.typeText(arrowKeyBytes("down", false).repeat(n));
+      return t;
+    };
+    for (const [at, want] of [["downs", "stale"], ["text", "stale"], ["enter", "typed"]] as const) {
+      const t = mk(at);
+      const host = fakeHost({ terminals: { a: t } });
+      expect(await runFill(host, await menuIdOf(host), "x y")).toBe(want);
+      expect(t.typed.includes("\r")).toBe(false);
+    }
+  });
+
   it("fails with no write for a non-Claude agent, a multi-select, a digit, or no text row", async () => {
     const run = async (lines: string[], kind: string | null, text: string) => {
       const t = fakeTerm(lines);
