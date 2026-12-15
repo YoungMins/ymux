@@ -302,10 +302,11 @@ export function planImagePaths(paths: readonly string[], family: ShellFamily, ws
   return out;
 }
 
-/// Type the pictures the way a local clipboard image paste does (each quoted
-/// path as its own raw write, IMAGE_GAP_MS apart), then the text as one
-/// bracketed paste. The caller submits (Enter) only on `ok`.
-export async function sendRemoteImages(s: RemoteImageSend): Promise<RemoteImageResult> {
+/// Type the attachments (pictures, then files: any saved path) the way a local
+/// clipboard image paste does (each quoted path as its own raw write,
+/// IMAGE_GAP_MS apart), then the text as one bracketed paste. The caller
+/// submits (Enter) only on `ok`.
+export async function sendRemoteAttachments(s: RemoteImageSend): Promise<RemoteImageResult> {
   const plan = planImagePaths(s.paths, s.family, s.wsl);
   if (plan === null || plan.length === 0) return "failed";
   try {

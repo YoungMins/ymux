@@ -95,7 +95,7 @@ import { fanoutCell, fanoutPanels } from "../fanout/layout";
 import { laneAgents, laneSpec, plainAgentCommand } from "../fanout/plan";
 import { fill, gitErrorText } from "../git/worktreeFlow";
 import { isWslExecutable, shellFamilyFromExecutable, type ShellFamily } from "../terminal/shellQuote";
-import { sendRemoteImages } from "../terminal/paste";
+import { sendRemoteAttachments } from "../terminal/paste";
 import { showContextMenu, type ContextMenuEntry } from "../menu/ContextMenu";
 import {
   cleanCategory,
@@ -4169,9 +4169,9 @@ export class WorkspaceManager {
     /// in by then stays unsubmitted, so a phone told "no answer" cannot find
     /// the prompt running anyway.
     notAfterMs?: number,
-    /// Saved pictures from a phone's prompt (absolute paths): each is typed as
-    /// a quoted path, like a local image paste, before `text`. Nothing is
-    /// written when any path cannot be typed into this pane's shell.
+    /// Saved pictures and files from a phone's prompt (absolute paths): each
+    /// is typed as a quoted path, like a local image paste, before `text`.
+    /// Nothing is written when any path cannot be typed into this pane's shell.
     images?: readonly string[],
   ): Promise<"sent" | "pasted" | "waiting" | "no-paste" | "gone" | "failed"> {
     void origin;
@@ -4194,7 +4194,7 @@ export class WorkspaceManager {
       const exe = this.paneShellExecutable(paneId);
       // A torn paste from earlier must not break this prompt's flush.
       pane.clearPasteFailed();
-      const sent = await sendRemoteImages({
+      const sent = await sendRemoteAttachments({
         paths: images,
         family: shellFamilyFromExecutable(exe),
         wsl: isWslExecutable(exe),

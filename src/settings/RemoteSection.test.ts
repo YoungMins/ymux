@@ -6,6 +6,7 @@ const calls: string[] = [];
 const shared: boolean[] = [];
 const pictures: boolean[] = [];
 const uploads: boolean[] = [];
+const fileFlags: boolean[] = [];
 let status: RemoteStatus;
 
 vi.mock("../ipc/bridge", () => ({
@@ -13,8 +14,15 @@ vi.mock("../ipc/bridge", () => ({
   onRemoteStatus: () => Promise.resolve(() => {}),
   remoteApi: {
     status: () => Promise.resolve(status),
-    configure: (c: { serverUrl: string; shareChat: boolean; shareImages: boolean; acceptImages: boolean }) => {
+    configure: (c: {
+      serverUrl: string;
+      shareChat: boolean;
+      shareImages: boolean;
+      acceptImages: boolean;
+      acceptFiles: boolean;
+    }) => {
       calls.push(`configure:${c.serverUrl}`);
+      fileFlags.push(c.acceptFiles);
       shared.push(c.shareChat);
       pictures.push(c.shareImages);
       uploads.push(c.acceptImages);
@@ -52,6 +60,7 @@ function base(over: Partial<RemoteStatus> = {}): RemoteStatus {
     share_chat: true,
     share_images: false,
     accept_images: false,
+    accept_files: false,
     server_version: "",
     devices: [],
     pairing: null,
@@ -68,26 +77,57 @@ describe("Settings -> Remote server", () => {
     shared.length = 0;
     pictures.length = 0;
     uploads.length = 0;
+    fileFlags.length = 0;
   });
 
-  it("has a switch for pictures a phone attaches to a prompt: off by default, independent, applies at once", async () => {
+  it("has one three-way choice for what a phone attaches: off by default, independent, applies at once", async () => {
     status = base({ share_chat: false, accept_images: false });
     const host = document.createElement("div");
     document.body.appendChild(host);
     const stop = renderRemoteSection(host);
     await tick();
-    const row = [...host.querySelectorAll("label")].find((l) => /attach pictures to a prompt/i.test(l.textContent ?? ""));
-    expect(row).toBeDefined();
+    const sel = [...host.querySelectorAll("select")].find((s) => [...s.options].some((o) => o.value === "files"))!;
+    expect(sel).toBeDefined();
+    expect([...sel.options].map((o) => o.value)).toEqual(["off", "pictures", "files"]);
     expect(host.textContent).toMatch(/Needs the prompt permission/);
-    const box = row!.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-    expect(box.checked).toBe(false);
-    expect(box.disabled).toBe(false);
-    box.checked = true;
-    box.dispatchEvent(new Event("change"));
+    expect(sel.value).toBe("off");
+    sel.value = "pictures";
+    sel.dispatchEvent(new Event("change"));
     await tick();
     await tick();
     expect(uploads).toEqual([true]);
+    expect(fileFlags).toEqual([false]);
+    sel.value = "files";
+    sel.dispatchEvent(new Event("change"));
+    await tick();
+    await tick();
+    expect(uploads).toEqual([true, true]);
+    expect(fileFlags).toEqual([false, true]);
+    sel.value = "off";
+    sel.dispatchEvent(new Event("change"));
+    await tick();
+    await tick();
+    expect(uploads).toEqual([true, true, false]);
+    expect(fileFlags).toEqual([false, true, false]);
     stop();
+  });
+
+  it("shows the saved attachment mode: files imply pictures", async () => {
+    for (const [over, want] of [
+      [{ accept_images: false, accept_files: false }, "off"],
+      [{ accept_images: true, accept_files: false }, "pictures"],
+      [{ accept_images: true, accept_files: true }, "files"],
+    ] as const) {
+      status = base(over);
+      const host = document.createElement("div");
+      document.body.appendChild(host);
+      const stop = renderRemoteSection(host);
+      await tick();
+      const sel = [...host.querySelectorAll("select")].find((s) => [...s.options].some((o) => o.value === "files"))!;
+      expect(sel.value).toBe(want);
+      stop();
+      host.remove();
+    }
   });
 
   it("shows the server version next to the connection state, and nothing when there is none", async () => {

@@ -10,7 +10,7 @@ import {
   preparePaste,
   runPaste,
   sanitizePaste,
-  sendRemoteImages,
+  sendRemoteAttachments,
   type PasteEventLike,
   type PasteRun,
   type RemoteImageSend,
@@ -495,7 +495,7 @@ describe("pictures from a phone's prompt", () => {
 
   it("types each quoted path as its own write with a trailing space, then pastes the text", async () => {
     const { s, log } = rig();
-    expect(await sendRemoteImages(s)).toBe("ok");
+    expect(await sendRemoteAttachments(s)).toBe("ok");
     expect(log).toEqual([
       `write:'${A}' `,
       `sleep:${IMAGE_GAP_MS}`,
@@ -509,22 +509,22 @@ describe("pictures from a phone's prompt", () => {
 
   it("with no text it types the paths only", async () => {
     const { s, log } = rig({ text: "" });
-    expect(await sendRemoteImages(s)).toBe("ok");
+    expect(await sendRemoteAttachments(s)).toBe("ok");
     expect(log.filter((l) => l.startsWith("paste:"))).toEqual([]);
     expect(log.filter((l) => l.startsWith("write:"))).toHaveLength(2);
   });
 
   it("writes nothing at all when any path cannot be typed into this shell", async () => {
     const { s, log } = rig({ paths: [A, "/tmp/a\nb.png"], family: "posix" });
-    expect(await sendRemoteImages(s)).toBe("failed");
+    expect(await sendRemoteAttachments(s)).toBe("failed");
     expect(log).toEqual([]);
     // A WSL pane needs a /mnt view of the path: a UNC one has none.
     const wsl = rig({ paths: ["\\\\server\\share\\x.png"], wsl: true });
-    expect(await sendRemoteImages(wsl.s)).toBe("failed");
+    expect(await sendRemoteAttachments(wsl.s)).toBe("failed");
     expect(wsl.log).toEqual([]);
     // A blank path or an empty list is never a write.
-    expect(await sendRemoteImages(rig({ paths: [" "] }).s)).toBe("failed");
-    expect(await sendRemoteImages(rig({ paths: [] }).s)).toBe("failed");
+    expect(await sendRemoteAttachments(rig({ paths: [" "] }).s)).toBe("failed");
+    expect(await sendRemoteAttachments(rig({ paths: [] }).s)).toBe("failed");
   });
 
   it("quotes for a WSL pane through its /mnt view", () => {
@@ -539,7 +539,7 @@ describe("pictures from a phone's prompt", () => {
       await w(d);
       inTime = false;
     };
-    expect(await sendRemoteImages(s)).toBe("late");
+    expect(await sendRemoteAttachments(s)).toBe("late");
     expect(log.some((l) => l.startsWith("paste:"))).toBe(false);
   });
 
@@ -551,18 +551,18 @@ describe("pictures from a phone's prompt", () => {
       await w(d);
       fit = false;
     };
-    expect(await sendRemoteImages(s)).toBe("failed");
+    expect(await sendRemoteAttachments(s)).toBe("failed");
     expect(log.filter((l) => l.startsWith("write:"))).toHaveLength(1);
     expect(log.some((l) => l.startsWith("paste:"))).toBe(false);
     // Not fit from the start: nothing is written.
     const none = rig({ stillFit: () => false });
-    expect(await sendRemoteImages(none.s)).toBe("failed");
+    expect(await sendRemoteAttachments(none.s)).toBe("failed");
     expect(none.log).toEqual([]);
   });
 
   it("reports a rejected write and a failed paste", async () => {
     expect(
-      await sendRemoteImages(
+      await sendRemoteAttachments(
         rig({
           write: async () => {
             throw new Error("pty gone");
@@ -570,7 +570,7 @@ describe("pictures from a phone's prompt", () => {
         }).s,
       ),
     ).toBe("failed");
-    expect(await sendRemoteImages(rig({ pasteText: () => false }).s)).toBe("no-paste");
-    expect(await sendRemoteImages(rig({ flushed: async () => false }).s)).toBe("failed");
+    expect(await sendRemoteAttachments(rig({ pasteText: () => false }).s)).toBe("no-paste");
+    expect(await sendRemoteAttachments(rig({ flushed: async () => false }).s)).toBe("failed");
   });
 });

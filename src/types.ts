@@ -441,6 +441,8 @@ export interface RemoteStatus {
   /// A device with the prompt capability may upload pictures to attach to a
   /// prompt (`upload`); off by default.
   accept_images: boolean;
+  /// ...and any file (`file`, which implies pictures); off by default.
+  accept_files: boolean;
   /// The server's version from its `ready` (display only, never stored); "" when
   /// the server sent none or the link is down.
   server_version: string;
@@ -494,6 +496,9 @@ export interface RemoteRequest {
   /// `prompt`: absolute paths of the pictures the phone attached, saved by the
   /// desktop itself (never a path the phone chose). Typed before the text.
   images?: string[];
+  /// `prompt`: absolute paths of the files the phone attached, kept by the
+  /// desktop itself. Typed after the pictures.
+  files?: string[];
   /// Epoch ms at which the backend answers the phone `timeout` and ignores a
   /// later reply: a `prompt` must not press Enter after it.
   deadline_ms?: number;

@@ -65,12 +65,13 @@ export interface RemoteHost {
   enqueue(id: Uuid, text: string): boolean;
   /// `sendToPane` without focusing or switching workspace.
   /// `notAfterMs` (epoch ms): Enter is not pressed after it.
-  /// `images`: absolute paths of saved pictures, typed before the text.
+  /// `attachments`: absolute paths of saved pictures, then saved files, typed
+  /// before the text.
   send(
     id: Uuid,
     text: string,
     notAfterMs?: number,
-    images?: readonly string[],
+    attachments?: readonly string[],
   ): Promise<"sent" | "pasted" | "waiting" | "no-paste" | "gone" | "failed">;
   /// Start an agent-link chain from the pane with `text` (queued like the
   /// desktop's start). `failed`: refused (full queue, blank) or an error.
@@ -235,13 +236,17 @@ export async function prompt(
   /// Absolute paths of the pictures the phone attached (saved by the desktop).
   /// A prompt with pictures is never queued: a busy agent is `waiting`.
   images: readonly string[] = [],
+  /// Absolute paths of the files the phone attached (kept by the desktop);
+  /// typed after the pictures, same rules.
+  files: readonly string[] = [],
 ): Promise<PromptResult> {
-  const withImages = images.length > 0;
-  if (!Array.isArray(images) || images.length > 4 || images.some((p) => typeof p !== "string" || p.trim() === "")) {
-    return "failed";
-  }
+  const bad = (l: readonly string[]) =>
+    !Array.isArray(l) || l.length > 4 || l.some((p) => typeof p !== "string" || p.trim() === "");
+  if (bad(images) || bad(files)) return "failed";
+  const attachments = [...images, ...files];
+  const withImages = attachments.length > 0;
   if (typeof text !== "string" || text.length > MAX_PROMPT_CHARS) return "failed";
-  // Text may be empty only when there are pictures.
+  // Text may be empty only when there are attachments.
   if (text.trim() === "" && !withImages) return "failed";
   if (deadlineMs !== undefined && now() >= deadlineMs) return "failed";
   const term = host.terminal(id);
@@ -253,7 +258,7 @@ export async function prompt(
     if (!queue || withImages) return "waiting";
     return host.enqueue(id, text) ? "queued" : "failed";
   }
-  return mapSendResult(await host.send(id, text, deadlineMs, withImages ? images : undefined));
+  return mapSendResult(await host.send(id, text, deadlineMs, withImages ? attachments : undefined));
 }
 
 /// Start or stop an agent-link chain. No fit or dialog pre-check is made for
@@ -316,6 +321,7 @@ export async function handleRequest(host: RemoteHost, req: RemoteRequest): Promi
             typeof req.deadline_ms === "number" ? req.deadline_ms : undefined,
             Date.now,
             req.images ?? [],
+            req.files ?? [],
           ),
         };
       case "link":

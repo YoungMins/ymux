@@ -149,11 +149,21 @@ export function renderRemoteSection(host: HTMLElement): () => void {
   chatBlock.appendChild(note(t("settings.remote.shareImagesHint")));
   // The other direction: pictures a phone with the prompt permission attaches
   // to a prompt. Independent of conversation sharing.
-  const acceptImages = checkbox(t("settings.remote.acceptImages"));
-  const acceptChecks = el("div", "act-checks");
-  acceptChecks.appendChild(acceptImages.wrap);
-  chatBlock.appendChild(acceptChecks);
+  // One three-way choice: nothing, pictures, or pictures and files (files
+  // imply pictures).
+  const acceptMode = el("select");
+  for (const [value, key] of [
+    ["off", "acceptOff"],
+    ["pictures", "acceptPictures"],
+    ["files", "acceptFiles"],
+  ] as const) {
+    const o = el("option", "", t(`settings.remote.${key}`));
+    o.value = value;
+    acceptMode.appendChild(o);
+  }
+  chatBlock.appendChild(field(t("settings.remote.acceptMode"), acceptMode));
   chatBlock.appendChild(note(t("settings.remote.acceptImagesHint")));
+  chatBlock.appendChild(note(t("settings.remote.acceptFilesHint")));
   host.appendChild(chatBlock);
 
   // ── Devices ─────────────────────────────────────────────────────────
@@ -290,7 +300,7 @@ export function renderRemoteSection(host: HTMLElement): () => void {
     shareChat.box.checked = s.share_chat;
     shareImages.box.checked = s.share_images;
     shareImages.box.disabled = !s.share_chat;
-    acceptImages.box.checked = s.accept_images;
+    acceptMode.value = s.accept_files ? "files" : s.accept_images ? "pictures" : "off";
     tokenNote.textContent = t(s.has_token ? "settings.remote.tokenSet" : "settings.remote.tokenNone");
     clearToken.hidden = !s.has_token;
     const line = statusLine(s);
@@ -320,6 +330,10 @@ export function renderRemoteSection(host: HTMLElement): () => void {
   }
 
   // ── Actions ─────────────────────────────────────────────────────────
+  const acceptFlags = (): { acceptImages: boolean; acceptFiles: boolean } => ({
+    acceptImages: acceptMode.value !== "off",
+    acceptFiles: acceptMode.value === "files",
+  });
   const configure = () =>
     remoteApi.configure({
       serverUrl: url.value.trim(),
@@ -329,7 +343,7 @@ export function renderRemoteSection(host: HTMLElement): () => void {
       notifyDone: nDone.box.checked,
       shareChat: shareChat.box.checked,
       shareImages: shareImages.box.checked,
-      acceptImages: acceptImages.box.checked,
+      ...acceptFlags(),
     });
 
   save.addEventListener("click", () => {
@@ -386,7 +400,7 @@ export function renderRemoteSection(host: HTMLElement): () => void {
         notifyDone: nDone.box.checked,
         shareChat: shareChat.box.checked,
         shareImages: shareImages.box.checked,
-        acceptImages: acceptImages.box.checked,
+        ...acceptFlags(),
       })
       .then(paint)
       .catch((e) => {
@@ -398,7 +412,7 @@ export function renderRemoteSection(host: HTMLElement): () => void {
   nDone.box.addEventListener("change", onNotify);
   shareChat.box.addEventListener("change", onNotify);
   shareImages.box.addEventListener("change", onNotify);
-  acceptImages.box.addEventListener("change", onNotify);
+  acceptMode.addEventListener("change", onNotify);
 
   pairBtn.addEventListener("click", () => {
     void (async () => {

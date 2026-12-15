@@ -946,6 +946,41 @@ describe("prompt", () => {
     });
   });
 
+  describe("with files", () => {
+    const PIC = "C:\\cache\\ymux\\paste-images\\remote-1-aa.png";
+    const FILES = ["C:\\cache\\ymux\\remote-files\\1-aa\\clip.mp4", "C:\\cache\\ymux\\remote-files\\2-bb\\notes.txt"];
+    const withFiles = (host: RemoteHost, over: Record<string, unknown> = {}) =>
+      handleRequest(host, req({ op: "prompt", pane: "a", text: "see", queue: false, files: FILES, ...over }));
+
+    it("types the pictures first, then the files, and lets the text be empty", async () => {
+      imagesSent.length = 0;
+      const host = fakeHost({ terminals: T() });
+      expect(await withFiles(host, { images: [PIC] })).toEqual({ result: "sent" });
+      expect(imagesSent).toEqual([[PIC, ...FILES]]);
+      expect(await withFiles(host, { text: "" })).toEqual({ result: "sent" });
+      expect(imagesSent[1]).toEqual(FILES);
+      expect(host.sent).toEqual(["see", ""]);
+    });
+
+    it("never queues: a busy agent is waiting, and nothing is typed", async () => {
+      const host = fakeHost({ terminals: T(), phase: "working" });
+      expect(await withFiles(host, { queue: true })).toEqual({ result: "waiting" });
+      expect(host.sent).toEqual([]);
+      expect(host.enqueued).toEqual([]);
+    });
+
+    it("runs the same pre-checks and refuses malformed file lists", async () => {
+      expect(await withFiles(fakeHost({}))).toEqual({ result: "gone" });
+      expect(await withFiles(fakeHost({ terminals: { a: fakeTerm([], "trust") } }))).toEqual({ result: "blocked" });
+      const host = fakeHost({ terminals: T() });
+      expect(await withFiles(host, { files: ["a", "b", "c", "d", "e"] })).toEqual({ result: "failed" });
+      expect(await withFiles(host, { files: [""] })).toEqual({ result: "failed" });
+      expect(await withFiles(host, { files: [5] })).toEqual({ result: "failed" });
+      expect(await withFiles(host, { deadline_ms: Date.now() - 1 })).toEqual({ result: "failed" });
+      expect(host.sent).toEqual([]);
+    });
+  });
+
   it("rejects empty and oversized text", async () => {
     const host = fakeHost({ terminals: T() });
     expect(await p(host, false, "  ")).toEqual({ result: "failed" });
