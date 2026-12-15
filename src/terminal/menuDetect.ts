@@ -91,6 +91,42 @@ export function pointerOnText(rows: readonly string[]): boolean {
   return FREE_TEXT_ROW.test(label);
 }
 
+/// The agent's free-text row while it is still empty: what Claude Code shows
+/// as the placeholder (`Type something.`; `Type something else` in newer builds).
+export const FREE_TEXT_EMPTY = /^type something(?: else)?\.?$/i;
+
+/// Claude Code's countdown before it answers a question on its own.
+const AUTO_CONTINUE = /auto-continue in|any key to stay/i;
+
+/// Is the auto-continue countdown on screen (a key press would cancel it)?
+export function autoContinueCountdown(rows: readonly string[]): boolean {
+  return rows.slice(-MENU_ROWS).some((r) => AUTO_CONTINUE.test(r));
+}
+
+/// Where a phone may type its own answer: a single-select question whose last
+/// option is the agent's empty free-text row. `n` is that row's number,
+/// `pointer` the number of the option the pointer is on, `count` the options.
+/// `null` for a multi-select question, the review step, a permission prompt, a
+/// row that already holds text, a countdown, or a menu of more than nine.
+export interface FillTarget {
+  n: number;
+  pointer: number;
+  count: number;
+}
+
+export function fillTarget(rows: readonly string[]): FillTarget | null {
+  const { options, end } = findMenu(rows);
+  if (options.length < 2 || options.length > 9 || end < 0) return null;
+  const empty = (o: MenuOption) => FREE_TEXT_EMPTY.test(o.label.trim());
+  if (!empty(options[options.length - 1]) || options.slice(0, -1).some(empty)) return null;
+  if (options.some((o) => checkBox(o.label) !== null)) return null;
+  if (options.some((o) => /^submit answers$/i.test(o.label.trim()))) return null;
+  if (autoContinueCountdown(rows)) return null;
+  const sel = options.find((o) => o.selected);
+  if (!sel) return null;
+  return { n: options.length, pointer: Number(sel.n), count: options.length };
+}
+
 /// The tab row of a question form: a chip per question (`☐ Header`, `☒` once
 /// answered; `[ ]` / `[×]` on the legacy console) then `✔ Submit` (`√`).
 const FORM_TABS = /(?:☐|☒|\[ \]|\[×\])\s+\S.*(?:✔|√)\s+Submit\b/;

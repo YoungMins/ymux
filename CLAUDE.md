@@ -762,7 +762,8 @@ With `remote.enabled`, ymux holds an outbound WebSocket to the user's own
 relay server (protocol: `yMux-Server/PROTOCOL.md`). A paired phone can list
 agent panes, read a pane's screen, read a pane's agent conversation (`chat`)
 and, if the owner switched it on, the pictures in it (`image`), answer a menu
-option, step through an agent's question form (`form`), send Escape and send a prompt, which, if the owner switched it on, may
+option, step through an agent's question form (`form`), type its own answer into
+that form's free-text row (`fill`), send Escape and send a prompt, which, if the owner switched it on, may
 carry pictures the phone uploaded (`upload`) and, if the owner chose "Pictures
 and files", any file or video (`file`), and start (capability `prompt`)
 or stop (capability `respond`) a conversation between linked agents (`link`).
@@ -798,6 +799,30 @@ conversation names, see the Pictures bullet), and an unknown op is
   list and what follows a multi-select last question is NOT verified live (a
   step that does nothing is a harmless no-op). "No raw keys" still holds: two
   fixed keys, only to a detected form.
+- **`fill` types a phone's own answer into a Claude Code question, nothing
+  else.** Fields: `pane`, `menu_id`, `text` (1..500 chars; tab/CR/LF become
+  spaces, other controls and Cf/Zl/Zp go, trimmed, blank is `bad_request`;
+  `Debug` shows a length only); capability `prompt`; results
+  `sent|typed|stale|gone|failed|refused` (`clip::reply_data`: the page can
+  answer the first five, only the engine `refused`, a first non-blank `!`, as
+  for `prompt`, before the page is asked). Single-select only, Claude only,
+  and only where `menuDetect.fillTarget` finds the agent's EMPTY last row
+  (`Type something.` / `Type something else`; no check boxes, no
+  `Submit answers`, no auto-continue countdown); `peek` carries `fill: true`
+  while that holds (and no leftover text, below). `remoteOps.fill` checks as
+  `answer` does (id and its three bindings), then one write of the Down arrows
+  to the row (never its digit; SS3 in application-cursor mode), polls for the
+  pointer, one plain unbracketed write of the text, polls for the row to show
+  it, then one `\r` (id retired, `answered`). Any other write or change in
+  between is `stale` before the text and `typed` after it; so is the 5 s
+  deadline. `typed` leaves the text on the PC: it is remembered
+  (`MenuIds.noteLeftover`) and while the pointer sits on that row showing it,
+  `answer`, `form` and `fill` are `failed` and `peek` omits `fill`. A text
+  starting with a digit is `failed` (a lone digit may pick an option). One
+  individual audit line per accepted `fill`, no text. Built from the 2.0.77
+  source; **live check G1 on 2.1.347 is NOT done** (does Down reach the row,
+  does one write of the text land, does Enter submit it, what does the row
+  show): do it before shipping.
 - **`link` starts or stops a link chain, nothing else.** Fields: `pane`,
   `action` (`start` with `text`, or `stop`; there is no `stop_all`). The engine
   checks the capability per action, `clean_prompt` is applied to the text, and a

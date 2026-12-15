@@ -21,7 +21,7 @@ import {
 } from "./remoteModel";
 import { bumpInput, inputGeneration } from "./inputGen";
 import { MenuIds, agentKey } from "./menuId";
-import { handleRequest, type RemoteHost, type RemoteTerminal } from "./remoteOps";
+import { fill, handleRequest, type RemoteHost, type RemoteTerminal } from "./remoteOps";
 import { arrowKeyBytes } from "../terminal/arrowKey";
 import { createPublisher } from "./remotePublisher";
 import { DialogDebounce, screenShowsDialog } from "./dialogState";
@@ -423,6 +423,7 @@ function fakeTerm(
     },
     // Like TerminalPane.typeKey: the arrow in the cursor-keys mode, one write.
     typeKey: (k: "left" | "right") => t.typeText(arrowKeyBytes(k, appCursor)),
+    typeDowns: (n: number) => t.typeText(arrowKeyBytes("down", appCursor).repeat(n)),
   };
   return t;
 }
@@ -449,6 +450,8 @@ function fakeHost(opts: {
   agent?: FakeAgent;
   /// The generations cannot be read.
   noGens?: boolean;
+  /// The pane's lead agent kind (default "claude").
+  kind?: string | null;
   linkStart?: "started" | "none" | "busy" | "failed";
   linkStop?: "stopped" | "none";
 }): RemoteHost & { sent: string[]; enqueued: string[]; acked: string[]; linkCalls: string[] } {
@@ -477,6 +480,7 @@ function fakeHost(opts: {
       opts.noGens
         ? null
         : agentKey({ kind: "claude", status: agent().status, source: "hook", tool: agent().tool }),
+    agentKind: () => (opts.kind === undefined ? "claude" : opts.kind),
     listInput: () => input({ specs: [term("a")], agents: { a: claude(agent().status) } }),
     observe: () => buildPaneList(input({ specs: [term("a")], agents: { a: claude(agent().status) } })),
     terminal: (id) => opts.terminals?.[id] ?? null,
@@ -1312,5 +1316,188 @@ describe("form", () => {
     });
     t.lines = MENU;
     expect("form" in ((await handleRequest(host, req({ op: "peek", pane: "a" }))) as object)).toBe(false);
+  });
+});
+// ── fill ───────────────────────────────────────────────────────────────────
+
+const qScreen = (pointer: number, row: string) => [
+  "Which timeframe?",
+  "",
+  `${pointer === 1 ? "❯" : " "} 1. One day`,
+  `${pointer === 2 ? "❯" : " "} 2. One week`,
+  `${pointer === 3 ? "❯" : " "} 3. One month`,
+  `${pointer === 4 ? "❯" : " "} 4. ${row}`,
+];
+
+/// A Claude question on screen: Down moves the pointer, text lands in row 4
+/// (unless `echo` is false), a lone Enter closes the question.
+function fillSim(opts: { start?: number; echo?: boolean; afterDowns?: () => void; afterText?: () => void } = {}) {
+  const st = { pointer: opts.start ?? 1, row: "Type something." };
+  const t = fakeTerm(qScreen(st.pointer, st.row), null, undefined, (s) => {
+    if (s.startsWith("\x1b")) {
+      st.pointer = Math.min(4, st.pointer + s.split(/\x1b[[O]B/).length - 1);
+      opts.afterDowns?.();
+    } else if (s === "\r") {
+      t.lines = ["done"];
+      return;
+    } else {
+      if (opts.echo !== false) st.row = s;
+      opts.afterText?.();
+    }
+    t.lines = qScreen(st.pointer, st.row);
+  });
+  return t;
+}
+
+let clock = 10_000;
+const sleep = async (ms: number) => {
+  clock += ms;
+};
+const nowFn = () => clock;
+const runFill = (host: RemoteHost, menu_id: string, text: unknown, deadline = clock + 4_000) =>
+  fill(host, "a", text, menu_id, deadline, nowFn, sleep);
+
+describe("fill", () => {
+  beforeEach(() => {
+    appCursor = false;
+    clock = 10_000;
+  });
+
+  it("moves with Down arrows, types the text, then Enter", async () => {
+    const t = fillSim();
+    const host = fakeHost({ terminals: { a: t } });
+    const id = await menuIdOf(host);
+    expect(await runFill(host, id, "three days")).toBe("sent");
+    expect(t.typed).toEqual(["\x1b[B\x1b[B\x1b[B", "three days", "\r"]);
+    expect(host.acked).toEqual(["a"]);
+    // The id is spent.
+    expect(await runFill(host, id, "again")).toBe("stale");
+  });
+
+  it("uses SS3 arrows in application-cursor mode", async () => {
+    appCursor = true;
+    const t = fillSim();
+    const host = fakeHost({ terminals: { a: t } });
+    expect(await runFill(host, await menuIdOf(host), "three days")).toBe("sent");
+    expect(t.typed[0]).toBe("\x1bOB\x1bOB\x1bOB");
+  });
+
+  it("writes no Down when the pointer is already on the row", async () => {
+    const t = fillSim({ start: 4 });
+    const host = fakeHost({ terminals: { a: t } });
+    expect(await runFill(host, await menuIdOf(host), "three days")).toBe("sent");
+    expect(t.typed).toEqual(["three days", "\r"]);
+  });
+
+  it("goes through handleRequest with the deadline of the request", async () => {
+    const t = fillSim({ start: 4 });
+    const host = fakeHost({ terminals: { a: t } });
+    const id = await menuIdOf(host);
+    const r = await handleRequest(
+      host,
+      req({ op: "fill", pane: "a", menu_id: id, text: "three days", deadline_ms: Date.now() + 5000 }),
+    );
+    expect(r).toEqual({ result: "sent" });
+  });
+
+  it("is stale and types nothing when another write follows the Downs", async () => {
+    const t = fillSim({ afterDowns: () => bumpInput("a") });
+    const host = fakeHost({ terminals: { a: t } });
+    expect(await runFill(host, await menuIdOf(host), "three days")).toBe("stale");
+    expect(t.typed).toEqual(["\x1b[B\x1b[B\x1b[B"]);
+  });
+
+  it("is stale after a write, a status change or a changed question", async () => {
+    const t = fillSim();
+    const agent: FakeAgent = { status: "waiting", tool: null };
+    const host = fakeHost({ terminals: { a: t }, agent });
+    let id = await menuIdOf(host);
+    bumpInput("a");
+    expect(await runFill(host, id, "x y")).toBe("stale");
+    id = await menuIdOf(host);
+    agent.status = "working";
+    expect(await runFill(host, id, "x y")).toBe("stale");
+    agent.status = "waiting";
+    id = await menuIdOf(host);
+    t.lines = qScreen(1, "Type something.").map((r) => r.replace("timeframe", "colour"));
+    expect(await runFill(host, id, "x y")).toBe("stale");
+    expect(await runFill(host, "", "x y")).toBe("stale");
+    expect(t.typed).toEqual([]);
+  });
+
+  it("is stale past the deadline and with a countdown, and never types", async () => {
+    const t = fillSim();
+    const host = fakeHost({ terminals: { a: t } });
+    const id = await menuIdOf(host);
+    expect(await runFill(host, id, "x y", clock - 1)).toBe("stale");
+    t.lines = [...t.lines, "Claude will auto-continue in 5s (any key to stay)"];
+    expect(await runFill(host, await menuIdOf(host), "x y")).toBe("stale");
+    expect(t.typed).toEqual([]);
+  });
+
+  it("is typed, with no Enter, when the row never shows the text", async () => {
+    const t = fillSim({ echo: false });
+    const host = fakeHost({ terminals: { a: t } });
+    expect(await runFill(host, await menuIdOf(host), "three days")).toBe("typed");
+    expect(t.typed).toEqual(["\x1b[B\x1b[B\x1b[B", "three days"]);
+    expect(host.acked).toEqual([]);
+  });
+
+  it("is typed when the deadline passes after the text; leftover text blocks everything", async () => {
+    const t = fillSim({ afterText: () => (clock += 10_000) });
+    const host = fakeHost({ terminals: { a: t } });
+    expect(await runFill(host, await menuIdOf(host), "three days")).toBe("typed");
+    expect(t.typed).toEqual(["\x1b[B\x1b[B\x1b[B", "three days"]);
+    const p = (await handleRequest(host, req({ op: "peek", pane: "a" }))) as { fill?: true; menu_id: string };
+    expect(p.fill).toBeUndefined();
+    expect(p.menu_id).not.toBe("");
+    expect(await ans(host, p.menu_id, 1, "One day")).toEqual({ result: "failed" });
+    expect(await frm(host, p.menu_id, "next")).toEqual({ result: "failed" });
+    expect(await runFill(host, p.menu_id, "more")).toBe("failed");
+    expect(t.typed).toHaveLength(2);
+    // The menu going away drops the note: a new question can be filled.
+    t.lines = ["$ "];
+    await handleRequest(host, req({ op: "peek", pane: "a" }));
+    t.lines = qScreen(1, "Type something.");
+    const p2 = (await handleRequest(host, req({ op: "peek", pane: "a" }))) as { fill?: true };
+    expect(p2.fill).toBe(true);
+  });
+
+  it("fails with no write for a non-Claude agent, a multi-select, a digit, or no text row", async () => {
+    const run = async (lines: string[], kind: string | null, text: string) => {
+      const t = fakeTerm(lines);
+      const host = fakeHost({ terminals: { a: t }, kind });
+      const r = await runFill(host, await menuIdOf(host), text);
+      expect(t.typed).toEqual([]);
+      return r;
+    };
+    expect(await run(qScreen(1, "Type something."), "codex", "x y")).toBe("failed");
+    expect(await run(qScreen(1, "Type something."), null, "x y")).toBe("failed");
+    expect(await run(FORM, "claude", "x y")).toBe("failed");
+    expect(await run(qScreen(1, "Type something."), "claude", "3 days")).toBe("failed");
+    expect(await run(qScreen(1, "Type something."), "claude", " 3 days")).toBe("failed");
+    expect(await run(MENU, "claude", "x y")).toBe("failed");
+    expect(await run(qScreen(1, "Type something."), "claude", "")).toBe("failed");
+  });
+
+  it("is gone for an unknown pane and stale when the terminal is not up", async () => {
+    const host = fakeHost({ terminals: {} });
+    expect(await handleRequest(host, req({ op: "fill", pane: "zz", menu_id: "m", text: "x" }))).toEqual({
+      result: "gone",
+    });
+    expect(await runFill(host, "m", "x")).toBe("stale");
+  });
+
+  it("peek carries fill only for Claude on an empty single-select text row", async () => {
+    const peekFill = async (lines: string[], kind: string | null = "claude") => {
+      const host = fakeHost({ terminals: { a: fakeTerm(lines) }, kind });
+      return ((await handleRequest(host, req({ op: "peek", pane: "a" }))) as { fill?: unknown }).fill;
+    };
+    expect(await peekFill(qScreen(1, "Type something."))).toBe(true);
+    expect(await peekFill(qScreen(4, "Type something else"))).toBe(true);
+    expect(await peekFill(qScreen(1, "Type something."), "codex")).toBeUndefined();
+    expect(await peekFill(qScreen(1, "three days"))).toBeUndefined();
+    expect(await peekFill(FORM)).toBeUndefined();
+    expect(await peekFill(MENU)).toBeUndefined();
   });
 });

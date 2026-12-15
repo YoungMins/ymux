@@ -1641,6 +1641,13 @@ export class TerminalPane implements Pane {
     return this.typeText(arrowKeyBytes(key, this.term.modes.applicationCursorKeysMode));
   }
 
+  /// `count` Down arrows in ONE write, in the current cursor-keys mode (the
+  /// remote `fill` op moving the pointer onto the free-text row).
+  typeDowns(count: number): boolean {
+    if (!Number.isInteger(count) || count < 1 || count > 9) return false;
+    return this.typeText(arrowKeyBytes("down", this.term.modes.applicationCursorKeysMode).repeat(count));
+  }
+
   /// Write what the user typed in another pane (broadcast input). Goes behind
   /// the pending pastes, and never back through `onData`, so it is not
   /// mirrored again.

@@ -555,6 +555,23 @@ mod tests {
     }
 
     #[test]
+    fn fill_needs_prompt() {
+        for (cap, ok) in [("view", false), ("respond", false), ("prompt", true)] {
+            let mut r = rig(cap);
+            let b = r.body(
+                1,
+                json!({"op":"fill","pane":PANE,"menu_id":"m1","text":"hi"}),
+            );
+            let d = r.run(&b);
+            if ok {
+                assert!(code(&d).is_none(), "{cap}");
+            } else {
+                assert_eq!(code(&d), Some(Code::Forbidden), "{cap}");
+            }
+        }
+    }
+
+    #[test]
     fn capability_must_cover_each_op() {
         let all = |pane: &str| {
             vec![
@@ -566,18 +583,22 @@ mod tests {
                 json!({"op":"link","pane":pane,"action":"stop"}),
                 json!({"op":"link","pane":pane,"action":"start","text":"go"}),
                 json!({"op":"form","pane":pane,"menu_id":"m1","action":"next"}),
+                json!({"op":"fill","pane":pane,"menu_id":"m1","text":"three days"}),
             ]
         };
         for (cap, allowed) in [
             (
                 "view",
-                [true, true, false, false, false, false, false, false],
+                [true, true, false, false, false, false, false, false, false],
             ),
             (
                 "respond",
-                [true, true, true, true, false, true, false, true],
+                [true, true, true, true, false, true, false, true, false],
             ),
-            ("prompt", [true, true, true, true, true, true, true, true]),
+            (
+                "prompt",
+                [true, true, true, true, true, true, true, true, true],
+            ),
         ] {
             for (i, cmd) in all(PANE).into_iter().enumerate() {
                 let mut r = rig(cap);

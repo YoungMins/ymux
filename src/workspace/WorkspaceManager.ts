@@ -2818,6 +2818,7 @@ export class WorkspaceManager {
       menus,
       inputGen: (id) => inputGeneration(id),
       agentKey: (id) => agentKey(this._agents[id]?.lead),
+      agentKind: (id) => this._agents[id]?.lead?.kind ?? null,
       listInput: () => inputOf(),
       observe: () => {
         const asked = new Set<Uuid>();

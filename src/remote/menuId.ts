@@ -131,6 +131,9 @@ export class MenuIds {
   /// `until` (epoch ms) is set for a form step: a step that changed nothing
   /// must not hide the form until the screen changes, so the entry lapses.
   private retired = new Map<string, { fp: string; status: number; until?: number }>();
+  /// Per pane: text a `fill` typed into the agent's free-text row that was
+  /// not submitted (`typed`): row number and the text.
+  private leftovers = new Map<string, { n: number; text: string }>();
   /// Per pane: the last raw agent key seen and how many times it changed.
   private agents = new Map<string, { key: string; gen: number }>();
 
@@ -222,7 +225,12 @@ export class MenuIds {
   /// An answer is about to be typed: its id can never be used again.
   retire(pane: string): void {
     const cur = this.live.get(pane);
-    if (!cur) return;
+    if (!cur) {
+      // A step's lapsing entry becomes a hard one (a `fill` that submitted).
+      const r = this.retired.get(pane);
+      if (r) delete r.until;
+      return;
+    }
     this.retired.set(pane, { fp: cur.at.fp, status: cur.at.status });
     this.live.delete(pane);
   }
@@ -237,11 +245,25 @@ export class MenuIds {
     this.live.delete(pane);
   }
 
+  /// A `fill` typed `text` into free-text row `n` and did not submit it.
+  noteLeftover(pane: string, n: number, text: string): void {
+    this.leftovers.set(pane, { n, text });
+  }
+
+  leftover(pane: string): { n: number; text: string } | undefined {
+    return this.leftovers.get(pane);
+  }
+
+  clearLeftover(pane: string): void {
+    this.leftovers.delete(pane);
+  }
+
   /// Panes that are gone.
   keepOnly(panes: Iterable<string>): void {
     const keep = new Set(panes);
     for (const id of [...this.live.keys()]) if (!keep.has(id)) this.live.delete(id);
     for (const id of [...this.retired.keys()]) if (!keep.has(id)) this.retired.delete(id);
     for (const id of [...this.agents.keys()]) if (!keep.has(id)) this.agents.delete(id);
+    for (const id of [...this.leftovers.keys()]) if (!keep.has(id)) this.leftovers.delete(id);
   }
 }

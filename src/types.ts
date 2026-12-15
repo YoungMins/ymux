@@ -467,7 +467,7 @@ export interface RemotePairDecision {
   status: RemoteStatus;
 }
 
-export type RemoteOp = "list" | "peek" | "answer" | "form" | "interrupt" | "prompt" | "link";
+export type RemoteOp = "list" | "peek" | "answer" | "form" | "fill" | "interrupt" | "prompt" | "link";
 
 /// `manager://request` payload: one tool call from the manager agent. It is
 /// answered with `manager_reply({ id, data })`; `deadline_ms` is an epoch time.

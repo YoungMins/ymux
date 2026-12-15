@@ -130,6 +130,8 @@ pub enum Op {
     Answer,
     /// One step through an agent's question form (a Right or Left arrow).
     Form,
+    /// Types the phone's own answer into the agent's free-text row.
+    Fill,
     Interrupt,
     /// One part of a picture for a later `prompt` (`remote::upload`). Answered
     /// by the desktop itself, never by the page.
@@ -151,6 +153,7 @@ impl Op {
             "image" => Some(Op::Image),
             "answer" => Some(Op::Answer),
             "form" => Some(Op::Form),
+            "fill" => Some(Op::Fill),
             "interrupt" => Some(Op::Interrupt),
             "upload" => Some(Op::Upload),
             "file" => Some(Op::File),
@@ -168,6 +171,7 @@ impl Op {
             Op::Image => "image",
             Op::Answer => "answer",
             Op::Form => "form",
+            Op::Fill => "fill",
             Op::Interrupt => "interrupt",
             Op::Upload => "upload",
             Op::File => "file",
@@ -181,7 +185,7 @@ impl Op {
         match self {
             Op::List | Op::Peek | Op::Chat | Op::Image => Cap::View,
             Op::Answer | Op::Form | Op::Interrupt | Op::Link => Cap::Respond,
-            Op::Upload | Op::File | Op::Prompt => Cap::Prompt,
+            Op::Upload | Op::File | Op::Prompt | Op::Fill => Cap::Prompt,
         }
     }
 }
@@ -364,6 +368,13 @@ pub enum Request {
         menu_id: String,
         action: FormAction,
     },
+    /// Types `text` (clean, not blank, at most [`FILL_MAX_CHARS`]) into the
+    /// free-text row of the question the `menu_id` names.
+    Fill {
+        pane: String,
+        menu_id: String,
+        text: FillText,
+    },
     Interrupt {
         pane: String,
     },
@@ -407,6 +418,20 @@ pub struct FilePart {
     pub sha256: [u8; 32],
     pub name: String,
     pub data: upload::Blob,
+}
+
+/// Longest `fill` text, in characters as received.
+pub const FILL_MAX_CHARS: usize = 500;
+
+/// The text of a [`Request::Fill`]: an answer, so it never reaches a log
+/// (rule 19), only its length.
+#[derive(Clone, PartialEq)]
+pub struct FillText(pub String);
+
+impl std::fmt::Debug for FillText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "<{} chars>", self.0.chars().count())
+    }
 }
 
 /// Which way a [`Request::Form`] moves.
@@ -454,6 +479,7 @@ impl Request {
             Request::Image { .. } => Op::Image,
             Request::Answer { .. } => Op::Answer,
             Request::Form { .. } => Op::Form,
+            Request::Fill { .. } => Op::Fill,
             Request::Interrupt { .. } => Op::Interrupt,
             Request::Upload { .. } => Op::Upload,
             Request::File { .. } => Op::File,
@@ -470,6 +496,7 @@ impl Request {
             | Request::Image { pane, .. }
             | Request::Answer { pane, .. }
             | Request::Form { pane, .. }
+            | Request::Fill { pane, .. }
             | Request::Interrupt { pane }
             | Request::Prompt { pane, .. }
             | Request::Link { pane, .. } => pane,
@@ -514,6 +541,14 @@ impl Request {
             } => {
                 json!({"id": id, "op": "form", "pane": pane, "menu_id": menu_id,
                        "action": action.as_str()})
+            }
+            Request::Fill {
+                pane,
+                menu_id,
+                text,
+            } => {
+                json!({"id": id, "op": "fill", "pane": pane, "menu_id": menu_id,
+                       "text": text.0})
             }
             Request::Interrupt { pane } => json!({"id": id, "op": "interrupt", "pane": pane}),
             // Never sent to the page (the desktop answers an upload itself).
@@ -672,6 +707,31 @@ pub fn parse_request(cmd: &Value) -> Result<Request, Code> {
                 pane: pane_field(cmd)?,
                 menu_id: menu_id.to_string(),
                 action,
+            })
+        }
+        Op::Fill => {
+            let text = obj
+                .get("text")
+                .and_then(Value::as_str)
+                .ok_or(Code::BadRequest)?;
+            if text.chars().count() > FILL_MAX_CHARS {
+                return Err(Code::BadRequest);
+            }
+            // One line: tab, CR and LF become spaces, other controls and
+            // invisible format characters go, then the ends are trimmed.
+            let text = super::clip::clean_field(text).trim().to_string();
+            if text.is_empty() {
+                return Err(Code::BadRequest);
+            }
+            let menu_id = obj
+                .get("menu_id")
+                .and_then(Value::as_str)
+                .filter(|m| is_menu_id(m))
+                .ok_or(Code::BadRequest)?;
+            Ok(Request::Fill {
+                pane: pane_field(cmd)?,
+                menu_id: menu_id.to_string(),
+                text: FillText(text),
             })
         }
         Op::Interrupt => Ok(Request::Interrupt {
@@ -1221,6 +1281,37 @@ mod tests {
         bad(json!({"op":"form","pane":P,"menu_id":"","action":"next"}));
         bad(json!({"op":"form","pane":P,"menu_id":"a b","action":"next"}));
         bad(json!({"op":"form","pane":"nope","menu_id":"m","action":"next"}));
+    }
+
+    #[test]
+    fn fill_parses_cleans_and_bounds() {
+        assert_eq!(Op::parse("fill"), Some(Op::Fill));
+        assert_eq!(Op::Fill.needs(), Cap::Prompt);
+        let ok = |t: &str| parse_request(&json!({"op":"fill","pane":P,"menu_id":"m-1","text":t}));
+        let r = ok("  three\tdays\r\nplease\x1b[2J\u{200B} ").unwrap();
+        assert_eq!(r.op(), Op::Fill);
+        assert_eq!(r.needs(), Cap::Prompt);
+        assert_eq!(r.pane(), P);
+        assert_eq!(
+            r.event(4),
+            json!({"id":4,"op":"fill","pane":P,"menu_id":"m-1","text":"three days  please[2J"})
+        );
+        // Debug never shows the text.
+        let dbg = format!("{r:?}");
+        assert!(
+            !dbg.contains("three") && dbg.contains("<21 chars>"),
+            "{dbg}"
+        );
+        assert!(ok(&"x".repeat(FILL_MAX_CHARS)).is_ok());
+        let bad = |v: Value| assert_eq!(parse_request(&v), Err(Code::BadRequest), "{v}");
+        bad(json!({"op":"fill","pane":P,"menu_id":"m","text":"x".repeat(FILL_MAX_CHARS + 1)}));
+        bad(json!({"op":"fill","pane":P,"menu_id":"m","text":""}));
+        bad(json!({"op":"fill","pane":P,"menu_id":"m","text":" \t\r\n\x07\u{200B}"}));
+        bad(json!({"op":"fill","pane":P,"menu_id":"m","text":5}));
+        bad(json!({"op":"fill","pane":P,"menu_id":"m"}));
+        bad(json!({"op":"fill","pane":P,"text":"x"}));
+        bad(json!({"op":"fill","pane":P,"menu_id":"a b","text":"x"}));
+        bad(json!({"op":"fill","pane":"nope","menu_id":"m","text":"x"}));
     }
 
     #[test]

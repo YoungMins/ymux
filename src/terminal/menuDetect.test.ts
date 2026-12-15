@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   checkBox,
+  fillTarget,
   formSteps,
   isInputOption,
   menuOptions,
@@ -168,5 +169,46 @@ describe("pointerOnText", () => {
     expect(pointerOnText(["Q", "❯ 1. Red", "  2. Type something."])).toBe(false);
     expect(pointerOnText(["Run?", "  1. Yes", "❯ 2. No, and tell Claude what to do differently"])).toBe(false);
     expect(pointerOnText(["plain text"])).toBe(false);
+  });
+});
+describe("fillTarget", () => {
+  const Q = (pointer: number, last = "Type something.", count = 4) => [
+    "Which timeframe?",
+    "",
+    ...Array.from({ length: count - 1 }, (_, i) => `${pointer === i + 1 ? "❯" : " "} ${i + 1}. Option ${i + 1}`),
+    `${pointer === count ? "❯" : " "} ${count}. ${last}`,
+  ];
+
+  it("finds the empty free-text row of a single-select question", () => {
+    expect(fillTarget(Q(1))).toEqual({ n: 4, pointer: 1, count: 4 });
+    expect(fillTarget(Q(4))).toEqual({ n: 4, pointer: 4, count: 4 });
+    expect(fillTarget(Q(2, "Type something else"))).toEqual({ n: 4, pointer: 2, count: 4 });
+    expect(fillTarget(Q(1, "type something", 2))).toEqual({ n: 2, pointer: 1, count: 2 });
+  });
+
+  it("reads a legacy > pointer", () => {
+    expect(fillTarget(Q(3).map((r) => r.replace("❯", ">")))).toEqual({ n: 4, pointer: 3, count: 4 });
+  });
+
+  it("is null for check boxes, the review step, a permission prompt and a filled row", () => {
+    expect(fillTarget(["Q?", "❯ 1. [ ] Red", "  2. [ ] Green", "  3. [ ] Type something"])).toBeNull();
+    expect(fillTarget(["Review", "❯ 1. Submit answers", "  2. Cancel"])).toBeNull();
+    expect(
+      fillTarget(["Do you want to proceed?", "❯ 1. Yes", "  2. No, and tell Claude what to do differently"]),
+    ).toBeNull();
+    expect(fillTarget(Q(1, "three days"))).toBeNull();
+  });
+
+  it("is null when the text row is not last, doubled, or there is a countdown", () => {
+    expect(fillTarget(["Q?", "❯ 1. Red", "  2. Type something.", "  3. Blue"])).toBeNull();
+    expect(fillTarget(["Q?", "❯ 1. Type something.", "  2. Type something."])).toBeNull();
+    expect(fillTarget([...Q(1), "auto-continue in 5s"])).toBeNull();
+    expect(fillTarget([...Q(1), "press any key to stay"])).toBeNull();
+    expect(fillTarget(["no menu here"])).toBeNull();
+  });
+
+  it("is null for a menu of more than nine options", () => {
+    expect(fillTarget(Q(1, "Type something.", 10))).toBeNull();
+    expect(fillTarget(Q(1, "Type something.", 9))).not.toBeNull();
   });
 });

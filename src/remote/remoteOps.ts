@@ -6,7 +6,17 @@
 // Nothing here focuses a pane, switches workspace or waits for a frame, so it
 // works for a pane of a background workspace and with the window in the tray.
 
-import { formSteps, menuOptions, menuQuestion, pointerOnText, sameOption } from "../terminal/menuDetect";
+import {
+  FREE_TEXT_EMPTY,
+  autoContinueCountdown,
+  fillTarget,
+  formSteps,
+  menuOptions,
+  menuQuestion,
+  pointerOnText,
+  sameOption,
+  type FillTarget,
+} from "../terminal/menuDetect";
 import type { AgentPhase } from "../workspace/promptQueue";
 import type { RemotePane, RemoteRequest, Uuid } from "../types";
 import { MenuIds, menuBlock, menuFingerprint, type Gens } from "./menuId";
@@ -32,6 +42,8 @@ export interface RemoteTerminal {
   /// One Left or Right arrow, as the terminal's current cursor-keys mode
   /// sends it: a single write.
   typeKey(key: "left" | "right"): void;
+  /// `count` Down arrows in one write (cursor-keys mode as above).
+  typeDowns(count: number): void;
 }
 
 /// What the app offers the remote ops (implemented by WorkspaceManager's
@@ -53,6 +65,8 @@ export interface RemoteHost {
   /// in `menuId.ts`), not the attention-coerced status. `null` when it cannot
   /// be read (an answer is then stale).
   agentKey(id: Uuid): string | null;
+  /// The kind of the pane's lead agent ("claude", "codex", ...); null when none.
+  agentKind(id: Uuid): string | null;
   /// The live terminal of a pane, or null when absent or not yet hydrated.
   terminal(id: Uuid): RemoteTerminal | null;
   /// A menu option was typed for the pane from the phone: the host tells the
@@ -91,6 +105,8 @@ export interface PeekReply {
   /// Present only while an agent's question form is up: which `form` steps
   /// would be accepted now.
   form?: { next: boolean; back: boolean };
+  /// Present (true) only while a `fill` would be accepted now.
+  fill?: true;
 }
 
 export const DEFAULT_PEEK_LINES = 80;
@@ -132,8 +148,13 @@ export function peek(host: RemoteHost, id: Uuid, lines: number | undefined): Pee
   // No generations to bind an id to: show the menu but hand out no id.
   const gens = gensNow(host, id, rows);
   const form = formSteps(rows);
+  const menuId = gens ? host.menus.issue(id, gens) : "";
+  // Always evaluated: it also drops the note of a menu that is gone.
+  const leftover = leftoverOn(host, id, rows);
+  const fillOk = menuId !== "" && host.agentKind(id) === "claude" && fillTarget(rows) !== null && !leftover;
   return {
     ...(form ? { form } : {}),
+    ...(fillOk ? { fill: true as const } : {}),
     lines: term.screenLogicalText(MAX_PEEK_LINES).slice(-want),
     menu: menu.map((o) => ({
       n: Number(o.n),
@@ -141,7 +162,7 @@ export function peek(host: RemoteHost, id: Uuid, lines: number | undefined): Pee
       selected: o.selected,
       input: o.input,
     })),
-    menu_id: gens ? host.menus.issue(id, gens) : "",
+    menu_id: menuId,
     question,
     blocked: term.screenBlock(),
     status,
@@ -177,6 +198,8 @@ export function answer(host: RemoteHost, id: Uuid, n: number, label: string, men
   if (o.input) return "failed";
   // A digit typed with the pointer on the agent's free-text row goes into that text.
   if (pointerOnText(rows)) return "failed";
+  // ... and so does one typed there by a `fill` that was not submitted.
+  if (leftoverOn(host, id, rows)) return "failed";
   // One answer per appearance of a menu: retired before the key goes out.
   host.menus.retire(id);
   term.typeText(o.n);
@@ -203,10 +226,142 @@ export function formStep(host: RemoteHost, id: Uuid, action: unknown, menuId: st
   const gens = gensNow(host, id, rows);
   if (!gens || !host.menus.holds(id, menuId, gens)) return "stale";
   if (!formSteps(rows)?.[action]) return "failed";
+  if (leftoverOn(host, id, rows)) return "failed";
   // A fresh read, through the same detector, still offering the step.
   if (!formSteps(term.screenText(MAX_PEEK_LINES))?.[action]) return "stale";
   host.menus.retireStep(id);
   term.typeKey(action === "next" ? "right" : "left");
+  return "sent";
+}
+
+/// Does the pane's menu still show, on the free-text row, text a `fill` typed
+/// and left unsubmitted? Then a digit, an arrow or another fill would land in
+/// that text. The record is dropped once the menu is gone.
+function leftoverOn(host: RemoteHost, id: Uuid, rows: readonly string[]): boolean {
+  const rec = host.menus.leftover(id);
+  if (!rec) return false;
+  const options = menuOptions(rows);
+  if (options.length === 0) {
+    host.menus.clearLeftover(id);
+    return false;
+  }
+  const sel = options.find((o) => o.selected);
+  return sel !== undefined && Number(sel.n) === rec.n && prefixOfText(sel.label, rec.text);
+}
+
+const squash = (s: string) => s.replace(/\s+/g, " ").trim();
+
+/// Is the free-text row's label (an 80-column field: a long text ends in
+/// `…`) a non-empty start of `text`, and not the placeholder?
+function prefixOfText(label: string, text: string): boolean {
+  const l = squash(label.replace(/…+\s*$/, ""));
+  return l !== "" && !FREE_TEXT_EMPTY.test(l) && squash(text).startsWith(l);
+}
+
+export const FILL_POLL_MS = 100;
+export const FILL_POLL_MAX_MS = 1000;
+const FILL_MAX_CHARS = 500;
+
+export type FillResult = "sent" | "typed" | "stale" | "gone" | "failed";
+
+const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/// Type the phone's own answer into the agent's free-text row (a Claude Code
+/// single-select question) and submit it. Checks first, as `answer` does (id
+/// current, its three bindings unchanged) plus: a Claude agent, a row that is
+/// empty on two fresh reads, no countdown, no text of an earlier `fill` left
+/// there, and no leading digit (a lone digit would pick an option, not type).
+/// Then: ONE write of the Down arrows that bring the pointer to the row (never
+/// its digit), poll until the pointer is on it, ONE plain write of the text,
+/// poll until the row shows it, then ONE `\r`. Whatever else moves in between
+/// (another write, a status change, the question) ends it `stale` before the
+/// text, or `typed` after it: the text is then left on the PC, noted so no
+/// `answer`, `form` or `fill` is typed into it. `deadlineMs` ends it `stale`
+/// before the text and `typed` after it.
+export async function fill(
+  host: RemoteHost,
+  id: Uuid,
+  text: unknown,
+  menuId: string,
+  deadlineMs?: number,
+  now: () => number = Date.now,
+  sleep: (ms: number) => Promise<void> = defaultSleep,
+): Promise<FillResult> {
+  const term = host.terminal(id);
+  if (!term) {
+    return buildPaneList(host.listInput()).some((p) => p.pane === id) ? "stale" : "gone";
+  }
+  if (typeof text !== "string" || text.trim() === "" || text.length > FILL_MAX_CHARS) return "failed";
+  // Until the live check (CLAUDE.md rule 19): a first digit might pick an option.
+  if (/^[0-9]/.test(text.trimStart()) || /[\r\n]/.test(text)) return "failed";
+  if (typeof menuId !== "string" || menuId === "") return "stale";
+  if (host.agentKind(id) !== "claude") return "failed";
+  if (deadlineMs !== undefined && now() >= deadlineMs) return "stale";
+  const rows = term.screenText(MAX_PEEK_LINES);
+  if (menuOptions(rows).length === 0) return "stale";
+  if (autoContinueCountdown(rows)) return "stale";
+  const gens = gensNow(host, id, rows);
+  if (!gens || !host.menus.holds(id, menuId, gens)) return "stale";
+  const target = fillTarget(rows);
+  if (!target) return "failed";
+  if (leftoverOn(host, id, rows)) return "failed";
+  // A fresh read agrees on where the row is and where the pointer sits.
+  const again = fillTarget(term.screenText(MAX_PEEK_LINES));
+  if (!again || again.n !== target.n || again.pointer !== target.pointer || again.count !== target.count) {
+    return "stale";
+  }
+  const baseOptions = menuOptions(rows).map((o) => `${o.n}\n${o.label}`);
+  const baseQuestion = JSON.stringify(menuQuestion(rows));
+  let writes = 0;
+  // Nothing but our own writes and the pointer may have changed.
+  const unchanged = (r: string[]): boolean => {
+    const input = host.inputGen(id);
+    const key = host.agentKey(id);
+    if (input === null || key === null) return false;
+    host.menus.noteAgent(id, key);
+    if (host.menus.statusGen(id) !== gens.status || input !== gens.input + writes) return false;
+    const options = menuOptions(r).map((o) => `${o.n}\n${o.label}`);
+    if (options.length !== baseOptions.length) return false;
+    for (let i = 0; i < options.length - 1; i++) if (options[i] !== baseOptions[i]) return false;
+    return JSON.stringify(menuQuestion(r)) === baseQuestion;
+  };
+  /// Poll until `ok(rows)`; `stale` as soon as something else moved.
+  const until = async (ok: (r: string[]) => boolean): Promise<"ok" | "moved" | "late"> => {
+    for (let waited = 0; ; waited += FILL_POLL_MS) {
+      const r = term.screenText(MAX_PEEK_LINES);
+      if (!unchanged(r)) return "moved";
+      if (ok(r)) return "ok";
+      if (waited >= FILL_POLL_MAX_MS) return "late";
+      await sleep(FILL_POLL_MS);
+    }
+  };
+  host.menus.retireStep(id);
+  if (target.pointer < target.n) {
+    term.typeDowns(target.n - target.pointer);
+    writes++;
+  }
+  const onRow = (r: string[]) => {
+    const t: FillTarget | null = fillTarget(r);
+    return t !== null && t.pointer === target.n && t.n === target.n && t.count === target.count;
+  };
+  if ((await until(onRow)) !== "ok") return "stale";
+  if (deadlineMs !== undefined && now() >= deadlineMs) return "stale";
+  term.typeText(text);
+  writes++;
+  const typed = (): FillResult => {
+    host.menus.noteLeftover(id, target.n, text);
+    return "typed";
+  };
+  const shows = (r: string[]) => {
+    const sel = menuOptions(r).find((o) => o.selected);
+    return sel !== undefined && Number(sel.n) === target.n && prefixOfText(sel.label, text);
+  };
+  if ((await until(shows)) !== "ok") return typed();
+  if (deadlineMs !== undefined && now() >= deadlineMs) return typed();
+  term.typeText("\r");
+  host.menus.retire(id);
+  host.menus.clearLeftover(id);
+  host.answered(id);
   return "sent";
 }
 
@@ -291,6 +446,7 @@ const FAILURE: Record<RemoteRequest["op"], unknown> = {
   peek: { lines: [], menu: [], menu_id: "", question: [], blocked: null, status: "none" },
   answer: { result: "failed" },
   form: { result: "failed" },
+  fill: { result: "failed" },
   interrupt: { result: "failed" },
   prompt: { result: "failed" },
   link: { result: "failed" },
@@ -309,6 +465,16 @@ export async function handleRequest(host: RemoteHost, req: RemoteRequest): Promi
         return { result: answer(host, id, req.n ?? 0, req.label ?? "", req.menu_id ?? "") };
       case "form":
         return { result: formStep(host, id, req.action, req.menu_id ?? "") };
+      case "fill":
+        return {
+          result: await fill(
+            host,
+            id,
+            req.text,
+            req.menu_id ?? "",
+            typeof req.deadline_ms === "number" ? req.deadline_ms : undefined,
+          ),
+        };
       case "interrupt":
         return { result: interrupt(host, id) };
       case "prompt":

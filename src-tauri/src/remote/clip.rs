@@ -64,6 +64,12 @@ fn clean(s: &str) -> String {
         .collect()
 }
 
+/// One line of text as the phone may send it to be typed (`fill`): the
+/// rules of [`clean`], public to the protocol parser.
+pub fn clean_field(s: &str) -> String {
+    clean(s)
+}
+
 /// A prompt as it may be typed: every control character except tab and
 /// newline is removed (so no escape sequence), CR and CRLF become a newline.
 pub fn clean_prompt(s: &str) -> String {
@@ -472,6 +478,10 @@ fn peek(data: &Value) -> Option<Value> {
             json!({"next": flag("next"), "back": flag("back")}),
         );
     }
+    // Only a literal `true` is kept: a `fill` would be accepted now.
+    if o.get("fill") == Some(&Value::Bool(true)) {
+        out.insert("fill".into(), Value::Bool(true));
+    }
     Some(Value::Object(out))
 }
 
@@ -680,6 +690,8 @@ pub fn reply_data(op: Op, data: &Value) -> Option<Value> {
         Op::Chat => chat(data),
         Op::Image => image(data),
         Op::Answer | Op::Form => result(data, &["sent", "stale", "gone", "failed"]),
+        // `refused` is the engine's own answer, as for `Prompt`.
+        Op::Fill => result(data, &["sent", "typed", "stale", "gone", "failed"]),
         Op::Interrupt => result(data, &["sent", "gone", "failed"]),
         Op::Upload => upload(data),
         Op::File => file(data),
@@ -727,6 +739,39 @@ mod tests {
             assert_eq!(reply_data(Op::Form, &json!({"result": r})), None, "{r}");
         }
         assert_eq!(reply_data(Op::Form, &json!({})), None);
+    }
+
+    #[test]
+    fn fill_reply_allows_only_its_results() {
+        for r in ["sent", "typed", "stale", "gone", "failed"] {
+            assert_eq!(
+                reply_data(Op::Fill, &json!({"result": r, "extra": 1})),
+                Some(json!({"result": r}))
+            );
+        }
+        for r in ["queued", "refused", "waiting", "missing", "started"] {
+            assert_eq!(reply_data(Op::Fill, &json!({"result": r})), None, "{r}");
+        }
+        assert_eq!(reply_data(Op::Fill, &json!({})), None);
+    }
+
+    #[test]
+    fn peek_keeps_fill_only_as_true() {
+        let with = |f: Value| reply_data(Op::Peek, &json!({"fill": f})).unwrap();
+        assert_eq!(with(json!(true))["fill"], json!(true));
+        for v in [
+            json!(false),
+            json!("true"),
+            json!(1),
+            json!({"a": 1}),
+            Value::Null,
+        ] {
+            assert!(with(v.clone()).get("fill").is_none(), "{v}");
+        }
+        assert!(reply_data(Op::Peek, &json!({}))
+            .unwrap()
+            .get("fill")
+            .is_none());
     }
 
     #[test]

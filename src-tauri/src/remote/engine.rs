@@ -1028,6 +1028,7 @@ impl Engine {
                 // by an agent CLI, outside its permission rules. Never typed.
                 let typed = match &request {
                     Request::Prompt { text, .. } => Some(text),
+                    Request::Fill { text, .. } => Some(&text.0),
                     Request::Link {
                         action: LinkAction::Start { text },
                         ..
@@ -3770,6 +3771,77 @@ mod tests {
         // A bang later in the text is just text.
         let out = r.cmd(json!({"op":"prompt","pane":PANE,"text":"say hi!"}), NOW);
         assert!(has_request(&out));
+    }
+
+    #[test]
+    fn a_bang_fill_is_refused_in_rust_without_asking_the_page() {
+        let mut r = Rig::new("prompt");
+        for text in ["!rm -rf /", "  !ls", "\u{200B}!x"] {
+            let out = r.cmd(
+                json!({"op":"fill","pane":PANE,"menu_id":"m","text":text}),
+                NOW,
+            );
+            assert!(!has_request(&out), "{text:?}");
+            assert_eq!(
+                r.reply(&out)["data"],
+                json!({"result":"refused"}),
+                "{text:?}"
+            );
+        }
+        let out = r.cmd(
+            json!({"op":"fill","pane":PANE,"menu_id":"m","text":"say hi!"}),
+            NOW,
+        );
+        assert!(has_request(&out));
+    }
+
+    #[test]
+    fn a_respond_device_sending_a_bang_fill_is_forbidden_not_refused() {
+        let mut r = Rig::new("respond");
+        let out = r.cmd(
+            json!({"op":"fill","pane":PANE,"menu_id":"m","text":"!ls"}),
+            NOW,
+        );
+        assert!(!has_request(&out));
+        assert_eq!(r.opened(&out)[0]["code"], "forbidden");
+    }
+
+    #[test]
+    fn fill_is_forwarded_with_deadline_and_audited_without_text() {
+        let mut r = Rig::new("prompt");
+        let out = r.cmd(
+            json!({"op":"fill","pane":PANE,"menu_id":"abc_-9","text":"three days"}),
+            NOW,
+        );
+        let payload = out
+            .iter()
+            .find_map(|o| match o {
+                Out::Request { payload, .. } => Some(payload.clone()),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(payload["op"], "fill");
+        assert_eq!(payload["menu_id"], "abc_-9");
+        assert_eq!(payload["text"], "three days");
+        assert_eq!(payload["deadline_ms"], NOW + REPLY_TIMEOUT_MS);
+        r.e.frontend_reply(request_id(&out), &json!({"result":"typed","x":1}), NOW + 1);
+        let d = r.e.drain();
+        assert_eq!(r.reply(&d)["data"], json!({"result":"typed"}));
+        let a = audits(&d);
+        assert_eq!((a[0].op, a[0].code, a[0].count), ("fill", "ok", 1));
+        assert!(!format!("{a:?}").contains("three"));
+    }
+
+    #[test]
+    fn the_page_cannot_make_the_desktop_say_refused_for_fill() {
+        let mut r = Rig::new("prompt");
+        let out = r.cmd(
+            json!({"op":"fill","pane":PANE,"menu_id":"m","text":"hi"}),
+            NOW,
+        );
+        r.e.frontend_reply(request_id(&out), &json!({"result":"refused"}), NOW);
+        let out = r.e.drain();
+        assert_eq!(r.reply(&out)["code"], "internal");
     }
 
     #[test]
