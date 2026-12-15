@@ -738,7 +738,7 @@ CLIs, Explorer, default programs) sees the real AppData. So:
   `fspath::real_path`** (`real_dir` for a folder: it canonicalises a file
   inside, since the folder itself may exist in both views). Write the file
   first; a missing path falls back to itself. Applied today to pasted images
-  (`paste_images`), Git Bash's `--rcfile` (`shell/detect.rs`) and the "open
+  (`paste_images`), files a phone sent (`remote/file_store.rs`), Git Bash's `--rcfile` (`shell/detect.rs`) and the "open
   folder / theme.toml / activity log" buttons. A cached shell profile carries
   the path it was detected with, which is why `CONFIG_VERSION` 10 re-detects.
 - **Managed accounts live under `~/.ymux/accounts/<id>/{claude,codex}`**
@@ -763,11 +763,13 @@ relay server (protocol: `yMux-Server/PROTOCOL.md`). A paired phone can list
 agent panes, read a pane's screen, read a pane's agent conversation (`chat`)
 and, if the owner switched it on, the pictures in it (`image`), answer a menu
 option, step through an agent's question form (`form`), send Escape and send a prompt, which, if the owner switched it on, may
-carry pictures the phone uploaded (`upload`), and start (capability `prompt`)
+carry pictures the phone uploaded (`upload`) and, if the owner chose "Pictures
+and files", any file or video (`file`), and start (capability `prompt`)
 or stop (capability `respond`) a conversation between linked agents (`link`).
 That is all: there is no op for raw keys, new or closed panes, creating,
-editing or deleting links, or reading files (the only file op is
-`upload` of JPEG/PNG pictures for a prompt; the only files ever read for a
+editing or deleting links, or reading files (the only file ops are
+`upload` of JPEG/PNG pictures and `file` of any other kind, both for a prompt
+and both only INTO the desktop; the only files ever read for a
 device are the transcript and, behind `share_images`, picture files the
 conversation names, see the Pictures bullet), and an unknown op is
 `unknown_op`. Code is `src-tauri/src/remote/`.
@@ -1106,6 +1108,54 @@ conversation names, see the Pictures bullet), and an unknown op is
   image / work / upload budgets). Audit: parts and rejections are counted via
   `note_op(device, "upload", code)`, one individual line per finished upload
   (no hash, no path); `Debug` of staging and `Blob` prints sizes only.
+- **Files (`file`) put any file or video into a `prompt`; a fourth,
+  default-OFF switch that implies the third.** `Config::remote.accept_files`
+  (backend-owned, set only by `remote_configure`, never in
+  `merge_layouts_from`, no `CONFIG_VERSION` bump; `RemoteConfig::accepts`
+  makes files imply pictures; Settings shows ONE three-way choice
+  Off / Pictures / Pictures and files, `RemoteSection.ts`) gates it: off
+  answers `{"result":"off"}`, a cancel is always `gone`. Op `file` needs
+  `prompt`. Fields: `file` (id like `upload`'s), `idx` 0..=2133, `size`
+  1..=200 MiB, `sha256`, `name` (1..200 chars, no control characters), `data`
+  (b64u of one 96 KiB part, `files::FILE_PART_BYTES`); `{"op":"file","file":id,
+  "cancel":true}` drops it. Only a `file` command may be longer than 64 KiB
+  (136 KiB, `proto::MAX_BODY_FILE`, enforced in `session::authorise` after the
+  parse; `MAX_SEALED` follows). Pure state is `remote/files.rs`
+  (`FileUploads`, all limits are `FILE_*` constants: 12 parts/s shared with
+  `upload`, 2 staging per device / 4 in all, 400 / 800 MiB reserved by declared
+  size, 300 s idle, 30 min absolute, 8 handles per device with a 30 min TTL,
+  20 files and 1 GiB per device per hour); bytes go to DISK, not memory:
+  `file_store.rs` appends each part (engine `Out::FileAppend`, written by the
+  runtime before the reply goes out) to `<cache>/ymux/remote-files/.staging`
+  with a running SHA-256, refusing at part 0 when the folder would pass 2 GiB
+  or the disk would drop below 2 GiB free (`full`). The last part takes an
+  in-flight slot with a 30 s deadline (`FILE_FINISH_MS`, `Out::FileFinish`,
+  `Engine::file_saved`): length and hash are checked, a JPEG/PNG goes through
+  `upload::finish` (so metadata is stripped and it is `invalid` over 8 MiB),
+  anything else is kept verbatim under `<millis>-<hex>/<cleaned leaf>` (never
+  overwrites) and MARKED AS DOWNLOADED FROM THE INTERNET (Windows
+  `Zone.Identifier` `ZoneId=3`, macOS quarantine xattr), path via
+  `fspath::real_path` (rule 18). The leaf is cleaned (`files::sanitize_leaf`:
+  last component only, NFC, safe characters, Windows device names, short
+  stem, lowercase extension of at most 10 `[a-z0-9]`) and its type checked at
+  part 0 (`files::refused_name`): shortcuts and shell-acting files
+  (`lnk url scf library-ms desktop.ini` ...), programs and installers
+  (`exe msi msix appx dll ...`) and disk images are `refused`; scripts and code
+  are KEPT (the agent can read them anyway; the owner chose that). `done`
+  carries the declared `size` and the cleaned name (at most 120 chars).
+  `prompt` takes `files` (0..4 distinct ids) beside `images`: all reserved
+  all-or-nothing (a missing file releases the pictures), `queue` forced false,
+  the event carries `files: [paths]`, a handle is released or spent exactly
+  like a picture's. The page types the pictures, then the files, each quoted
+  plus a space, 150 ms apart (`terminal/paste.ts` `sendRemoteAttachments`).
+  A `file` result for an id that timed out meanwhile deletes what it saved.
+  Link off or the switch off clears staging and handles
+  (`Stagings::clear`, `Out::FileDrop`); `file_store::prune` removes kept
+  folders past the paste-images retention (at least 1 h) at link start and
+  never follows links; `Out::Delete` routes a path under the remote-files
+  folder to `file_store::delete`. A kept file is a download from a phone:
+  nothing ever opens or runs it. Audit: counted per code, one individual line
+  per finished file (no name, hash or path).
 - **What a pane's `status` and `since_ms` mean to a phone.** A pane's `status`
   is the agent's real status, never the PC's `attention` (unseen) flag, which
   nothing on the phone could clear (`remoteModel::reportedStatus`). A hook lead
