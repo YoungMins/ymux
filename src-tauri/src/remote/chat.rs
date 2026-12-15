@@ -653,6 +653,58 @@ fn command_end<'a>(rest: &'a str, enders: &[&str]) -> &'a str {
     rest[..end].trim()
 }
 
+/// Claude Code agent teams: a teammate's message arrives as a user line. It is
+/// the harness talking, not the owner.
+fn is_teammate_block(text: &str) -> bool {
+    let t = text.trim_start();
+    t.starts_with("Another Claude session sent a message:") || t.starts_with("<teammate-message")
+}
+
+/// The value of `key="…"` (or `'…'`) in a tag's attribute text.
+fn tag_attr<'a>(attrs: &'a str, key: &str) -> Option<&'a str> {
+    let mut from = 0;
+    while let Some(i) = attrs[from..].find(key) {
+        let at = from + i;
+        from = at + key.len();
+        let before_ok = attrs[..at]
+            .chars()
+            .next_back()
+            .map_or(true, |c| c.is_whitespace());
+        let Some(rest) = attrs[from..].trim_start().strip_prefix('=') else {
+            continue;
+        };
+        let rest = rest.trim_start();
+        let q = rest.chars().next().filter(|c| matches!(c, '"' | '\''));
+        if let (true, Some(q)) = (before_ok, q) {
+            let body = &rest[1..];
+            return body.find(q).map(|e| &body[..e]);
+        }
+    }
+    None
+}
+
+/// `(teammate id, one-line summary)` of a teammate message block: the tag's
+/// `summary`, else the first body line that is not markup. `None` when the tag
+/// or its id is missing (the block is then dropped).
+fn teammate_line(text: &str) -> Option<(String, String)> {
+    let rest = &text[text.find("<teammate-message")? + "<teammate-message".len()..];
+    let (attrs, body) = rest.split_once('>')?;
+    let id = tag_attr(attrs, "teammate_id")?.trim();
+    if id.is_empty() {
+        return None;
+    }
+    let summary = tag_attr(attrs, "summary")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            body.lines()
+                .map(str::trim)
+                .find(|l| !l.is_empty() && !l.starts_with('<'))
+        })
+        .unwrap_or("");
+    Some((id.to_string(), summary.to_string()))
+}
+
 /// Codex context blocks that carry the user's request after a marker line.
 const CODEX_CONTEXT_HEADERS: &[&str] = &[
     "# In app browser",
@@ -830,6 +882,8 @@ fn claude_raw<'t>(v: &'t J<'_>, images: bool) -> Vec<Raw<'t>> {
                 _ => return Vec::new(),
             };
             // A `!cmd` the user ran is a tool item; its output is a wrapper.
+            let (mates, texts): (Vec<&str>, Vec<&str>) =
+                texts.into_iter().partition(|t| is_teammate_block(t));
             let (shell, plain): (Vec<&str>, Vec<&str>) =
                 texts.into_iter().partition(|t| bash_input(t).is_some());
             let text = join_texts(AgentKind::Claude, plain.into_iter());
@@ -842,6 +896,13 @@ fn claude_raw<'t>(v: &'t J<'_>, images: bool) -> Vec<Raw<'t>> {
                     .into_iter()
                     .filter_map(bash_input)
                     .map(|c| tool("Bash", c)),
+            );
+            // A teammate's report is a tool item, never a user turn.
+            out.extend(
+                mates
+                    .into_iter()
+                    .filter_map(teammate_line)
+                    .map(|(id, summary)| tool(&format!("↩ {id}"), &summary)),
             );
             out
         }

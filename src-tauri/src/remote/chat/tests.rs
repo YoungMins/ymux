@@ -169,6 +169,47 @@ fn claude_wrappers_are_dropped_per_block() {
 }
 
 #[test]
+fn claude_teammate_message_is_one_tool_item_never_a_user_turn() {
+    let c = AgentKind::Claude;
+    let sample = "Another Claude session sent a message:\n<teammate-message teammate_id=\"v21-lane-capture\" color=\"yellow\" summary=\"후속 6건 중 5건을 끝냈습니다. 2번만 기다립니다.\">\n<artifact-content-authored-by-others/>\nThis agent read Artifact content written ...\nfull report\n</teammate-message>";
+    assert_eq!(
+        items(c, &user(sample)),
+        vec![(
+            "tool",
+            "↩ v21-lane-capture: 후속 6건 중 5건을 끝냈습니다. 2번만 기다립니다.".into()
+        )]
+    );
+    // Directly starting with the tag; no summary: first body line that is text.
+    let bare =
+        "<teammate-message teammate_id='a-b'>\n<x/>\nDone with it.\nmore\n</teammate-message>";
+    assert_eq!(
+        items(c, &user(bare)),
+        vec![("tool", "↩ a-b: Done with it.".into())]
+    );
+    // Malformed: dropped, never a user item.
+    for bad in [
+        "Another Claude session sent a message:\nno tag here",
+        "<teammate-message color=\"red\">body</teammate-message>",
+        "<teammate-message teammate_id=\"x\" body never closes",
+    ] {
+        assert!(items(c, &user(bad)).is_empty(), "{bad}");
+    }
+    // Other blocks of the same message still show.
+    let l = json!({"type":"user","message":{"content":[
+        {"type":"text","text":"typed by the owner"},
+        {"type":"text","text":sample}]}});
+    let got = items(c, &l.to_string());
+    assert_eq!(got.len(), 2);
+    assert_eq!(got[0], ("user", "typed by the owner".into()));
+    assert_eq!(got[1].0, "tool");
+    // A normal message is unchanged.
+    assert_eq!(
+        items(c, &user("another teammate said hi")),
+        vec![("user", "another teammate said hi".into())]
+    );
+}
+
+#[test]
 fn claude_shell_mode_shows_the_command_never_its_output() {
     let c = AgentKind::Claude;
     assert_eq!(
