@@ -28,7 +28,7 @@ import {
   restoreRevealLines,
   shouldDeferRestoreReveal,
 } from "./restoreGuard";
-import { resyncNudge, scrollRangeShort } from "./viewportSync";
+import { fitPlan, hostBoxChanged, resyncNudge, scrollRangeShort, SETTLE_MAX_RETRIES, settleAction } from "./viewportSync";
 import { anchorTransform, bufferAnchorOffset } from "./bottomAnchor";
 import { shouldSaveScrollback, isUserActivity, scrollbackSaveDelay } from "./scrollbackPersist";
 import { registerScrollbackFlusher } from "./scrollbackRegistry";
@@ -496,6 +496,7 @@ export class TerminalPane implements Pane {
     });
     this.pathLinks.install();
     this.term.open(this.termHost);
+    this.observeHostBox();
     // IME input is ours now — see `ime.ts` for why xterm cannot keep a Hangul
     // syllable intact on macOS. Installed here because the helper textarea and
     // the `.composition-view` div only exist after `open()`, and rooted at
@@ -1699,12 +1700,20 @@ export class TerminalPane implements Pane {
       // A real fit requested in the same frame wins over a pinned one.
       const pin = this.pinNextFit;
       this.pinNextFit = false;
+      // Shown this frame but not laid out yet (workspace switch, display:none
+      // -> flex): FitAddon would silently do nothing and the old rows stay.
+      // Look again on a later frame, a bounded number of times.
+      if (!this.measurable() && this.fitRetries < SETTLE_MAX_RETRIES) {
+        this.fitRetries++;
+        this.scheduleFit({ pinGrid: pin });
+        return;
+      }
+      this.fitRetries = 0;
       try {
-        if (!pin) {
-          const rows = this.term.rows;
-          this.fit.fit();
-          this.settleScrollRange(rows !== this.term.rows);
-        }
+        const plan = fitPlan(pin);
+        const rows = this.term.rows;
+        if (plan.fit) this.fit.fit();
+        if (plan.settle) this.settleScrollRange(rows !== this.term.rows, 0);
         // Every caller of this method runs right after the pane became
         // visible again or was re-parented by a layout rebuild — both of
         // which reset the DOM scrollbar behind xterm's back.
@@ -1713,6 +1722,34 @@ export class TerminalPane implements Pane {
       } catch {
         // fit throws when the element has zero size; ignore.
       }
+    });
+  }
+
+  private fitRetries = 0;
+  private hostObserver: ResizeObserver | null = null;
+  private lastHostBox: { w: number; h: number } | null = null;
+
+  /// Nothing else refits when the host box changes without an explicit
+  /// `scheduleFit` (hotkey bar wrapping, side panel, title row, late font
+  /// load): xterm then keeps more rows than the box shows and the bottom is
+  /// clipped. Observe the layout size (unaffected by CSS transforms) and
+  /// refit when it differs from the last one seen. At canvas zoom != 1 the
+  /// grid is pinned, so only the scroll area is repaired, never the PTY.
+  private observeHostBox(): void {
+    if (typeof ResizeObserver === "undefined") return;
+    const check = (): void => {
+      const w = this.termHost.clientWidth;
+      const h = this.termHost.clientHeight;
+      if (!hostBoxChanged(this.lastHostBox, w, h)) return;
+      this.lastHostBox = { w, h };
+      this.scheduleFit({ pinGrid: this.canvasZoom !== 1 });
+    };
+    this.hostObserver = new ResizeObserver(check);
+    this.hostObserver.observe(this.termHost);
+    // xterm measures the cell size once, at open; a web font that lands later
+    // changes the box this grid needs.
+    void document.fonts?.ready.then(() => {
+      if (this.hostObserver) this.scheduleFit({ pinGrid: this.canvasZoom !== 1 });
     });
   }
 
@@ -1751,18 +1788,29 @@ export class TerminalPane implements Pane {
   /// viewport with the stale canvas height, so the DOM scroll range ends a
   /// row above the last buffer row until new output. Flush the paused resize
   /// and re-sync when the grid changed or the range came out short.
-  private settleScrollRange(rowsChanged: boolean): void {
+  private settleScrollRange(rowsChanged: boolean, attempt: number): void {
     const core = (this.term as any)._core;
     this.viewportEl ??=
       this.termHost.querySelector<HTMLElement>(".xterm-viewport");
     const vp = this.viewportEl;
-    if (vp && vp.clientHeight === 0) return;
+    if (vp && vp.clientHeight === 0) {
+      if (settleAction(0, false, rowsChanged, attempt) === "retry") {
+        requestAnimationFrame(() => {
+          try {
+            this.settleScrollRange(rowsChanged, attempt + 1);
+          } catch {
+            // disposed meanwhile
+          }
+        });
+      }
+      return;
+    }
     const rowH = core?._renderService?.dimensions?.css?.cell?.height;
     const short =
       !!vp &&
       typeof rowH === "number" &&
       scrollRangeShort(vp.scrollHeight, vp.clientHeight, rowH, this.term.buffer.active.baseY);
-    if (!rowsChanged && !short) return;
+    if (settleAction(vp ? vp.clientHeight : null, short, rowsChanged, attempt) !== "sync") return;
     core?._renderService?._pausedResizeTask?.flush?.();
     core?.viewport?.syncScrollArea?.(true);
   }
@@ -2030,6 +2078,8 @@ export class TerminalPane implements Pane {
     this.ime?.dispose();
     this.termHost.removeEventListener("paste", this.onPasteEvent, { capture: true });
     this.pathLinks?.dispose();
+    this.hostObserver?.disconnect();
+    this.hostObserver = null;
     if (this.spawned || this.exited) {
       void api.killPane(this.id).catch(() => {});
     }

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { Terminal } from "@xterm/headless";
-import { resyncNudge, scrollRangeShort } from "./viewportSync";
+import { fitPlan, hostBoxChanged, resyncNudge, scrollRangeShort, SETTLE_MAX_RETRIES, settleAction } from "./viewportSync";
 
 function write(term: Terminal, data: string): Promise<void> {
   return new Promise((resolve) => term.write(data, resolve));
@@ -107,5 +107,47 @@ describe("scrollRangeShort", () => {
   it("is false for degenerate input", () => {
     expect(scrollRangeShort(0, 0, 0, 5)).toBe(false);
     expect(scrollRangeShort(100, 100, 15, 0)).toBe(false);
+  });
+});
+
+describe("scrollRangeShort sub-row deficits", () => {
+  it("detects a deficit under half a row", () => {
+    // needs 279 * 15.2 = 4240.8; has 4233
+    expect(scrollRangeShort(4581, 348, 15.2, 279)).toBe(true);
+  });
+  it("is quiet when the heights agree", () => {
+    expect(scrollRangeShort(4589, 348, 15.2, 279)).toBe(false);
+    expect(scrollRangeShort(4241, 0.5 + 0, 15.2, 0)).toBe(false);
+  });
+});
+
+describe("settleAction", () => {
+  it("retries a zero-height viewport a bounded number of times", () => {
+    expect(settleAction(0, false, false, 0)).toBe("retry");
+    expect(settleAction(0, false, false, SETTLE_MAX_RETRIES)).toBe("none");
+  });
+  it("syncs on a short range or changed rows, else nothing", () => {
+    expect(settleAction(300, true, false, 0)).toBe("sync");
+    expect(settleAction(300, false, true, 0)).toBe("sync");
+    expect(settleAction(300, false, false, 0)).toBe("none");
+  });
+});
+
+describe("fitPlan", () => {
+  it("settles the scroll area on the pinned path without fitting", () => {
+    expect(fitPlan(true)).toEqual({ fit: false, settle: true });
+    expect(fitPlan(false)).toEqual({ fit: true, settle: true });
+  });
+});
+
+describe("hostBoxChanged", () => {
+  it("fires on the first sighting and on a real change", () => {
+    expect(hostBoxChanged(null, 800, 600)).toBe(true);
+    expect(hostBoxChanged({ w: 800, h: 600 }, 800, 580)).toBe(true);
+  });
+  it("is quiet for the same size and for a hidden box", () => {
+    expect(hostBoxChanged({ w: 800, h: 600 }, 800, 600)).toBe(false);
+    expect(hostBoxChanged({ w: 800, h: 600 }, 0, 0)).toBe(false);
+    expect(hostBoxChanged(null, 0, 0)).toBe(false);
   });
 });

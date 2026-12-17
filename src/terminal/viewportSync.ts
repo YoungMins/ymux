@@ -59,5 +59,40 @@ export function scrollRangeShort(
   baseY: number,
 ): boolean {
   if (!(rowH > 0) || baseY <= 0) return false;
-  return Math.round((scrollH - clientH) / rowH) < baseY;
+  // Any deficit of a pixel or more counts: rounding to whole rows hid a
+  // shortfall of under half a row, which still cuts the last line off.
+  return scrollH - clientH < baseY * rowH - 1;
+}
+
+/// What `settleScrollRange` does this frame. A viewport with no height is
+/// still hidden or not laid out: retry on a later frame, a bounded number of
+/// times, rather than leave the scroll area sized against nothing.
+export const SETTLE_MAX_RETRIES = 10;
+export function settleAction(
+  clientH: number | null,
+  short: boolean,
+  rowsChanged: boolean,
+  attempt: number,
+): "retry" | "sync" | "none" {
+  if (clientH === 0) return attempt < SETTLE_MAX_RETRIES ? "retry" : "none";
+  return rowsChanged || short ? "sync" : "none";
+}
+
+/// What a scheduled fit does. The pinned fit (canvas zoom != 1) must not
+/// resize the PTY, but still has to repair the scroll area.
+export function fitPlan(pin: boolean): { fit: boolean; settle: boolean } {
+  return { fit: !pin, settle: true };
+}
+
+/// Should a ResizeObserver tick on the terminal host schedule a fit? Only when
+/// the box really changed from the one last seen, and never for a box with no
+/// size (hidden: the show paths refit). Comparing against the last observed
+/// size is also what stops fit -> box change -> fit from looping.
+export function hostBoxChanged(
+  last: { w: number; h: number } | null,
+  w: number,
+  h: number,
+): boolean {
+  if (!(w > 0) || !(h > 0)) return false;
+  return !last || last.w !== w || last.h !== h;
 }
