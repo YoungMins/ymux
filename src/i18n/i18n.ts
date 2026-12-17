@@ -696,16 +696,6 @@ const strings: Translations = {
     de: "Vergrößern / wiederherstellen",
     vi: "Phóng to / thu nhỏ",
   },
-"browser.zoomIn": {
-    en: "Zoom in", ko: "확대", ja: "拡大", zh: "放大",
-    hi: "बड़ा करें", es: "Acercar", fr: "Agrandir", ar: "تكبير",
-    pt: "Ampliar", ru: "Увеличить", tr: "Yakınlaştır", de: "Vergrößern", vi: "Phóng to",
-  },
-  "browser.zoomOut": {
-    en: "Zoom out", ko: "축소", ja: "縮小", zh: "缩小",
-    hi: "छोटा करें", es: "Alejar", fr: "Réduire", ar: "تصغير",
-    pt: "Reduzir", ru: "Уменьшить", tr: "Uzaklaştır", de: "Verkleinern", vi: "Thu nhỏ",
-  },
   "browser.defaultTitle": {
     en: "browser", ko: "브라우저", ja: "ブラウザ", zh: "浏览器",
     hi: "ब्राउज़र", es: "navegador", fr: "navigateur", ar: "متصفح",
@@ -4310,12 +4300,6 @@ const strings: Translations = {
     zh: "重置", hi: "रीसेट करें", es: "Restablecer",
     fr: "Réinitialiser", ar: "إعادة تعيين", pt: "Redefinir",
     ru: "Сбросить", tr: "Sıfırla", de: "Zurücksetzen", vi: "Đặt lại",
-  },
-  "pane.missing": {
-    en: "Missing pane {id}", ko: "패널 {id}을(를) 찾을 수 없음", ja: "ペイン {id} が見つかりません",
-    zh: "找不到窗格 {id}", hi: "पेन {id} नहीं मिला", es: "Falta el panel {id}",
-    fr: "Volet {id} introuvable", ar: "اللوحة {id} مفقودة", pt: "Painel {id} ausente",
-    ru: "Панель {id} не найдена", tr: "{id} bölmesi bulunamadı", de: "Bereich {id} fehlt", vi: "Không tìm thấy khung {id}",
   },
   "launcher.detectFailed": {
     en: "Couldn't detect agents — try Rescan", ko: "에이전트를 감지하지 못했습니다 — 다시 검색해 보세요", ja: "エージェントを検出できませんでした — 再スキャンしてください",

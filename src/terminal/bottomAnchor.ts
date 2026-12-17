@@ -4,9 +4,7 @@
 /// pane's bottom edge, so the prompt sits on the last row and output grows
 /// upward. It is purely presentational: the PTY, xterm's buffer and its row
 /// count never change. `TerminalPane` translates xterm's `.xterm-screen` down
-/// by the offset computed here (see the plan
-/// docs/superpowers/plans/2026-09-18-bottom-anchor.md for why that element
-/// and not `.xterm`).
+/// by the offset computed here (the element is `.xterm-screen`, not `.xterm`).
 ///
 /// Off (offset 0) in the alternate buffer (vim, less, full-screen TUIs) and
 /// while the user has scrolled up. Those programs and that view own the whole
