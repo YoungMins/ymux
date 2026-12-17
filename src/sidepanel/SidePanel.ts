@@ -8,6 +8,7 @@
 //    and dedupe and then straight into `FilesPane.navigate`.
 //  - "usage": the AI token usage pane (src/tokenmonitor/TokenMonitor.ts).
 
+import { iconSvg } from "../ui/icons";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import type { WorkspaceManager } from "../workspace/WorkspaceManager";
 import { FilesPane } from "../files/FilesPane";
@@ -118,7 +119,7 @@ class SidePanel {
     bar.appendChild(tablist);
     this.closeBtn.type = "button";
     this.closeBtn.className = "side-panel__close";
-    this.closeBtn.textContent = "×";
+    this.closeBtn.innerHTML = iconSvg("close", 12); this.closeBtn.setAttribute("aria-label", t("settings.close"));
     this.closeBtn.addEventListener("click", () => this.apply({ ...this.state, open: false }, false));
     bar.appendChild(this.closeBtn);
 

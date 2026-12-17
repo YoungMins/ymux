@@ -1,8 +1,9 @@
 // HotKey bar shown above every terminal pane. Renders one button per
-// `HotKeyDef`, plus a `⚙` management button that opens the `HotKeyManager`
+// `HotKeyDef`, plus a gear management button that opens the `HotKeyManager`
 // modal. A click injects the command's bytes into the PTY via the existing
 // `writePane` IPC — no new backend command required.
 
+import { iconSvg } from "../ui/icons";
 import type { HotKeyDef, Uuid } from "../types";
 import { api } from "../ipc/bridge";
 import { openHotKeyManager } from "../hotkey/HotKeyManager";
@@ -71,6 +72,7 @@ export class HotKeyBar {
 
   private render(): void {
     while (this.element.firstChild) this.element.removeChild(this.element.firstChild);
+    this.element.classList.toggle("hotkey-bar--empty", this.hotkeys.length === 0);
 
     for (const def of this.hotkeys) {
       const btn = document.createElement("button");
@@ -88,7 +90,7 @@ export class HotKeyBar {
     const manage = document.createElement("button");
     manage.type = "button";
     manage.className = "hotkey-bar__btn hotkey-bar__btn--manage";
-    manage.textContent = "⚙";
+    manage.innerHTML = iconSvg("gear", 14);
     manage.title = t("hotkey.manage");
     manage.setAttribute("aria-label", t("hotkey.manage"));
     manage.addEventListener("click", (ev) => {

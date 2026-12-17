@@ -1,3 +1,4 @@
+import { iconSvg, type IconName } from "../ui/icons";
 import type { HotKeyDef } from "../types";
 import { t } from "../i18n/i18n";
 import { trapTab } from "../ui/trapTab";
@@ -286,17 +287,17 @@ export function openHotKeyManager(
     const controls = document.createElement("div");
     controls.className = "hotkey-modal__controls";
 
-    const upBtn = rowBtn("↑", t("hotkey.moveUp"), () => {
+    const upBtn = rowBtn("arrowUp", t("hotkey.moveUp"), () => {
       if (idx === 0) return;
       [draft[idx - 1], draft[idx]] = [draft[idx], draft[idx - 1]];
       renderList();
     });
-    const downBtn = rowBtn("↓", t("hotkey.moveDown"), () => {
+    const downBtn = rowBtn("arrowDown", t("hotkey.moveDown"), () => {
       if (idx === draft.length - 1) return;
       [draft[idx + 1], draft[idx]] = [draft[idx], draft[idx + 1]];
       renderList();
     });
-    const delBtn = rowBtn("✕", t("hotkey.delete"), () => {
+    const delBtn = rowBtn("close", t("hotkey.delete"), () => {
       draft.splice(idx, 1);
       renderList();
     });
@@ -315,14 +316,15 @@ export function openHotKeyManager(
 }
 
 function rowBtn(
-  icon: string,
+  icon: IconName,
   title: string,
   onClick: () => void,
 ): HTMLButtonElement {
   const b = document.createElement("button");
   b.type = "button";
   b.className = "hotkey-modal__row-btn";
-  b.textContent = icon;
+  b.innerHTML = iconSvg(icon, 14);
+  b.setAttribute("aria-label", title);
   b.title = title;
   b.addEventListener("click", (ev) => {
     ev.preventDefault();

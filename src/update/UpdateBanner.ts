@@ -1,3 +1,4 @@
+import { iconSvg } from "../ui/icons";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import { api } from "../ipc/bridge";
@@ -50,8 +51,9 @@ function renderBanner(host: HTMLElement, info: UpdateInfo): void {
   const close = document.createElement("button");
   close.type = "button";
   close.className = "update-banner__close";
-  close.textContent = "×";
+  close.innerHTML = iconSvg("close", 12);
   close.title = t("update.dismiss");
+  close.setAttribute("aria-label", t("update.dismiss"));
   close.addEventListener("click", () => {
     try {
       localStorage.setItem(DISMISS_KEY, info.version);

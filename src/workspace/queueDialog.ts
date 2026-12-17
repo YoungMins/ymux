@@ -2,6 +2,7 @@
 // add) above the pane's queued prompts, each with a remove button, plus
 // "clear all". Stays open while prompts are added so several can be lined up.
 
+import { iconSvg } from "../ui/icons";
 import { open } from "../ui/Dialog";
 import { t } from "../i18n/i18n";
 import { fill } from "../git/worktreeFlow";
@@ -106,7 +107,7 @@ export function openQueueDialog(host: QueueDialogHost): Promise<void> {
         const rm = document.createElement("button");
         rm.type = "button";
         rm.className = "queue-dialog__remove";
-        rm.textContent = "×";
+        rm.innerHTML = iconSvg("close", 12);
         rm.title = t("queue.remove");
         rm.setAttribute("aria-label", t("queue.remove"));
         rm.addEventListener("click", () => {

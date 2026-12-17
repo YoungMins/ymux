@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { badgePoint, badgeText, linkAnchors, linkPath } from "./linkGeometry";
+import { badgePoint, badgeText, badgeWidth, linkAnchors, linkPath } from "./linkGeometry";
 
 describe("link geometry", () => {
   const R = { x: 0, y: 0, w: 100, h: 50 };
@@ -57,5 +57,12 @@ describe("link geometry", () => {
   it("badge_marks_an_instruction", () => {
     expect(badgeText({ rounds: 3, state: "idle" }, 10)).toBe("3/10");
     expect(badgeText({ rounds: 3, state: "idle" }, 10, true)).toBe("3/10 ✎");
+  });
+});
+
+describe("badgeWidth", () => {
+  it("grows with the label and has a floor", () => {
+    expect(badgeWidth("1")).toBe(26);
+    expect(badgeWidth("3/10 ✎")).toBeGreaterThan(badgeWidth("3/10"));
   });
 });

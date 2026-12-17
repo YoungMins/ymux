@@ -6,6 +6,8 @@
 // elements are never transformed: terminals scale their font (grid pinned),
 // browsers are live at any zoom (the page zoom follows), everything below the card threshold shows a
 // card over the still-mounted pane.
+import { isDuplicateTitle } from "./titleDup";
+import { iconSvg } from "../ui/icons";
 import { t } from "../i18n/i18n";
 import { hasMod } from "../platform";
 import type { CanvasPanel, CanvasView, Uuid, Workspace } from "../types";
@@ -770,12 +772,14 @@ export class WorkspaceCanvas {
     const title = el("span", "canvas-panel__title", bar);
     const full = el("button", "canvas-panel__full", bar);
     full.type = "button";
-    full.textContent = "\u2922";
+    full.innerHTML = iconSvg("expand", 12);
     full.title = t("canvas.fullscreen");
+    full.setAttribute("aria-label", t("canvas.fullscreen"));
     const close = el("button", "canvas-panel__close", bar);
     close.type = "button";
-    close.textContent = "\u00d7";
+    close.innerHTML = iconSvg("close", 12);
     close.title = t("canvas.close");
+    close.setAttribute("aria-label", t("canvas.close"));
     const body = el("div", "canvas-panel__body", root);
     const card = el("div", "canvas-panel__card", root);
     for (const e of EDGES) {
@@ -833,6 +837,10 @@ export class WorkspaceCanvas {
   private fillTexts(id: Uuid, f: Frame): void {
     const title = this.host.titleOf(id);
     f.title.textContent = title;
+    // A pane whose own title row says exactly what the frame bar says (browser,
+    // files, git, ...) drops it; a different one (dirty mark, page title) stays.
+    const own = this.host.paneOf(id)?.element.querySelector<HTMLElement>(":scope > .pane-title");
+    if (own && !own.querySelector(".pane-title__text")) own.classList.toggle("pane-title--dup", isDuplicateTitle(own.textContent, title));
     const info = this.host.cardInfo(id);
     f.card.textContent = "";
     el("div", "canvas-panel__card-title", f.card).textContent = title;

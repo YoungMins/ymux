@@ -47,6 +47,7 @@ import { pinnedHostSize, type CellMetrics } from "./pinnedGrid";
 import { mirrorableInput } from "../workspace/broadcast";
 import { launchPlan } from "../workspace/autoResume";
 import { paintPaneTitle } from "../accounts/badge";
+import { iconSvg } from "../ui/icons";
 import { isAccountPending, type AccountBadge } from "../accounts/accountModel";
 
 export interface TerminalPaneOptions {
@@ -1441,8 +1442,9 @@ export class TerminalPane implements Pane {
     const prevBtn = document.createElement("button");
     prevBtn.type = "button";
     prevBtn.className = "search-bar__btn";
-    prevBtn.textContent = "↑";
+    prevBtn.innerHTML = iconSvg("arrowUp", 12);
     prevBtn.title = t("terminal.findPrev");
+    prevBtn.setAttribute("aria-label", t("terminal.findPrev"));
     prevBtn.addEventListener("click", () =>
       this.search.findPrevious(input.value, { incremental: false }),
     );
@@ -1450,8 +1452,9 @@ export class TerminalPane implements Pane {
     const nextBtn = document.createElement("button");
     nextBtn.type = "button";
     nextBtn.className = "search-bar__btn";
-    nextBtn.textContent = "↓";
+    nextBtn.innerHTML = iconSvg("arrowDown", 12);
     nextBtn.title = t("terminal.findNext");
+    nextBtn.setAttribute("aria-label", t("terminal.findNext"));
     nextBtn.addEventListener("click", () =>
       this.search.findNext(input.value, { incremental: false }),
     );
@@ -1459,8 +1462,9 @@ export class TerminalPane implements Pane {
     const closeBtn = document.createElement("button");
     closeBtn.type = "button";
     closeBtn.className = "search-bar__btn";
-    closeBtn.textContent = "✕";
+    closeBtn.innerHTML = iconSvg("close", 12);
     closeBtn.title = t("terminal.findClose");
+    closeBtn.setAttribute("aria-label", t("terminal.findClose"));
     closeBtn.addEventListener("click", () => this.toggleSearch());
 
     bar.appendChild(input);

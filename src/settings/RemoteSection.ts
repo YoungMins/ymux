@@ -62,7 +62,7 @@ function button(label: string, primary = false): HTMLButtonElement {
 }
 
 function textInput(placeholder = ""): HTMLInputElement {
-  const i = el("input", "settings-hex-input remote-wide");
+  const i = el("input", "settings-hex-input settings-mono remote-wide");
   i.type = "text";
   i.spellcheck = false;
   i.placeholder = placeholder;
@@ -89,7 +89,7 @@ export function renderRemoteSection(host: HTMLElement): () => void {
   // ── Connection ──────────────────────────────────────────────────────
   const url = textInput("https://ymux.example.com");
   const name = textInput();
-  const token = el("input", "settings-hex-input remote-wide");
+  const token = el("input", "settings-hex-input settings-mono remote-wide");
   token.type = "password";
   token.autocomplete = "off";
   token.spellcheck = false;

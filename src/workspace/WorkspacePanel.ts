@@ -1,3 +1,4 @@
+import { iconSvg } from "../ui/icons";
 import { shouldResume } from "./autoResume";
 import type { WorkspaceManager } from "./WorkspaceManager";
 import {
@@ -365,14 +366,14 @@ export function mountWorkspacePanel(
         const restore = document.createElement("button");
         restore.type = "button";
         restore.className = "workspace-panel__note-btn";
-        restore.textContent = "↺";
+        restore.innerHTML = iconSvg("undo", 12);
         restore.title = t("workspace.restore");
         restore.setAttribute("aria-label", t("workspace.restore"));
         restore.addEventListener("click", () => manager.restoreWorkspace(id));
         const del = document.createElement("button");
         del.type = "button";
         del.className = "workspace-panel__del";
-        del.textContent = "×";
+        del.innerHTML = iconSvg("close", 12);
         del.title = t("workspace.deleteWorkspace");
         del.setAttribute("aria-label", t("workspace.deleteWorkspace"));
         del.addEventListener("click", () => {
@@ -403,7 +404,7 @@ export function mountWorkspacePanel(
   addLabel.textContent = t("workspace.addWorkspace");
   const addPlus = document.createElement("span");
   addPlus.className = "workspace-panel__add-plus";
-  addPlus.textContent = "+";
+  addPlus.innerHTML = iconSvg("plus", 12);
   addPlus.setAttribute("aria-hidden", "true");
   addBtn.append(addPlus, addLabel);
   addBtn.title = t("workspace.addWorkspace");
@@ -808,7 +809,7 @@ export function mountWorkspacePanel(
     const delBtn = document.createElement("button");
     delBtn.className = "workspace-panel__del";
     delBtn.type = "button";
-    delBtn.textContent = "×";
+    delBtn.innerHTML = iconSvg("close", 12);
     delBtn.title = t("workspace.deleteWorkspace");
     delBtn.setAttribute("aria-label", t("workspace.deleteWorkspace"));
     if (visibleCount(manager.workspaces) <= 1) delBtn.style.display = "none";

@@ -98,6 +98,8 @@ export interface FilesPaneOptions {
   onFocus?: () => void;
   /// The shown directory changed (persisted as the layout pane's `cwd`).
   onDirChange?: (dir: string) => void;
+  /// The pane rewrote its own title row (a canvas bar may repeat it).
+  onTitleChange?: () => void;
   /// Open a text file in the host's viewer.
   openFile: (path: string) => void | Promise<void>;
   /// Show an image in the host's image panel.
@@ -713,6 +715,7 @@ export class FilesPane implements Pane {
   private updateTitle(): void {
     const label = this.title || (this.dir ? baseName(this.dir) : t("files.title"));
     if (this.titleEl) this.titleEl.textContent = label;
+    this.opts.onTitleChange?.();
   }
 
   private buildTitle(): void {

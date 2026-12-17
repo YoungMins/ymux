@@ -2,6 +2,7 @@
 // the guarded `fs_read_image` command and are shown through a blob: URL
 // (CSP `img-src blob:`), revoked whenever the image changes or the panel
 // closes. An SVG shows through <img>, which runs no script.
+import { iconSvg } from "../ui/icons";
 import { errorKind, fsApi } from "../ipc/bridge";
 import { t } from "../i18n/i18n";
 import type { Pane } from "../layout/Pane";
@@ -57,7 +58,7 @@ export class ImagePane implements Pane {
       this.paint();
     });
     this.reloadBtn.addEventListener("click", () => void this.load());
-    this.reloadBtn.textContent = "⟳";
+    this.reloadBtn.innerHTML = iconSvg("refresh", 14);
     bar.append(this.nameEl, this.fitBtn, this.reloadBtn);
 
     const stage = document.createElement("div");
@@ -85,7 +86,8 @@ export class ImagePane implements Pane {
     this.nameEl.textContent = this.opts.title || (this.path ? fileName(this.path) : t("image.title"));
     this.nameEl.title = this.path;
     const label = this.fit ? t("image.actual") : t("image.fit");
-    this.fitBtn.textContent = this.fit ? "1:1" : "⤢";
+    if (this.fit) this.fitBtn.textContent = "1:1";
+    else this.fitBtn.innerHTML = iconSvg("expand", 14);
     this.fitBtn.title = label;
     this.fitBtn.setAttribute("aria-label", label);
     this.reloadBtn.title = t("image.reload");

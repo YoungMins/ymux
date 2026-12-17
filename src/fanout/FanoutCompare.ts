@@ -7,6 +7,7 @@
 // Everything from git (branch names, paths, commit subjects) reaches the DOM
 // through textContent only.
 
+import { iconSvg } from "../ui/icons";
 import type { Uuid } from "../types";
 import type { WorkspaceManager } from "../workspace/WorkspaceManager";
 import { api, gitApi, type CommitInfo, type KeepReport, type WorktreeEntry } from "../ipc/bridge";
@@ -112,7 +113,7 @@ export function showFanoutNotice(lanes: number): void {
   const x = document.createElement("button");
   x.type = "button";
   x.className = "diff-btn";
-  x.textContent = "×";
+  x.innerHTML = iconSvg("close", 12); x.setAttribute("aria-label", t("settings.close"));
   x.addEventListener("click", dismissFanoutNotice);
   box.append(msg, go, x);
   mountEl.appendChild(box);

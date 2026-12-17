@@ -3,6 +3,7 @@
 // Built on `ui/Dialog.ts`'s shell so focus, Esc and click-outside behave like
 // every other dialog.
 
+import { iconSvg } from "../ui/icons";
 import type { AccountProfile, DetectedAgent } from "../types";
 import type { BranchList } from "../ipc/bridge";
 import { open } from "../ui/Dialog";
@@ -116,7 +117,7 @@ export async function askFanout(init: FanoutInit): Promise<FanoutRequest | null>
       const rm = document.createElement("button");
       rm.type = "button";
       rm.className = "dialog__btn";
-      rm.textContent = "✕";
+      rm.innerHTML = iconSvg("close", 12); rm.setAttribute("aria-label", t("fanout.removeLane"));
       rm.title = t("fanout.removeLane");
       const row = document.createElement("div");
       row.className = "fanout__lane";

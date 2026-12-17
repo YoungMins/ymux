@@ -61,6 +61,8 @@ export interface GitPaneOptions {
   /// followed pane to report one.
   dir: string | null;
   title?: string | null;
+  /// The pane rewrote its own title row (a canvas bar may repeat it).
+  onTitleChange?: () => void;
   onFocus?: () => void;
   /// The repository shown changed: its root (or the plain directory when it
   /// is not in one). Persisted as the pane's `cwd`.
@@ -789,6 +791,7 @@ export class GitPane implements Pane {
 
   private updateTitle(): void {
     if (this.titleEl) this.titleEl.textContent = this.label();
+    this.opts.onTitleChange?.();
   }
 
   private buildTitle(): void {

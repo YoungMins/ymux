@@ -8,6 +8,7 @@
 // Tauri 2's child `Webview` API (no CSP restrictions) at the cost of having
 // to manage its geometry outside the normal DOM flow.
 
+import { iconSvg, type IconName } from "../ui/icons";
 import type { PaneSpec, Uuid } from "../types";
 import type { Pane } from "../layout/Pane";
 import { t, onLangChange } from "../i18n/i18n";
@@ -65,9 +66,9 @@ export class BrowserPane implements Pane {
     const nav = document.createElement("div");
     nav.className = "browser-pane__nav";
 
-    this.backBtn = makeIconBtn("←", t("browser.back"), () => this.goBack());
-    this.fwdBtn = makeIconBtn("→", t("browser.forward"), () => this.goForward());
-    this.reloadBtn = makeIconBtn("⟳", t("browser.reload"), () => this.reload());
+    this.backBtn = makeIconBtn("arrowLeft", t("browser.back"), () => this.goBack());
+    this.fwdBtn = makeIconBtn("arrowRight", t("browser.forward"), () => this.goForward());
+    this.reloadBtn = makeIconBtn("refresh", t("browser.reload"), () => this.reload());
 
     this.urlInput = document.createElement("input");
     this.urlInput.type = "text";
@@ -82,7 +83,7 @@ export class BrowserPane implements Pane {
       }
     });
 
-    this.zoomBtn = makeIconBtn("⛶", zoomTitle(), () =>
+    this.zoomBtn = makeIconBtn("expand", zoomTitle(), () =>
       this.opts.onZoomRequested?.(),
     );
 
@@ -200,14 +201,15 @@ export class BrowserPane implements Pane {
 }
 
 function makeIconBtn(
-  icon: string,
+  icon: IconName,
   title: string,
   onClick: () => void,
 ): HTMLButtonElement {
   const btn = document.createElement("button");
   btn.type = "button";
   btn.className = "browser-pane__btn";
-  btn.textContent = icon;
+  btn.innerHTML = iconSvg(icon, 14);
+  btn.setAttribute("aria-label", title);
   btn.title = title;
   btn.addEventListener("click", (ev) => {
     ev.preventDefault();
