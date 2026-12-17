@@ -687,13 +687,24 @@ export class WorkspaceCanvas {
     const pin = !this.split && this.view().zoom !== 1;
     for (const [id, f] of this.frames) {
       if (f.wasCard || f.el.style.visibility === "hidden") continue;
-      // Shown after being hidden at zoom != 1: re-box the frame to the pinned
-      // size of its current grid (setCanvasZoom resizes no PTY).
-      if (pin && this.fs !== id) f.boxZoom = NaN;
       this.host.paneOf(id)?.scheduleFit({ pinGrid: pin && this.fs !== id });
     }
-    if (pin) this.layoutAll();
+    if (pin && !this.rebox) {
+      // Shown after being hidden at zoom != 1: re-box frames to the pinned
+      // size of their current grid (setCanvasZoom resizes no PTY). At most
+      // once per frame, since resize events call this un-debounced.
+      this.rebox = requestAnimationFrame(() => {
+        this.rebox = 0;
+        if (this.disposed || this.split || this.view().zoom === 1) return;
+        for (const [id, f] of this.frames) {
+          if (!f.wasCard && f.el.style.visibility !== "hidden" && this.fs !== id) f.boxZoom = NaN;
+        }
+        this.layoutAll();
+      });
+    }
   }
+
+  private rebox = 0;
 
   /**
    * The stored rects of `ids` changed (a swap): draw them at rect * zoom, then
@@ -1559,6 +1570,8 @@ export class WorkspaceCanvas {
   }
 
   dispose(): void {
+    if (this.rebox) cancelAnimationFrame(this.rebox);
+    this.rebox = 0;
     this.disposed = true;
     this.minimap?.dispose();
     this.minimap = null;
