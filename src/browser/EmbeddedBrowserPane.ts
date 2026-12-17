@@ -5,6 +5,7 @@
 //     stays live and its page zoom follows the canvas zoom (setCanvasLive)
 //   - Preserves correct z-order, focus, and virtual-desktop behaviour
 
+import { iconSvg, type IconName } from "../ui/icons";
 import type { PaneSpec, Uuid } from "../types";
 import type { Pane } from "../layout/Pane";
 import { api, fsApi } from "../ipc/bridge";
@@ -72,9 +73,9 @@ export class EmbeddedBrowserPane implements Pane {
     const nav = document.createElement("div");
     nav.className = "browser-pane__nav";
 
-    this.backBtn = iconBtn("←", t("browser.back"), () => this.goBack());
-    this.fwdBtn = iconBtn("→", t("browser.forward"), () => this.goForward());
-    this.reloadBtn = iconBtn("⟳", t("browser.reload"), () => this.doReload());
+    this.backBtn = iconBtn("arrowLeft", t("browser.back"), () => this.goBack());
+    this.fwdBtn = iconBtn("arrowRight", t("browser.forward"), () => this.goForward());
+    this.reloadBtn = iconBtn("refresh", t("browser.reload"), () => this.doReload());
 
     this.urlInput = document.createElement("input");
     this.urlInput.type = "text";
@@ -397,11 +398,12 @@ export class EmbeddedBrowserPane implements Pane {
   }
 }
 
-function iconBtn(icon: string, title: string, onClick: () => void): HTMLButtonElement {
+function iconBtn(icon: IconName, title: string, onClick: () => void): HTMLButtonElement {
   const btn = document.createElement("button");
   btn.type = "button";
   btn.className = "browser-pane__btn";
-  btn.textContent = icon;
+  btn.innerHTML = iconSvg(icon, 14);
+  btn.setAttribute("aria-label", title);
   btn.title = title;
   btn.addEventListener("click", (ev) => {
     ev.preventDefault();

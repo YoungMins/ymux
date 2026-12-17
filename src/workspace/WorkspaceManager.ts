@@ -3,6 +3,7 @@
 // xterm instances, so scrollback survives — the tmux semantics the user
 // explicitly asked for.
 
+import { iconSvg } from "../ui/icons";
 import { shouldResume } from "./autoResume";
 import { HiddenBuilds } from "./hiddenBuilds";
 import type {
@@ -4694,7 +4695,7 @@ export class WorkspaceManager {
     const x = document.createElement("button");
     x.type = "button";
     x.className = "app-notice__close";
-    x.textContent = "×";
+    x.innerHTML = iconSvg("close", 12);
     x.setAttribute("aria-label", t("settings.close"));
     const dismiss = (): void => {
       if (this.noticeTimer !== null) window.clearTimeout(this.noticeTimer);

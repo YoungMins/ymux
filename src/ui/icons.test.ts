@@ -20,7 +20,7 @@ describe("icons", () => {
   });
 
   it("has the icons the Settings sidebar and the panel chrome need", () => {
-    for (const n of ["gear", "user", "grid", "bell", "phone", "sparkle", "keyboard", "folder", "close", "expand"])
+    for (const n of ["gear", "user", "grid", "bell", "phone", "sparkle", "keyboard", "folder", "close", "expand", "arrowLeft", "arrowRight", "refresh", "plus", "undo"])
       expect(ICON_NAMES).toContain(n);
   });
 });
