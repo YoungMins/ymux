@@ -65,6 +65,19 @@ export function builtinCommands(manager: WorkspaceManager): CommandDef[] {
       action: () => void manager.openWorktreePane("horizontal"),
     },
     {
+      id: "pane.settings",
+      label: () => t("hotkey.title"),
+      action: () => {
+        const id = manager.activePaneId();
+        if (!id) return;
+        // The terminal pane's own ⚙ button opens the modal with that pane's
+        // hotkeys, colour and account wired up, so go through it.
+        document
+          .querySelector<HTMLElement>(`.pane[data-pane-id="${id}"] .hotkey-bar__btn--manage`)
+          ?.click();
+      },
+    },
+    {
       id: "pane.close",
       label: () => t("shortcut.close"),
       keybinding: "Ctrl+Shift+W",

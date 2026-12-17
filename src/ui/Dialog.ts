@@ -12,11 +12,13 @@
 /// They are async where the native calls were blocking; call sites `await`.
 import { pushPopup, popPopup } from "../browser/popupBlur";
 import { t } from "../i18n/i18n";
+import { trapTab } from "./trapTab";
 
 type Resolver = (value: string | null) => void;
 
 /// The single open dialog, if any. Two dialogs at once would fight over focus
 /// and over the popup counter, and nothing in the app legitimately needs it.
+let dialogSeq = 0;
 let active: { el: HTMLElement; resolve: Resolver } | null = null;
 
 /// Close whatever is open, hand `value` to its waiter, and put focus back
@@ -53,6 +55,12 @@ export function open(
 
     const done = (v: string | null) => close(v, restore);
     const focusTarget = build(card, done);
+    // Name the dialog by its question, so a screen reader announces it.
+    const message = card.querySelector<HTMLElement>(".dialog__message");
+    if (message) {
+      message.id = `dialog-msg-${++dialogSeq}`;
+      card.setAttribute("aria-labelledby", message.id);
+    }
 
     backdrop.addEventListener("mousedown", (ev) => {
       if (ev.target === backdrop) done(null);
@@ -73,7 +81,11 @@ export function open(
       },
       true,
     );
-    card.addEventListener("keydown", (ev) => ev.stopPropagation());
+    card.addEventListener("keydown", (ev) => {
+      // Tab wraps inside the card instead of walking out into the page behind.
+      if (ev.key === "Tab") trapTab(card, ev);
+      ev.stopPropagation();
+    });
 
     document.body.appendChild(backdrop);
     pushPopup();

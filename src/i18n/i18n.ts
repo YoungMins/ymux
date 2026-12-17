@@ -6,6 +6,7 @@ import { linkStrings } from "./linkStrings";
 import { managerStrings } from "./managerStrings";
 import { canvasStrings } from "./canvasStrings";
 import { viewerStrings } from "./viewerStrings";
+import { a11yStrings } from "./a11yStrings";
 export type Lang =
   | "en" | "ko" | "ja" | "zh" | "hi" | "es"
   | "fr" | "ar" | "pt" | "ru" | "tr" | "de" | "vi";
@@ -97,6 +98,7 @@ const strings: Translations = {
   ...managerStrings,
   ...canvasStrings,
   ...viewerStrings,
+  ...a11yStrings,
   // ── Settings panel (gear icon) ─────────────────────────────────
   "settings.title": {
     en: "Settings", ko: "설정", ja: "設定",
@@ -238,7 +240,7 @@ const strings: Translations = {
   },
   "settings.syntax.hint": {
     en: "Colors used by the editor pane's syntax highlighting. Saved to theme.toml — restart ymux to see changes.",
-    ko: "편집기 창의 구문 강조에 쓰이는 색상. theme.toml에 저장되며 ymux를 다시 시작하면 반영됩니다.",
+    ko: "편집기 패널의 구문 강조에 쓰이는 색상. theme.toml에 저장되며 ymux를 다시 시작하면 반영됩니다.",
     ja: "エディターペインのシンタックスハイライトで使う色。theme.toml に保存され、ymux の再起動後に反映されます。",
     zh: "编辑器窗格语法高亮所用的颜色。保存到 theme.toml — 重启 ymux 后生效。",
     hi: "एडिटर पेन के सिंटैक्स हाइलाइटिंग में इस्तेमाल होने वाले रंग। theme.toml में सहेजे जाते हैं — बदलाव देखने के लिए ymux पुनः आरंभ करें।",
@@ -385,19 +387,19 @@ const strings: Translations = {
 
   // ── HotKey Manager ──────────────────────────────────────────────
   "hotkey.title": {
-    en: "Manage HotKeys",
-    ko: "HotKey 관리",
-    ja: "HotKey 管理",
-    zh: "管理快捷键",
-    hi: "हॉटकी प्रबंधित करें",
-    es: "Gestionar HotKeys",
-    fr: "Gérer les raccourcis",
-    ar: "إدارة الاختصارات",
-    pt: "Gerenciar HotKeys",
-    ru: "Управление горячими клавишами",
-    tr: "Kısayolları Yönet",
-    de: "HotKeys verwalten",
-    vi: "Quản lý phím tắt",
+    en: "Pane settings",
+    ko: "패널 설정",
+    ja: "ペイン設定",
+    zh: "窗格设置",
+    hi: "पेन सेटिंग्स",
+    es: "Ajustes del panel",
+    fr: "Réglages du volet",
+    ar: "إعدادات اللوحة",
+    pt: "Configurações do painel",
+    ru: "Настройки панели",
+    tr: "Bölme ayarları",
+    de: "Bereichseinstellungen",
+    vi: "Cài đặt ô",
   },
   "hotkey.hint": {
     en: "Batch mode: executes multi-line commands line by line. When disabled, sends all at once.",
@@ -533,19 +535,19 @@ const strings: Translations = {
     pt: "lote", ru: "пакет", tr: "toplu", de: "Batch", vi: "hàng loạt",
   },
   "hotkey.manage": {
-    en: "Manage HotKeys",
-    ko: "HotKey 관리",
-    ja: "HotKey 管理",
-    zh: "管理快捷键",
-    hi: "हॉटकी प्रबंधित करें",
-    es: "Gestionar HotKeys",
-    fr: "Gérer les raccourcis",
-    ar: "إدارة الاختصارات",
-    pt: "Gerenciar HotKeys",
-    ru: "Управление горячими клавишами",
-    tr: "Kısayolları Yönet",
-    de: "HotKeys verwalten",
-    vi: "Quản lý phím tắt",
+    en: "Pane settings",
+    ko: "패널 설정",
+    ja: "ペイン設定",
+    zh: "窗格设置",
+    hi: "पेन सेटिंग्स",
+    es: "Ajustes del panel",
+    fr: "Réglages du volet",
+    ar: "إعدادات اللوحة",
+    pt: "Configurações do painel",
+    ru: "Настройки панели",
+    tr: "Bölme ayarları",
+    de: "Bereichseinstellungen",
+    vi: "Cài đặt ô",
   },
   "hotkey.moveUp": {
     en: "Move up", ko: "위로 이동", ja: "上へ移動", zh: "上移",
@@ -792,7 +794,7 @@ const strings: Translations = {
   },
   "workspace.deleteConfirm": {
     en: "Delete workspace {name}? Its panes will be closed.",
-    ko: "작업공간 {name}을(를) 삭제할까요? 해당 창들이 닫힙니다.",
+    ko: "작업공간 {name}을(를) 삭제할까요? 해당 패널들이 닫힙니다.",
     ja: "ワークスペース {name} を削除しますか？そのペインは閉じられます。",
     zh: "删除工作区 {name}？其窗格将被关闭。",
     hi: "कार्यक्षेत्र {name} हटाएं? इसके पैन बंद हो जाएंगे।",
@@ -1204,7 +1206,7 @@ const strings: Translations = {
   },
   "shortcut.close": {
     en: "Close focused pane",
-    ko: "포커스된 창 닫기",
+    ko: "포커스된 패널 닫기",
     ja: "フォーカスしているペインを閉じる",
     zh: "关闭焦点窗格",
     hi: "फ़ोकस किए गए पैन को बंद करें",
@@ -1234,7 +1236,7 @@ const strings: Translations = {
   },
   "shortcut.nextPane": {
     en: "Focus next pane",
-    ko: "다음 창으로 포커스 이동",
+    ko: "다음 패널로 포커스 이동",
     ja: "次のペインにフォーカス",
     zh: "聚焦到下一个窗格",
     hi: "अगले पैन पर फ़ोकस",
@@ -1249,7 +1251,7 @@ const strings: Translations = {
   },
   "shortcut.prevPane": {
     en: "Focus previous pane",
-    ko: "이전 창으로 포커스 이동",
+    ko: "이전 패널로 포커스 이동",
     ja: "前のペインにフォーカス",
     zh: "聚焦到上一个窗格",
     hi: "पिछले पैन पर फ़ोकस",
@@ -1339,7 +1341,7 @@ const strings: Translations = {
   },
   "shortcut.inboxNext": {
     en: "Jump to next pane needing attention",
-    ko: "확인이 필요한 다음 창으로 이동",
+    ko: "확인이 필요한 다음 패널로 이동",
     ja: "対応が必要な次のペインへ移動",
     zh: "跳转到下一个需要处理的窗格",
     hi: "ध्यान चाहने वाले अगले पैन पर जाएँ",
@@ -1425,7 +1427,7 @@ const strings: Translations = {
   },
   "pane.closeAgent": {
     en: "Close pane running {agent}?",
-    ko: "{agent}이(가) 실행 중인 창을 닫을까요?",
+    ko: "{agent}이(가) 실행 중인 패널을 닫을까요?",
     ja: "{agent} が動作中のペインを閉じますか?",
     zh: "关闭正在运行 {agent} 的窗格?",
     hi: "{agent} चला रहे पैन को बंद करें?",
@@ -1440,7 +1442,7 @@ const strings: Translations = {
   },
   "pane.closeQueued": {
     en: "Close this pane? Its {n} queued prompt(s) will be discarded; a reopened pane does not get its queue back.",
-    ko: "이 창을 닫을까요? 대기 중인 프롬프트 {n}개가 삭제되며, 다시 열어도 대기열은 복원되지 않습니다.",
+    ko: "이 패널을 닫을까요? 대기 중인 프롬프트 {n}개가 삭제되며, 다시 열어도 대기열은 복원되지 않습니다.",
     ja: "このペインを閉じますか? 待機中のプロンプト {n} 件は破棄され、再度開いても待機列は戻りません。",
     zh: "关闭此窗格？其 {n} 条排队提示词将被丢弃，重新打开的窗格不会恢复队列。",
     hi: "इस पैन को बंद करें? कतार के {n} प्रॉम्प्ट हटा दिए जाएँगे; दोबारा खोलने पर कतार वापस नहीं मिलेगी।",
@@ -1515,7 +1517,7 @@ const strings: Translations = {
   },
   "shortcut.reopenPane": {
     en: "Reopen closed pane",
-    ko: "닫은 창 다시 열기",
+    ko: "닫은 패널 다시 열기",
     ja: "閉じたペインを再度開く",
     zh: "重新打开已关闭的窗格",
     hi: "बंद किया पैन फिर खोलें",
@@ -1530,7 +1532,7 @@ const strings: Translations = {
   },
   "pane.reopenNone": {
     en: "No recently closed pane to reopen",
-    ko: "다시 열 수 있는 최근에 닫은 창이 없습니다",
+    ko: "다시 열 수 있는 최근에 닫은 패널이 없습니다",
     ja: "再度開ける最近閉じたペインはありません",
     zh: "没有可重新打开的最近关闭的窗格",
     hi: "फिर खोलने के लिए हाल में बंद कोई पैन नहीं है",
@@ -1590,7 +1592,7 @@ const strings: Translations = {
   },
   "queue.noAgent": {
     en: "No agent is running in this pane. Prompts wait until one is, then go out one per finished turn.",
-    ko: "이 창에서 실행 중인 에이전트가 없습니다. 에이전트가 실행되면 턴이 끝날 때마다 하나씩 전송됩니다.",
+    ko: "이 패널에서 실행 중인 에이전트가 없습니다. 에이전트가 실행되면 턴이 끝날 때마다 하나씩 전송됩니다.",
     ja: "このペインではエージェントが動いていません。エージェントが起動すると、ターン終了ごとに 1 件ずつ送信されます。",
     zh: "此窗格中没有运行的代理。代理运行后，每完成一轮发送一条。",
     hi: "इस पैन में कोई एजेंट नहीं चल रहा। एजेंट चलने पर हर टर्न खत्म होने पर एक भेजा जाएगा।",
@@ -1740,7 +1742,7 @@ const strings: Translations = {
   },
   "queue.notSent": {
     en: "Queued prompt pasted into {pane} but not submitted: press Enter there",
-    ko: "대기 중이던 프롬프트를 {pane}에 붙여넣었지만 전송되지 않았습니다. 해당 창에서 Enter를 누르세요",
+    ko: "대기 중이던 프롬프트를 {pane}에 붙여넣었지만 전송되지 않았습니다. 해당 패널에서 Enter를 누르세요",
     ja: "待機中のプロンプトを {pane} に貼り付けましたが送信されていません。そこで Enter を押してください",
     zh: "已将排队的提示词粘贴到 {pane}，但未提交：请在该窗格按 Enter",
     hi: "कतार का प्रॉम्प्ट {pane} में पेस्ट हुआ पर सबमिट नहीं हुआ: वहाँ Enter दबाएँ",
@@ -1770,7 +1772,7 @@ const strings: Translations = {
   },
   "shortcut.broadcast": {
     en: "Broadcast input to panes",
-    ko: "입력을 여러 창에 동시 전송",
+    ko: "입력을 여러 패널에 동시 전송",
     ja: "入力を複数のペインに同時送信",
     zh: "向多个窗格广播输入",
     hi: "इनपुट को कई पैन में प्रसारित करें",
@@ -1995,7 +1997,7 @@ const strings: Translations = {
   },
   "shortcut.rename": {
     en: "Rename focused pane",
-    ko: "포커스된 창 이름 변경",
+    ko: "포커스된 패널 이름 변경",
     ja: "フォーカスしているペインの名前を変更",
     zh: "重命名焦点窗格",
     hi: "फ़ोकस किए गए पैन का नाम बदलें",
@@ -2297,7 +2299,7 @@ const strings: Translations = {
     ru: "Файлы здесь", tr: "Buradaki dosyalar", de: "Dateien hier", vi: "Tệp tại đây",
   },
   "files.splitCommand": {
-    en: "Split: files pane", ko: "분할: 파일 창", ja: "分割: ファイルペイン",
+    en: "Split: files pane", ko: "분할: 파일 패널", ja: "分割: ファイルペイン",
     zh: "拆分：文件窗格", hi: "विभाजित करें: फ़ाइल पेन", es: "Dividir: panel de archivos",
     fr: "Diviser : volet de fichiers", ar: "تقسيم: لوحة الملفات", pt: "Dividir: painel de arquivos",
     ru: "Разделить: панель файлов", tr: "Böl: dosya bölmesi", de: "Teilen: Dateibereich", vi: "Chia: ô tệp",
@@ -2833,7 +2835,7 @@ const strings: Translations = {
     vi: "Đã nhập {n} ghi chú vào {target}. Nhấn Enter ở đó để gửi.",
   },
   "diff.unsent": {
-    en: "Typed {n} comments into {target}, but Enter was held back because the agent changed. Check the pane and press Enter.", ko: "의견 {n}개를 {target}에 입력했지만 에이전트 상태가 바뀌어 Enter를 누르지 않았습니다. 창을 확인하고 Enter를 누르세요.", ja: "{n} 件のコメントを {target} に入力しましたが、エージェントの状態が変わったため Enter を押していません。ペインを確認して Enter を押してください。", zh: "已将 {n} 条评论输入到 {target},但智能体状态发生变化,未按回车。请检查该窗格并按回车。",
+    en: "Typed {n} comments into {target}, but Enter was held back because the agent changed. Check the pane and press Enter.", ko: "의견 {n}개를 {target}에 입력했지만 에이전트 상태가 바뀌어 Enter를 누르지 않았습니다. 패널을 확인하고 Enter를 누르세요.", ja: "{n} 件のコメントを {target} に入力しましたが、エージェントの状態が変わったため Enter を押していません。ペインを確認して Enter を押してください。", zh: "已将 {n} 条评论输入到 {target},但智能体状态发生变化,未按回车。请检查该窗格并按回车。",
     hi: "{n} टिप्पणियाँ {target} में लिखी गईं, पर एजेंट बदल जाने से Enter नहीं दबाया गया। पेन जाँचें और Enter दबाएँ।", es: "Se escribieron {n} comentarios en {target}, pero no se pulsó Intro porque el agente cambió. Revisa el panel y pulsa Intro.", fr: "{n} commentaires saisis dans {target}, mais Entrée n’a pas été envoyée car l’agent a changé. Vérifiez le volet et appuyez sur Entrée.", ar: "كُتبت {n} تعليقات في {target} لكن لم يُضغط Enter لأن الوكيل تغيّر. تحقق من اللوحة واضغط Enter.",
     pt: "{n} comentários digitados em {target}, mas o Enter não foi pressionado porque o agente mudou. Verifique o painel e pressione Enter.", ru: "Введено комментариев: {n} → {target}, но Enter не нажат: агент изменился. Проверьте панель и нажмите Enter.", tr: "{n} yorum {target} içine yazıldı ancak ajan değiştiği için Enter’a basılmadı. Bölmeyi kontrol edip Enter’a basın.", de: "{n} Kommentare in {target} eingetippt, Enter wurde aber nicht gedrückt, weil sich der Agent geändert hat. Prüfe das Pane und drücke Enter.",
     vi: "Đã nhập {n} ghi chú vào {target} nhưng chưa nhấn Enter vì agent đã thay đổi. Hãy kiểm tra pane rồi nhấn Enter.",
@@ -3292,7 +3294,7 @@ const strings: Translations = {
   },
   // ── Editor pane (src/editor/EditorPane.ts) ─────────────────────
   "editor.split": {
-    en: "Split: editor pane", ko: "분할: 편집기 창", ja: "分割: エディターペイン",
+    en: "Split: editor pane", ko: "분할: 편집기 패널", ja: "分割: エディターペイン",
     zh: "拆分：编辑器窗格", hi: "विभाजित करें: एडिटर पेन", es: "Dividir: panel de editor",
     fr: "Diviser : volet éditeur", ar: "تقسيم: لوحة المحرر", pt: "Dividir: painel de editor",
     ru: "Разделить: панель редактора", tr: "Böl: düzenleyici bölmesi", de: "Teilen: Editor-Bereich", vi: "Chia: ô trình soạn thảo",
@@ -3401,7 +3403,7 @@ const strings: Translations = {
   },
   "editor.notText": {
     en: "This file isn't UTF-8 text, so it can't be edited here. Open it with its default app from the files pane.",
-    ko: "UTF-8 텍스트 파일이 아니라서 여기서 편집할 수 없습니다. 파일 창에서 기본 앱으로 여세요.",
+    ko: "UTF-8 텍스트 파일이 아니라서 여기서 편집할 수 없습니다. 파일 패널에서 기본 앱으로 여세요.",
     ja: "UTF-8 テキストではないため、ここでは編集できません。ファイルペインから既定のアプリで開いてください。",
     zh: "此文件不是 UTF-8 文本，无法在此编辑。请从文件窗格用默认应用打开。",
     hi: "यह फ़ाइल UTF-8 टेक्स्ट नहीं है, इसलिए यहाँ संपादित नहीं हो सकती। फ़ाइल पेन से इसे डिफ़ॉल्ट ऐप में खोलें।",
@@ -3572,7 +3574,7 @@ const strings: Translations = {
   },
   "editor.draftRescue": {
     en: "Unsaved edits to {name} from an earlier session were recovered, but they can't be put back into this pane. Save them to a file to keep them.",
-    ko: "이전 세션에서 저장하지 않은 {name}의 편집 내용을 복구했지만 이 창에 되돌릴 수 없습니다. 보존하려면 파일로 저장하세요.",
+    ko: "이전 세션에서 저장하지 않은 {name}의 편집 내용을 복구했지만 이 패널에 되돌릴 수 없습니다. 보존하려면 파일로 저장하세요.",
     ja: "前回のセッションの {name} への未保存の編集を回復しましたが、このペインには戻せません。残すにはファイルに保存してください。",
     zh: "已恢复上次会话中对 {name} 未保存的编辑，但无法放回此窗格。请将其保存到文件以保留。",
     hi: "पिछले सत्र के {name} के बिना सहेजे संपादन पुनर्प्राप्त हुए, पर उन्हें इस पेन में वापस नहीं रखा जा सकता। उन्हें रखने के लिए किसी फ़ाइल में सहेजें।",
@@ -3667,13 +3669,13 @@ const strings: Translations = {
     ru: "Обычный текст", tr: "Düz metin", de: "Nur Text", vi: "Văn bản thuần",
   },
   "shortcut.save": {
-    en: "Save the file (editor pane)", ko: "파일 저장 (편집기 창)", ja: "ファイルを保存 (エディターペイン)",
+    en: "Save the file (editor pane)", ko: "파일 저장 (편집기 패널)", ja: "ファイルを保存 (エディターペイン)",
     zh: "保存文件（编辑器窗格）", hi: "फ़ाइल सहेजें (एडिटर पेन)", es: "Guardar el archivo (panel de editor)",
     fr: "Enregistrer le fichier (volet éditeur)", ar: "حفظ الملف (لوحة المحرر)", pt: "Salvar o arquivo (painel de editor)",
     ru: "Сохранить файл (панель редактора)", tr: "Dosyayı kaydet (düzenleyici bölmesi)", de: "Datei speichern (Editor-Bereich)", vi: "Lưu tệp (ô trình soạn thảo)",
   },
   "shortcut.gotoLine": {
-    en: "Go to line (editor pane)", ko: "줄로 이동 (편집기 창)", ja: "行へ移動 (エディターペイン)",
+    en: "Go to line (editor pane)", ko: "줄로 이동 (편집기 패널)", ja: "行へ移動 (エディターペイン)",
     zh: "转到行（编辑器窗格）", hi: "पंक्ति पर जाएँ (एडिटर पेन)", es: "Ir a la línea (panel de editor)",
     fr: "Aller à la ligne (volet éditeur)", ar: "الانتقال إلى سطر (لوحة المحرر)", pt: "Ir para a linha (painel de editor)",
     ru: "Перейти к строке (панель редактора)", tr: "Satıra git (düzenleyici bölmesi)", de: "Gehe zu Zeile (Editor-Bereich)", vi: "Đi tới dòng (ô trình soạn thảo)",
@@ -3738,10 +3740,10 @@ const strings: Translations = {
   },
   // ── "+" launcher (top bar) ──────────────────────────────────────
   "launcher.button": {
-    en: "New tab: agent, shell or pane", ko: "새 탭: 에이전트, 셸 또는 창", ja: "新しいタブ: エージェント・シェル・ペイン",
-    zh: "新建标签：智能体、Shell 或窗格", hi: "नया टैब: एजेंट, शेल या पेन", es: "Nueva pestaña: agente, shell o panel",
-    fr: "Nouvel onglet : agent, shell ou volet", ar: "علامة تبويب جديدة: وكيل أو صدفة أو لوحة", pt: "Nova aba: agente, shell ou painel",
-    ru: "Новая вкладка: агент, оболочка или панель", tr: "Yeni sekme: ajan, kabuk veya bölme", de: "Neuer Tab: Agent, Shell oder Bereich", vi: "Thẻ mới: agent, shell hoặc ô",
+    en: "New panel: agent, terminal, files…", ko: "새 패널: 에이전트, 터미널, 파일…", ja: "新しいペイン: エージェント・ターミナル・ファイル…",
+    zh: "新建窗格：智能体、终端、文件…", hi: "नया पेन: एजेंट, टर्मिनल, फ़ाइलें…", es: "Nuevo panel: agente, terminal, archivos…",
+    fr: "Nouveau volet : agent, terminal, fichiers…", ar: "لوحة جديدة: وكيل أو طرفية أو ملفات…", pt: "Novo painel: agente, terminal, arquivos…",
+    ru: "Новая панель: агент, терминал, файлы…", tr: "Yeni bölme: ajan, terminal, dosyalar…", de: "Neuer Bereich: Agent, Terminal, Dateien…", vi: "Ô mới: agent, terminal, tệp…",
   },
   "launcher.agents": {
     en: "Agents", ko: "에이전트", ja: "エージェント",
@@ -3756,7 +3758,7 @@ const strings: Translations = {
     ru: "Терминал", tr: "Terminal", de: "Terminal", vi: "Terminal",
   },
   "launcher.panes": {
-    en: "Panes", ko: "창", ja: "ペイン",
+    en: "Panes", ko: "패널", ja: "ペイン",
     zh: "窗格", hi: "पेन", es: "Paneles",
     fr: "Volets", ar: "اللوحات", pt: "Painéis",
     ru: "Панели", tr: "Bölmeler", de: "Bereiche", vi: "Ô",
@@ -4065,7 +4067,7 @@ const strings: Translations = {
     ru: "отклонено (нет варианта с пометкой Recommended)", tr: "reddedildi (Recommended işaretli seçenek yok)", de: "abgelehnt (keine Option als Recommended markiert)", vi: "đã từ chối (không có lựa chọn nào được đánh dấu Recommended)",
   },
   "autoContinue.command": {
-    en: "Toggle auto-continue for this pane", ko: "이 창의 자동 계속 켜기/끄기", ja: "このペインの自動継続を切り替え",
+    en: "Toggle auto-continue for this pane", ko: "이 패널의 자동 계속 켜기/끄기", ja: "このペインの自動継続を切り替え",
     zh: "切换此窗格的自动继续", hi: "इस पेन का ऑटो-कंटिन्यू टॉगल करें", es: "Activar/desactivar continuar automáticamente en este panel",
     fr: "Activer/désactiver la continuation automatique pour ce volet", ar: "تبديل المتابعة التلقائية لهذا الجزء", pt: "Alternar continuar automaticamente neste painel",
     ru: "Переключить автопродолжение для этой панели", tr: "Bu bölme için otomatik devamı aç/kapat", de: "Automatisch fortfahren für dieses Pane umschalten", vi: "Bật/tắt tự động tiếp tục cho ô này",
@@ -4428,7 +4430,7 @@ const strings: Translations = {
     vi: "{lane}: agent chưa sẵn sàng kịp nên prompt chưa được gửi.",
   },
   "fanout.check": {
-    en: "{lane}: the prompt was sent, but the agent did not confirm it. Check the pane.", ko: "{lane}: 프롬프트를 보냈지만 에이전트가 확인하지 않았습니다. 창을 확인하세요.", ja: "{lane}: プロンプトを送信しましたが、エージェントから確認が得られませんでした。ペインを確認してください。", zh: "{lane}：提示已发送，但智能体未确认。请检查该窗格。",
+    en: "{lane}: the prompt was sent, but the agent did not confirm it. Check the pane.", ko: "{lane}: 프롬프트를 보냈지만 에이전트가 확인하지 않았습니다. 패널을 확인하세요.", ja: "{lane}: プロンプトを送信しましたが、エージェントから確認が得られませんでした。ペインを確認してください。", zh: "{lane}：提示已发送，但智能体未确认。请检查该窗格。",
     hi: "{lane}: प्रॉम्प्ट भेजा गया, पर एजेंट ने पुष्टि नहीं की। पेन जाँचें।", es: "{lane}: el prompt se envió, pero el agente no lo confirmó. Revisa el panel.", fr: "{lane} : le prompt a été envoyé, mais l’agent ne l’a pas confirmé. Vérifiez le volet.", ar: "{lane}: أُرسل الموجّه لكن الوكيل لم يؤكده. تحقق من اللوحة.",
     pt: "{lane}: o prompt foi enviado, mas o agente não o confirmou. Verifique o painel.", ru: "{lane}: промпт отправлен, но агент его не подтвердил. Проверьте панель.", tr: "{lane}: istem gönderildi ancak ajan onaylamadı. Bölmeyi kontrol edin.", de: "{lane}: Der Prompt wurde gesendet, der Agent hat ihn aber nicht bestätigt. Prüfe das Pane.",
     vi: "{lane}: đã gửi prompt nhưng agent chưa xác nhận. Hãy kiểm tra pane.",
@@ -4452,13 +4454,13 @@ const strings: Translations = {
     vi: "Sao chép prompt",
   },
   "fanout.notSent": {
-    en: "Not sent: the agent is waiting on a prompt of its own, or pasting is unavailable. Click into the pane and paste it yourself.", ko: "보내지 못함: 에이전트가 자체 확인을 기다리는 중이거나 붙여넣기를 쓸 수 없습니다. 창을 클릭해 직접 붙여넣으세요.", ja: "未送信: エージェントが自身の確認待ちか、貼り付けが使えません。ペインをクリックして自分で貼り付けてください。", zh: "未发送：智能体正在等待自身的确认，或无法粘贴。请点击该窗格后自行粘贴。",
+    en: "Not sent: the agent is waiting on a prompt of its own, or pasting is unavailable. Click into the pane and paste it yourself.", ko: "보내지 못함: 에이전트가 자체 확인을 기다리는 중이거나 붙여넣기를 쓸 수 없습니다. 패널을 클릭해 직접 붙여넣으세요.", ja: "未送信: エージェントが自身の確認待ちか、貼り付けが使えません。ペインをクリックして自分で貼り付けてください。", zh: "未发送：智能体正在等待自身的确认，或无法粘贴。请点击该窗格后自行粘贴。",
     hi: "नहीं भेजा गया: एजेंट अपने प्रॉम्प्ट की प्रतीक्षा में है या पेस्ट उपलब्ध नहीं है। पेन में क्लिक करके स्वयं पेस्ट करें।", es: "No enviado: el agente espera su propia confirmación o no se puede pegar. Haz clic en el panel y pégalo tú.", fr: "Non envoyé : l’agent attend sa propre confirmation ou le collage est indisponible. Cliquez dans le volet et collez-le vous-même.", ar: "لم يُرسل: الوكيل ينتظر تأكيدًا خاصًا به أو اللصق غير متاح. انقر داخل اللوحة والصقه بنفسك.",
     pt: "Não enviado: o agente aguarda uma confirmação própria ou a colagem não está disponível. Clique no painel e cole você mesmo.", ru: "Не отправлено: агент ждёт собственного подтверждения или вставка недоступна. Щёлкните в панели и вставьте сами.", tr: "Gönderilmedi: ajan kendi onayını bekliyor ya da yapıştırma kullanılamıyor. Bölmeye tıklayıp kendiniz yapıştırın.", de: "Nicht gesendet: Der Agent wartet auf eine eigene Bestätigung oder Einfügen ist nicht möglich. Klicke ins Pane und füge selbst ein.",
     vi: "Chưa gửi: agent đang chờ xác nhận của chính nó hoặc không dán được. Hãy nhấp vào pane và tự dán.",
   },
   "fanout.blocked": {
-    en: "{lane}: the agent is asking a question (for example, trust this folder). Answer it in that pane; the prompt is sent afterwards.", ko: "{lane}: 에이전트가 질문 중입니다(예: 이 폴더를 신뢰할지). 해당 창에서 답하세요. 프롬프트는 그 뒤에 전송됩니다.", ja: "{lane}: エージェントが確認を求めています(例: このフォルダを信頼するか)。そのペインで答えてください。プロンプトはその後に送信されます。",
+    en: "{lane}: the agent is asking a question (for example, trust this folder). Answer it in that pane; the prompt is sent afterwards.", ko: "{lane}: 에이전트가 질문 중입니다(예: 이 폴더를 신뢰할지). 해당 패널에서 답하세요. 프롬프트는 그 뒤에 전송됩니다.", ja: "{lane}: エージェントが確認を求めています(例: このフォルダを信頼するか)。そのペインで答えてください。プロンプトはその後に送信されます。",
     zh: "{lane}：智能体正在提问（例如是否信任此文件夹）。请在该窗格中回答，之后才会发送提示。", hi: "{lane}: एजेंट प्रश्न पूछ रहा है (जैसे इस फ़ोल्डर पर भरोसा करें)। उस पेन में उत्तर दें; प्रॉम्प्ट उसके बाद भेजा जाएगा।", es: "{lane}: el agente hace una pregunta (por ejemplo, confiar en esta carpeta). Respóndela en ese panel; el prompt se envía después.",
     fr: "{lane} : l’agent pose une question (par exemple, faire confiance à ce dossier). Répondez dans ce volet ; le prompt est envoyé ensuite.", ar: "{lane}: الوكيل يطرح سؤالًا (مثل الوثوق بهذا المجلد). أجب في تلك اللوحة؛ يُرسل الموجّه بعد ذلك.", pt: "{lane}: o agente está fazendo uma pergunta (por exemplo, confiar nesta pasta). Responda nesse painel; o prompt é enviado depois.",
     ru: "{lane}: агент задаёт вопрос (например, доверять ли этой папке). Ответьте в этой панели; промпт будет отправлен после этого.", tr: "{lane}: ajan bir soru soruyor (ör. bu klasöre güven). O bölmede yanıtlayın; istem ondan sonra gönderilir.", de: "{lane}: Der Agent stellt eine Frage (z. B. diesem Ordner vertrauen). Beantworte sie in diesem Pane; der Prompt wird danach gesendet.",
@@ -4471,13 +4473,13 @@ const strings: Translations = {
     vi: "Tự động nhấn Enter (khởi động agent không cần giám sát)",
   },
   "fanout.pasted": {
-    en: "{lane}: prompt typed. Press Enter in the pane to send it.", ko: "{lane}: 프롬프트를 입력했습니다. 창에서 Enter를 눌러 보내세요.", ja: "{lane}: プロンプトを入力しました。ペインで Enter を押して送信してください。", zh: "{lane}：提示已输入。请在该窗格中按回车发送。",
+    en: "{lane}: prompt typed. Press Enter in the pane to send it.", ko: "{lane}: 프롬프트를 입력했습니다. 패널에서 Enter를 눌러 보내세요.", ja: "{lane}: プロンプトを入力しました。ペインで Enter を押して送信してください。", zh: "{lane}：提示已输入。请在该窗格中按回车发送。",
     hi: "{lane}: प्रॉम्प्ट लिख दिया गया। भेजने के लिए पेन में Enter दबाएँ।", es: "{lane}: prompt escrito. Pulsa Intro en el panel para enviarlo.", fr: "{lane} : prompt saisi. Appuyez sur Entrée dans le volet pour l’envoyer.", ar: "{lane}: تمت كتابة الموجّه. اضغط Enter في اللوحة لإرساله.",
     pt: "{lane}: prompt digitado. Pressione Enter no painel para enviá-lo.", ru: "{lane}: промпт введён. Нажмите Enter в панели, чтобы отправить.", tr: "{lane}: istem yazıldı. Göndermek için bölmede Enter’a basın.", de: "{lane}: Prompt eingetippt. Drücke im Pane Enter, um ihn zu senden.",
     vi: "{lane}: đã nhập prompt. Nhấn Enter trong pane để gửi.",
   },
   "fanout.unsent": {
-    en: "{lane}: prompt typed, but Enter was held back because the agent changed. Check the pane and press Enter.", ko: "{lane}: 프롬프트를 입력했지만 에이전트 상태가 바뀌어 Enter를 누르지 않았습니다. 창을 확인하고 Enter를 누르세요.", ja: "{lane}: プロンプトを入力しましたが、エージェントの状態が変わったため Enter を押していません。ペインを確認して Enter を押してください。", zh: "{lane}：提示已输入，但智能体状态发生变化，未按回车。请检查该窗格并按回车。",
+    en: "{lane}: prompt typed, but Enter was held back because the agent changed. Check the pane and press Enter.", ko: "{lane}: 프롬프트를 입력했지만 에이전트 상태가 바뀌어 Enter를 누르지 않았습니다. 패널을 확인하고 Enter를 누르세요.", ja: "{lane}: プロンプトを入力しましたが、エージェントの状態が変わったため Enter を押していません。ペインを確認して Enter を押してください。", zh: "{lane}：提示已输入，但智能体状态发生变化，未按回车。请检查该窗格并按回车。",
     hi: "{lane}: प्रॉम्प्ट लिखा गया, पर एजेंट बदल जाने से Enter नहीं दबाया गया। पेन जाँचें और Enter दबाएँ।", es: "{lane}: prompt escrito, pero no se pulsó Intro porque el agente cambió. Revisa el panel y pulsa Intro.", fr: "{lane} : prompt saisi, mais Entrée n’a pas été envoyée car l’agent a changé. Vérifiez le volet et appuyez sur Entrée.", ar: "{lane}: كُتب الموجّه لكن لم يُضغط Enter لأن الوكيل تغيّر. تحقق من اللوحة واضغط Enter.",
     pt: "{lane}: prompt digitado, mas o Enter não foi pressionado porque o agente mudou. Verifique o painel e pressione Enter.", ru: "{lane}: промпт введён, но Enter не нажат: агент изменился. Проверьте панель и нажмите Enter.", tr: "{lane}: istem yazıldı ancak ajan değiştiği için Enter’a basılmadı. Bölmeyi kontrol edip Enter’a basın.", de: "{lane}: Prompt eingetippt, Enter wurde aber nicht gedrückt, weil sich der Agent geändert hat. Prüfe das Pane und drücke Enter.",
     vi: "{lane}: đã nhập prompt nhưng chưa nhấn Enter vì agent đã thay đổi. Hãy kiểm tra pane rồi nhấn Enter.",
@@ -4489,7 +4491,7 @@ const strings: Translations = {
     vi: "Nhấn Enter",
   },
   "fanout.placeFailed": {
-    en: "The lane panes could not be placed. Their worktrees were created:\n{lanes}", ko: "레인 창을 배치하지 못했습니다. 워크트리는 만들어졌습니다:\n{lanes}", ja: "レーンのペインを配置できませんでした。ワークツリーは作成済みです:\n{lanes}", zh: "无法放置通道窗格。工作树已创建:\n{lanes}",
+    en: "The lane panes could not be placed. Their worktrees were created:\n{lanes}", ko: "레인 패널을 배치하지 못했습니다. 워크트리는 만들어졌습니다:\n{lanes}", ja: "レーンのペインを配置できませんでした。ワークツリーは作成済みです:\n{lanes}", zh: "无法放置通道窗格。工作树已创建:\n{lanes}",
     hi: "लेन पेन रखे नहीं जा सके। वर्कट्री बन चुके हैं:\n{lanes}", es: "No se pudieron colocar los paneles de los carriles. Los worktrees se crearon:\n{lanes}", fr: "Les volets des voies n’ont pas pu être placés. Les worktrees ont été créés :\n{lanes}", ar: "تعذّر وضع لوحات المسارات. أُنشئت أشجار العمل:\n{lanes}",
     pt: "Não foi possível posicionar os painéis das pistas. Os worktrees foram criados:\n{lanes}", ru: "Не удалось разместить панели дорожек. Рабочие деревья созданы:\n{lanes}", tr: "Şerit bölmeleri yerleştirilemedi. Çalışma ağaçları oluşturuldu:\n{lanes}", de: "Die Lane-Panes konnten nicht platziert werden. Die Worktrees wurden erstellt:\n{lanes}",
     vi: "Không đặt được các pane của lane. Các worktree đã được tạo:\n{lanes}",
@@ -4523,7 +4525,7 @@ const strings: Translations = {
     vi: "Kho này không có lane fan-out nào.",
   },
   "fanoutCmp.noPane": {
-    en: "no pane open", ko: "열린 창 없음", ja: "開いているペインなし",
+    en: "no pane open", ko: "열린 패널 없음", ja: "開いているペインなし",
     zh: "没有打开的窗格", hi: "कोई पेन खुला नहीं", es: "ningún panel abierto",
     fr: "aucun volet ouvert", ar: "لا توجد لوحة مفتوحة", pt: "nenhum painel aberto",
     ru: "нет открытой панели", tr: "açık bölme yok", de: "kein Pane offen",
@@ -4558,7 +4560,7 @@ const strings: Translations = {
     vi: "Xem xét",
   },
   "fanoutCmp.focus": {
-    en: "Focus pane", ko: "창으로 이동", ja: "ペインへ移動",
+    en: "Focus pane", ko: "패널로 이동", ja: "ペインへ移動",
     zh: "聚焦窗格", hi: "पेन पर जाएँ", es: "Ir al panel",
     fr: "Aller au volet", ar: "التركيز على اللوحة", pt: "Ir ao painel",
     ru: "К панели", tr: "Bölmeye git", de: "Zum Pane",
@@ -4640,14 +4642,14 @@ const strings: Translations = {
     vi: "Terminal đó chưa sẵn sàng để nhập (bracketed paste đang tắt). Chưa nhập gì.",
   },
   "fanoutCmp.commitAsked": {
-    en: "Typed a commit request into the agent's input. Press Enter in its pane to send it.", ko: "에이전트 입력란에 커밋 요청을 입력했습니다. 해당 창에서 Enter를 눌러 보내세요.", ja: "エージェントの入力欄にコミット依頼を入力しました。そのペインで Enter を押して送信してください。",
+    en: "Typed a commit request into the agent's input. Press Enter in its pane to send it.", ko: "에이전트 입력란에 커밋 요청을 입력했습니다. 해당 패널에서 Enter를 눌러 보내세요.", ja: "エージェントの入力欄にコミット依頼を入力しました。そのペインで Enter を押して送信してください。",
     zh: "已在智能体输入框中输入提交请求。请在该窗格按 Enter 发送。", hi: "एजेंट के इनपुट में कमिट अनुरोध टाइप किया गया। भेजने के लिए उस पेन में Enter दबाएँ।", es: "Se escribió una petición de commit en la entrada del agente. Pulsa Enter en su panel para enviarla.",
     fr: "Une demande de commit a été saisie dans l’entrée de l’agent. Appuyez sur Entrée dans son volet pour l’envoyer.", ar: "كُتب طلب إيداع في مدخل الوكيل. اضغط Enter في لوحته لإرساله.", pt: "Um pedido de commit foi digitado na entrada do agente. Pressione Enter no painel dele para enviar.",
     ru: "Запрос на коммит введён в поле агента. Нажмите Enter в его панели, чтобы отправить.", tr: "Ajanın girişine bir commit isteği yazıldı. Göndermek için bölmesinde Enter'a basın.", de: "Eine Commit-Anfrage wurde in die Eingabe des Agenten getippt. Drücke in seinem Pane Enter zum Senden.",
     vi: "Đã gõ yêu cầu commit vào ô nhập của agent. Nhấn Enter trong pane của nó để gửi.",
   },
   "fanoutCmp.commitNotSent": {
-    en: "Could not reach the agent (no agent pane, or it is waiting on a dialog).", ko: "에이전트에 보내지 못했습니다(에이전트 창이 없거나 질문 대기 중).", ja: "エージェントに届きませんでした(エージェントのペインがないか、確認待ちです)。",
+    en: "Could not reach the agent (no agent pane, or it is waiting on a dialog).", ko: "에이전트에 보내지 못했습니다(에이전트 패널이 없거나 질문 대기 중).", ja: "エージェントに届きませんでした(エージェントのペインがないか、確認待ちです)。",
     zh: "无法联系智能体（没有智能体窗格，或它正在等待回答）。", hi: "एजेंट तक नहीं पहुँचा जा सका (एजेंट पेन नहीं है या वह उत्तर की प्रतीक्षा में है)।", es: "No se pudo contactar al agente (no hay panel de agente o espera una respuesta).",
     fr: "Impossible de joindre l’agent (aucun volet d’agent, ou il attend une réponse).", ar: "تعذّر الوصول إلى الوكيل (لا توجد لوحة وكيل أو أنه ينتظر ردًا).", pt: "Não foi possível alcançar o agente (sem painel de agente ou aguardando uma resposta).",
     ru: "Не удалось связаться с агентом (нет панели агента или он ждёт ответа).", tr: "Ajana ulaşılamadı (ajan bölmesi yok ya da yanıt bekliyor).", de: "Agent nicht erreichbar (kein Agent-Pane oder er wartet auf eine Antwort).",

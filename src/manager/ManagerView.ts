@@ -7,7 +7,8 @@ import "./manager.css";
 import { errorKind, managerApi } from "../ipc/bridge";
 import { onLangChange, t } from "../i18n/i18n";
 import type { WorkspaceManager } from "../workspace/WorkspaceManager";
-import { appendPage, emptyChat, parseReply, type ChatReply, type ChatState, type Entry } from "./chatModel";
+import { announce, clipForSpeech } from "../a11y/announcer";
+import { appendPage, emptyChat, newAssistantReplies, parseReply, type ChatReply, type ChatState, type Entry } from "./chatModel";
 import { startManager, stopManager } from "./managerWiring";
 
 /// Never poll faster than this while visible and running.
@@ -245,6 +246,11 @@ export class ManagerView {
     const nearBottom = this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight < 40;
     const next = appendPage(this.state, reply, dir);
     const changed = next.rev !== this.state.rev;
+    if (dir === "tail") {
+      for (const text of newAssistantReplies(this.state.entries, next.entries)) {
+        announce(fill(t("a11y.live.managerReply"), { text: clipForSpeech(text) }));
+      }
+    }
     this.state = next;
     if (changed) {
       this.renderEntries();

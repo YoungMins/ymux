@@ -90,6 +90,7 @@ export class HotKeyBar {
     manage.className = "hotkey-bar__btn hotkey-bar__btn--manage";
     manage.textContent = "⚙";
     manage.title = t("hotkey.manage");
+    manage.setAttribute("aria-label", t("hotkey.manage"));
     manage.addEventListener("click", (ev) => {
       ev.preventDefault();
       openHotKeyManager(

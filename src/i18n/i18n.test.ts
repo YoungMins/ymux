@@ -119,4 +119,20 @@ describe("no hard-coded shortcuts in translations", () => {
       expect(translationGaps(k)).toEqual([]);
     }
   });
+  it("has the accessibility strings in all 13 languages", () => {
+    for (const p of ["palette.title", "settings.general.aboutText", "diff.binShort", "hotkey.", "a11y.live."]) {
+      expect(translationGaps(p)).toEqual([]);
+    }
+    expect(t("hotkey.title")).toBe("Pane settings");
+    expect(t("launcher.button")).toBe("New panel: agent, terminal, files…");
+  });
+
+  it("never calls a Korean panel a window (창)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { fileURLToPath } = await import("node:url");
+    for (const f of ["i18n.ts", "quotaStrings.ts", "a11yStrings.ts"]) {
+      const src = readFileSync(fileURLToPath(new URL(`./${f}`, import.meta.url)), "utf8");
+      expect(src.match(/창/g)?.length ?? 0).toBe(0);
+    }
+  });
 });

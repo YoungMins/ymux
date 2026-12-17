@@ -1,5 +1,6 @@
 import type { HotKeyDef } from "../types";
 import { t } from "../i18n/i18n";
+import { trapTab } from "../ui/trapTab";
 import { pushPopup, popPopup } from "../browser/popupBlur";
 import { ACCOUNT_NONE, getAccounts } from "../accounts/accountModel";
 import { isAutoContinue } from "../autocontinue/model";
@@ -23,6 +24,15 @@ export function openHotKeyManager(
 
   const modal = document.createElement("div");
   modal.className = "help-modal hotkey-modal";
+  modal.setAttribute("role", "dialog");
+  modal.setAttribute("aria-modal", "true");
+  modal.setAttribute("aria-labelledby", "hotkey-modal-title");
+  const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+  const modalTitle = document.createElement("h2");
+  modalTitle.id = "hotkey-modal-title";
+  modalTitle.textContent = t("hotkey.title");
+  modal.appendChild(modalTitle);
 
   // ── Background Color Section ──
   const colorTitle = document.createElement("h2");
@@ -148,7 +158,7 @@ export function openHotKeyManager(
 
   // ── HotKey Section ──
   const title = document.createElement("h2");
-  title.textContent = t("hotkey.title");
+  title.textContent = t("hotkey.section");
   modal.appendChild(title);
 
   const hint = document.createElement("p");
@@ -206,12 +216,14 @@ export function openHotKeyManager(
   document.body.appendChild(backdrop);
   backdrop.classList.add("help-backdrop--visible");
   modal.classList.add("help-modal--visible");
+  modal.querySelector<HTMLElement>("input, button, select")?.focus();
 
   backdrop.addEventListener("click", (ev) => {
     if (ev.target === backdrop) close();
   });
   const onKey = (ev: KeyboardEvent) => {
     if (ev.key === "Escape") close();
+    else if (ev.key === "Tab") trapTab(modal, ev);
   };
   window.addEventListener("keydown", onKey);
 
@@ -221,6 +233,7 @@ export function openHotKeyManager(
     popPopup();
     window.removeEventListener("keydown", onKey);
     backdrop.remove();
+    if (opener?.isConnected) opener.focus();
   }
 
   function renderList(): void {

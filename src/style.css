@@ -6,7 +6,7 @@
   --bg-alt: #111820;
   --bg-hover: #1a2230;
   --fg: #d6deeb;
-  --fg-muted: #6a7a8a;
+  --fg-muted: #7d8d9d;
   --accent: #7fdbca;
   --border: #1e2a38;
   --status-ok: #7fdbca;
@@ -24,6 +24,21 @@
   --status-done-bg: rgba(34, 197, 94, 0.46);
   --status-attention-bg: rgba(245, 158, 11, 0.3);
   --status-attention-bg-strong: rgba(245, 158, 11, 0.8);
+}
+
+/* Keyboard focus is always visible (WCAG 2.4.7). Mouse clicks do not match
+   :focus-visible on buttons; text fields keep their own focus border and say
+   so with `outline: none` in their own rule. xterm's hidden textarea and
+   CodeMirror's content draw their own caret/selection, so they opt out. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.xterm-helper-textarea:focus-visible,
+.xterm textarea:focus-visible,
+.cm-editor .cm-content:focus-visible,
+.cm-editor.cm-focused {
+  outline: none;
 }
 
 html,
@@ -117,7 +132,6 @@ body,
   border-radius: 4px;
   padding: 2px 6px;
   font-size: 12px;
-  outline: none;
 }
 
 .workspace-host {
@@ -665,7 +679,8 @@ body,
 
 .hotkey-bar__btn--manage {
   margin-left: auto;
-  width: 22px;
+  width: 24px;
+  min-height: 24px;
   padding: 2px 0;
   text-align: center;
 }
@@ -739,8 +754,8 @@ body,
 }
 
 .hotkey-modal__row-btn {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   background: transparent;
   color: var(--fg-muted);
   border: 1px solid var(--border);
@@ -807,8 +822,8 @@ body,
   color: var(--fg-muted);
   border: 1px solid var(--border);
   border-radius: 4px;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   cursor: pointer;
   font-size: 12px;
   padding: 0;
@@ -923,7 +938,6 @@ body,
   padding: 2px 6px;
   font-size: 12px;
   font-family: var(--font-mono);
-  outline: none;
 }
 
 .search-bar__btn {
@@ -1235,7 +1249,6 @@ body,
   padding: 9px 12px;
   border-radius: 4px;
   cursor: pointer;
-  outline: none;
 }
 .settings-modal__section-btn:hover {
   background: var(--bg-hover);
@@ -1358,7 +1371,6 @@ body,
   font-size: 13px;
   padding: 7px 16px;
   cursor: pointer;
-  outline: none;
 }
 .settings-btn:hover {
   border-color: var(--accent);
@@ -1434,15 +1446,31 @@ body,
   white-space: nowrap;
 }
 
-.context-menu__item:hover:not(:disabled) {
+.context-menu__item:hover:not(.is-disabled),
+.context-menu__item:focus-visible:not(.is-disabled) {
   background: var(--bg-hover);
   color: var(--accent);
 }
 
-.context-menu__item:disabled {
+.context-menu__item.is-disabled {
   color: var(--fg-muted);
   opacity: 0.5;
   cursor: default;
+}
+
+/* A row that carries state keeps a fixed gutter so labels line up whether or
+   not it is the current one; the mark is drawn here, not typed into the label. */
+.context-menu__item[role="menuitemradio"]::before,
+.context-menu__item[role="menuitemcheckbox"]::before {
+  content: "";
+  display: inline-block;
+  width: 1.4em;
+}
+.context-menu__item[role="menuitemradio"][aria-checked="true"]::before {
+  content: "●";
+}
+.context-menu__item[role="menuitemcheckbox"][aria-checked="true"]::before {
+  content: "✓";
 }
 
 .context-menu__separator {
@@ -1650,7 +1678,6 @@ body,
   font-family: inherit;
   font-size: 12px;
   font-weight: 600;
-  outline: none;
   box-sizing: border-box;
   user-select: text;
 }
@@ -1767,7 +1794,7 @@ body,
   color: var(--fg-muted);
   border: 1px solid transparent;
   border-radius: 6px;
-  width: 22px;
+  width: 24px;
   height: 24px;
   padding: 0;
   display: flex;
@@ -2034,7 +2061,7 @@ body,
 /* ── Agent tree (Workspace › Pane › Agent) ────────────────────────────── */
 .workspace-panel__caret {
   flex: 0 0 auto;
-  width: 18px;
+  width: 24px;
   height: 24px;
   padding: 0;
   background: transparent;
@@ -2342,8 +2369,8 @@ body,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   background: var(--bg);
   color: var(--fg-muted);
@@ -2447,7 +2474,6 @@ body,
   border-radius: 4px;
   font-size: 12px;
   font-family: var(--font-mono);
-  outline: none;
 }
 
 .files__main {
@@ -2473,7 +2499,6 @@ body,
   min-width: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  outline: none;
 }
 
 .files__spacer {
@@ -2976,7 +3001,6 @@ body,
   font-size: 14px;
   line-height: 1.6;
   overflow-wrap: break-word;
-  outline: none;
 }
 
 .editor__preview[hidden] {
@@ -3262,7 +3286,6 @@ body,
   min-width: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  outline: none;
 }
 
 .git__row {
@@ -3956,8 +3979,8 @@ body,
 --------------------------------------------------------------------------- */
 .git__row-btn {
   margin-left: auto;
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
 }
 
 .git__row-btn svg {
@@ -4937,6 +4960,26 @@ button.toast:hover { border-color: var(--accent); }
 .canvas-link-handle--top::before { top: 100%; bottom: auto; }
 .canvas-link-handle--bottom::before { top: auto; bottom: 100%; }
 
+/* A 24 px hit area around the 14 px connector (WCAG 2.5.8). Like ::before it
+   inherits `pointer-events` from the handle, so a hidden one steals nothing. */
+.canvas-link-handle::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+
+/* Small round colour buttons of the memo: the same 24 px reach, no bigger dot. */
+.note-pane__dot,
+.note-pane__swatch {
+  position: relative;
+}
+.note-pane__dot::after,
+.note-pane__swatch::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+
 .canvas-panel--link-target { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 /* ---- Memo panels (pane_kind "note") ---- */
@@ -5034,7 +5077,7 @@ button.toast:hover { border-color: var(--accent); }
   border: 1px solid var(--border);
   border-radius: 4px;
   min-width: 26px;
-  height: 22px;
+  height: 24px;
   cursor: pointer;
   font-size: 11px;
   padding: 0 4px;
@@ -5078,4 +5121,17 @@ button.toast:hover { border-color: var(--accent); }
 .image-pane__note[hidden],
 .image-pane__img[hidden] {
   display: none;
+}
+
+/* Visually hidden, still read by screen readers (the live region). */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }

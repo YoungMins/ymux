@@ -97,7 +97,7 @@ const rows: Readonly<Record<string, readonly string[]>> = {
   ],
   dialogNote: [
     "{agent} keeps its conversations per account folder, so this one does not carry over. The running {agent} is closed and a fresh {agent} session starts in this pane under the chosen account.",
-    "{agent}은(는) 대화를 계정 폴더별로 보관하므로 현재 대화는 이어지지 않습니다. 실행 중인 {agent}을(를) 종료하고, 선택한 계정으로 이 창에서 새 {agent} 세션을 시작합니다.",
+    "{agent}은(는) 대화를 계정 폴더별로 보관하므로 현재 대화는 이어지지 않습니다. 실행 중인 {agent}을(를) 종료하고, 선택한 계정으로 이 패널에서 새 {agent} 세션을 시작합니다.",
     "{agent} は会話をアカウントのフォルダごとに保存するため、この会話は引き継がれません。実行中の {agent} を終了し、選んだアカウントでこのペインに新しい {agent} セッションを開始します。",
     "{agent} 按账户文件夹分别保存对话，因此当前对话不会延续。正在运行的 {agent} 将被关闭，并在此窗格中以所选账户启动全新的 {agent} 会话。",
     "{agent} बातचीत को खाते के फ़ोल्डर के अनुसार रखता है, इसलिए यह बातचीत आगे नहीं जाएगी। चल रहा {agent} बंद होगा और चुने हुए खाते से इस पैन में नया {agent} सत्र शुरू होगा।",
@@ -247,7 +247,7 @@ const rows: Readonly<Record<string, readonly string[]>> = {
   ],
   noLeadNow: [
     "No agent is running in this pane any more.",
-    "이 창에서 더 이상 에이전트가 실행 중이 아닙니다.",
+    "이 패널에서 더 이상 에이전트가 실행 중이 아닙니다.",
     "このペインではエージェントが動作していません。",
     "此窗格中已没有运行的代理。",
     "इस पैन में अब कोई एजेंट नहीं चल रहा है।",
@@ -262,7 +262,7 @@ const rows: Readonly<Record<string, readonly string[]>> = {
   ],
   switchFailed: [
     "Could not switch to {account}. The pane is back on its previous account; if the shell stopped, press Enter in the pane to restart it.",
-    "{account} 계정으로 전환하지 못했습니다. 창은 이전 계정으로 돌아왔습니다. 셸이 멈췄다면 창에서 Enter를 눌러 다시 시작하세요.",
+    "{account} 계정으로 전환하지 못했습니다. 패널은 이전 계정으로 돌아왔습니다. 셸이 멈췄다면 패널에서 Enter를 눌러 다시 시작하세요.",
     "{account} に切り替えられませんでした。ペインは以前のアカウントに戻っています。シェルが停止している場合は、ペインで Enter を押して再起動してください。",
     "无法切换到 {account}。窗格已恢复为之前的账户；如果 shell 已停止，请在窗格中按 Enter 重新启动。",
     "{account} पर स्विच नहीं किया जा सका। पैन अपने पिछले खाते पर लौट आया है; यदि शेल रुक गया है, तो उसे फिर शुरू करने के लिए पैन में Enter दबाएँ।",

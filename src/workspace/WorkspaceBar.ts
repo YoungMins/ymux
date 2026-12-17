@@ -12,6 +12,8 @@ import { launchableAgents } from "./agentLaunch";
 import { ACCOUNT_NONE, agentUsesAccounts } from "../accounts/accountModel";
 import { promptNewAccount } from "../accounts/createAccount";
 import { fill } from "../git/worktreeFlow";
+import { openPalette, PALETTE_SHORTCUT } from "../palette/CommandPalette";
+import { shortcutLabel } from "../platform";
 import type { PanelLaunch } from "./WorkspaceManager";
 
 const panelToggleSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>`;
@@ -135,7 +137,7 @@ function accountEntries(
   for (const a of manager.accounts) {
     const dir = agentId === "codex" ? a.codex_home : a.claude_config_dir;
     if (dir.trim() === "") continue;
-    entries.push({ label: `● ${a.name || a.id}`, onSelect: () => start(a.id) });
+    entries.push({ label: a.name || a.id, onSelect: () => start(a.id) });
   }
   entries.push("separator", {
     label: t("launcher.addAccount"),
@@ -233,6 +235,21 @@ export function mountWorkspaceBar(
   launchBtn.addEventListener("click", openLauncherSoon);
   bar.appendChild(launchBtn);
   void scanAgents();
+
+  // Command palette: the only visible way to find the commands that have no
+  // button of their own.
+  const paletteBtn = document.createElement("button");
+  paletteBtn.className = "workspace-bar__icon-btn";
+  paletteBtn.type = "button";
+  paletteBtn.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>`;
+  const refreshPaletteBtn = (): void => {
+    const label = `${t("palette.title")} (${shortcutLabel(PALETTE_SHORTCUT)})`;
+    paletteBtn.title = label;
+    paletteBtn.setAttribute("aria-label", label);
+  };
+  refreshPaletteBtn();
+  paletteBtn.addEventListener("click", () => openPalette());
+  bar.appendChild(paletteBtn);
 
   const shellPicker = document.createElement("select");
   shellPicker.className = "workspace-bar__shell";
@@ -337,6 +354,7 @@ export function mountWorkspaceBar(
     toggleBtn.setAttribute("aria-label", t("workspace.togglePanel"));
     launchBtn.title = t("launcher.button");
     launchBtn.setAttribute("aria-label", t("launcher.button"));
+    refreshPaletteBtn();
     shellPicker.title = t("workspace.shellTitle");
     browserBtn.textContent = t("workspace.addBrowser");
     browserBtn.title = t("workspace.addBrowserTitle");
