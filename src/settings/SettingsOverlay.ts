@@ -51,6 +51,16 @@ const SECTIONS: { id: SettingsSection; tKey: string; icon: IconName }[] = [
   { id: "config", tKey: "settings.section.config", icon: "folder" },
 ];
 
+/// Icon span plus the label as a text node (never markup).
+function paintSectionBtn(b: HTMLElement, sec: { tKey: string; icon: IconName }): void {
+  const ic = document.createElement("span");
+  ic.setAttribute("aria-hidden", "true");
+  ic.innerHTML = iconSvg(sec.icon, 16);
+  const label = document.createElement("span");
+  label.textContent = t(sec.tKey);
+  b.replaceChildren(ic, label);
+}
+
 export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): () => void {
   const btn = document.createElement("button");
   btn.type = "button";
@@ -112,7 +122,7 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
     const sbtn = document.createElement("button");
     sbtn.className = "settings-modal__section-btn";
     sbtn.dataset.section = sec.id;
-    sbtn.innerHTML = `<span aria-hidden="true">${iconSvg(sec.icon, 16)}</span><span>${t(sec.tKey)}</span>`;
+    paintSectionBtn(sbtn, sec);
     sbtn.addEventListener("click", () => switchSection(sec.id));
     sidebar.appendChild(sbtn);
     sectionButtons.set(sec.id, sbtn);
@@ -127,7 +137,7 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
     for (const sec of SECTIONS) {
       const b = sectionButtons.get(sec.id);
       if (!b) continue;
-      b.innerHTML = `<span aria-hidden="true">${iconSvg(sec.icon, 16)}</span><span>${t(sec.tKey)}</span>`;
+      paintSectionBtn(b, sec);
       b.classList.toggle(
         "settings-modal__section-btn--active",
         sec.id === currentSection,

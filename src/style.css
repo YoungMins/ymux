@@ -959,7 +959,8 @@ body,
 
 .hotkey-bar--empty .hotkey-bar__btn--manage {
   min-height: 0;
-  height: 18px;
+  height: 16px;
+  width: 20px;
   background: transparent;
   border-color: transparent;
 }
@@ -968,8 +969,15 @@ body,
   right: 32px;
 }
 
-.canvas-panel .pane-title {
-  min-height: 18px;
+/* One row height everywhere, so the gear fits inside it and the terminal box
+   does not move as badges come and go. */
+.pane-title {
+  min-height: 16px;
+  box-sizing: border-box;
+}
+
+.canvas-panel .pane-title--dup {
+  visibility: hidden;
 }
 
 .canvas-panel .pane-title__text {

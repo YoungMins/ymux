@@ -53,6 +53,7 @@ function renderBanner(host: HTMLElement, info: UpdateInfo): void {
   close.className = "update-banner__close";
   close.innerHTML = iconSvg("close", 12);
   close.title = t("update.dismiss");
+  close.setAttribute("aria-label", t("update.dismiss"));
   close.addEventListener("click", () => {
     try {
       localStorage.setItem(DISMISS_KEY, info.version);

@@ -836,6 +836,10 @@ export class WorkspaceCanvas {
   private fillTexts(id: Uuid, f: Frame): void {
     const title = this.host.titleOf(id);
     f.title.textContent = title;
+    // A pane whose own title row says exactly what the frame bar says (browser,
+    // files, git, ...) drops it; a different one (dirty mark, page title) stays.
+    const own = this.host.paneOf(id)?.element.querySelector<HTMLElement>(":scope > .pane-title");
+    if (own && !own.querySelector(".pane-title__text")) own.classList.toggle("pane-title--dup", own.textContent === title);
     const info = this.host.cardInfo(id);
     f.card.textContent = "";
     el("div", "canvas-panel__card-title", f.card).textContent = title;
