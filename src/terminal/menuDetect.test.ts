@@ -136,6 +136,69 @@ describe("questionForm", () => {
     expect(formSteps(rows)).toEqual({ next: true, back: true });
   });
 
+  const SEP = "─".repeat(40);
+  const Q1_21 = [
+    SEP,
+    " Ask  캡처1   캡처2   Submit",
+    "",
+    " [화면 캡처 1] PC 터미널 화면을 캡처한 뒤 아무거나 고르세요.",
+    " > 1. 강아지",
+    "        테스트용",
+    "   2. 고양이",
+    "        테스트용",
+    "   3. Type something else",
+    "",
+    " ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel",
+  ];
+  const Q2_21 = [
+    SEP,
+    " Ask  캡처1 √   캡처2   Submit",
+    "",
+    " [화면 캡처 2] 여기서도 PC 터미널 화면을 캡처한 뒤 골라 제출해 주세요.",
+    " > 1. [ ] 아침",
+    "        테스트용",
+    "   2. [ ] 점심",
+    "        테스트용",
+    "   3. [ ] 저녁",
+    "        테스트용",
+    "   4. [ ] Type something else",
+    "     Next",
+    "",
+    " ↑/↓ to navigate · ←/→ to switch · space to toggle · esc to cancel",
+  ];
+
+  it("2.1.347 single-select first question: tabs, both steps, fill row 3", () => {
+    expect(questionForm(Q1_21)).toMatchObject({ multi: false, tabs: true, review: false, onText: false });
+    expect(formSteps(Q1_21)).toEqual({ next: true, back: true });
+    expect(fillTarget(Q1_21)).toEqual({ n: 3, pointer: 1, count: 3 });
+  });
+
+  it("2.1.347 multi-select last question: tabs, both steps, no fill", () => {
+    expect(questionForm(Q2_21)).toMatchObject({ multi: true, tabs: true, onText: false });
+    expect(formSteps(Q2_21)).toEqual({ next: true, back: true });
+    expect(fillTarget(Q2_21)).toBeNull();
+  });
+
+  it("2.1.347 pointer on the free-text row offers no step", () => {
+    const rows = Q1_21.map((r) => r.replace("> 1.", "  1.").replace("  3. Type", "> 3. Type"));
+    expect(pointerOnText(rows)).toBe(true);
+    expect(formSteps(rows)).toEqual({ next: false, back: false });
+  });
+
+  it("the footer alone marks tabs; the Ask row alone needs its separator", () => {
+    const noAsk = Q1_21.filter((r) => !r.includes("Ask"));
+    expect(formSteps(noAsk)).toEqual({ next: true, back: true });
+    const bare = Q1_21.filter((r) => !r.includes("Ask") && !r.includes("to switch"));
+    expect(questionForm(bare)).toBeNull();
+    const noSep = Q1_21.slice(1).filter((r) => !r.includes("to switch"));
+    expect(questionForm(noSep)).toBeNull();
+  });
+
+  it("chat text saying Ask ... Submit is not a tab row", () => {
+    const rows = ["Ask  me  to Submit", "", "Pick one", "❯ 1. Red", "  2. Green", "  3. Type something."];
+    expect(questionForm(rows)).toBeNull();
+  });
+
   it("a permission prompt is not a form", () => {
     expect(questionForm(["Do you want to proceed?", "❯ 1. Yes", "  2. No, and tell Claude what to do differently"])).toBeNull();
   });

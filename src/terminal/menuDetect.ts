@@ -131,6 +131,14 @@ export function fillTarget(rows: readonly string[]): FillTarget | null {
 /// answered; `[ ]` / `[×]` on the legacy console) then `✔ Submit` (`√`).
 const FORM_TABS = /(?:☐|☒|\[ \]|\[×\])\s+\S.*(?:✔|√)\s+Submit\b/;
 
+/// Claude Code 2.1's tab row: `Ask  Header1 √  Header2   Submit` (the current
+/// tab is inverse video, which plain text does not carry), drawn under a
+/// full-width `─` row; `←/→ to switch` in the footer shows only with tabs.
+/// The tab row alone is not trusted (chat text can say "Ask ... Submit").
+const FORM_TABS_21 = /^Ask\s+\S.*\S\s+Submit$/;
+const SEPARATOR = /^[─━═]{8,}$/;
+const FORM_FOOTER_SWITCH = /←\s*\/?\s*→\s+to switch/;
+
 /// What a Claude Code question form looks like on the screen now.
 export interface QuestionForm {
   /// A multi-select question: at least two options carry a check box.
@@ -163,9 +171,18 @@ export function questionForm(rows: readonly string[]): QuestionForm | null {
   }
   let tabs = false;
   for (let i = first - 1; i >= 0 && i >= first - 12 && first > 0; i--) {
-    if (FORM_TABS.test(unframe(rows[i]))) {
+    const row = unframe(rows[i]);
+    if (FORM_TABS.test(row) || (FORM_TABS_21.test(row) && i > 0 && SEPARATOR.test(unframe(rows[i - 1])))) {
       tabs = true;
       break;
+    }
+  }
+  if (!tabs) {
+    for (let i = end + 1; i < rows.length && i <= end + 8; i++) {
+      if (FORM_FOOTER_SWITCH.test(rows[i])) {
+        tabs = true;
+        break;
+      }
     }
   }
   if (!multi && !tabs) return null;

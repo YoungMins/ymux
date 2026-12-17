@@ -795,9 +795,12 @@ conversation names, see the Pictures bullet), and an unknown op is
   pointer is on a `Type something` row (`menuDetect.pointerOnText`; a digit
   would land in that text; a permission prompt's "tell Claude" row is not
   covered). One individual audit line per accepted `form`. Built from the Claude
-  Code 2.0.77 source: whether 2.1.347 moves on Right from inside the option
-  list and what follows a multi-select last question is NOT verified live (a
-  step that does nothing is a harmless no-op). "No raw keys" still holds: two
+  Code 2.0.77 source; the 2.1.347 tab row (`Ask  Header √  Header  Submit`
+  under a `─` row, footer `←/→ to switch`) is recognised from screens seen
+  live 2026-12-18, but the current tab is inverse video and not in the text,
+  so both steps are offered on every tab (a step at either end is a harmless
+  no-op); whether 2.1.347 moves on Right from inside the option list and what
+  follows the last question is NOT verified live. "No raw keys" still holds: two
   fixed keys, only to a detected form.
 - **`fill` types a phone's own answer into a Claude Code question, nothing
   else.** Fields: `pane`, `menu_id`, `text` (1..500 chars; tab/CR/LF become
@@ -820,9 +823,9 @@ conversation names, see the Pictures bullet), and an unknown op is
   `answer`, `form` and `fill` are `failed` and `peek` omits `fill`. A text
   starting with a digit is `failed` (a lone digit may pick an option). One
   individual audit line per accepted `fill`, no text. Built from the 2.0.77
-  source; **live check G1 on 2.1.347 is NOT done** (does Down reach the row,
-  does one write of the text land, does Enter submit it, what does the row
-  show): do it before shipping.
+  source; single-select fill was verified live on 2.1.347 on 2026-12-18 (Down
+  reached the row, the text landed, Enter submitted); multi-select is refused
+  and the form steps after the 2.1 tab-row fix are still to be checked live.
 - **`link` starts or stops a link chain, nothing else.** Fields: `pane`,
   `action` (`start` with `text`, or `stop`; there is no `stop_all`). The engine
   checks the capability per action, `clean_prompt` is applied to the text, and a
