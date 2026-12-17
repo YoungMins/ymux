@@ -1543,7 +1543,7 @@ export class TerminalPane implements Pane {
   /// copy (and its bar). Mirrors `setBgColor`.
   setHotKeys(hotkeys: HotKeyDef[]): void {
     this.spec = { ...this.spec, hotkeys };
-    this.hotkeyBar?.bind(this.id, hotkeys, this.spec.bg_color || null);
+    this.hotkeyBar?.bind(this.id, hotkeys, this.spec.bg_color || null, this.spec.account ?? "");
   }
 
   setTitle(title: string | null): void {
