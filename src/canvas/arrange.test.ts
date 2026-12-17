@@ -31,7 +31,10 @@ describe("keyToAction", () => {
     expect(keyToAction(k("c", { ctrlKey: true }))).toBeNull();
     expect(keyToAction(k("Enter", { ctrlKey: true }))).toBeNull();
     expect(keyToAction(k("x"))).toEqual({ kind: "swallow" });
-    expect(keyToAction(k("Tab"))).toBeNull();
+    expect(keyToAction(k("Tab"))).toEqual({ kind: "swallow" });
+    expect(keyToAction(k("Backspace"))).toEqual({ kind: "swallow" });
+    expect(keyToAction(k("F5"))).toEqual({ kind: "swallow" });
+    expect(keyToAction(k("Home"))).toEqual({ kind: "swallow" });
   });
 });
 

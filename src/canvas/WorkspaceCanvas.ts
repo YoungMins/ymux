@@ -1339,6 +1339,12 @@ export class WorkspaceCanvas {
 
   // ----- keyboard arrange (arrange.ts / arrangeMode.ts) --------------------
 
+  /** The panel's stored rect (what is saved), not what is drawn. */
+  storedRect(id: Uuid): Rect | null {
+    const p = findPanel(this.ws, id);
+    return p ? { x: p.x, y: p.y, w: p.w, h: p.h } : null;
+  }
+
   /** Start a keyboard move/resize: holds the frame and the terminal's box observer (no PTY resize storm). Returns the drawn rect in world units. */
   arrangeBegin(id: Uuid): Rect | null {
     const p = findPanel(this.ws, id);
@@ -1364,6 +1370,8 @@ export class WorkspaceCanvas {
   /** Release the hold; one refit when the size changed. The caller persists a commit. */
   arrangeEnd(id: Uuid, resized: boolean): void {
     this.host.paneOf(id)?.holdBoxObserver?.(false);
+    // Plain scheduleFit, as startResize/alignSelection do: a real size change re-derives the
+    // grid from the new box, so the zoom pin (pinGrid, for a show-after-hidden) does not apply.
     if (resized && this.host.paneOf(id)) this.refit(id);
     else this.releaseHold(id);
     this.layoutAll();

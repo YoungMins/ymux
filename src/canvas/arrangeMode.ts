@@ -10,7 +10,7 @@ import type { LinkRefusal } from "./linkModel";
 import type { Rect } from "./geometry";
 import type { WorkspaceCanvas } from "./WorkspaceCanvas";
 import {
-  endReason, keyToAction, moveCursor, pickKey, sameRect, startBlocker, stepRect,
+  endReason, keyToAction, moveCursor, pickKey, sameRect, startBlocker, stepRect, swallowsKey,
   type EndReason, type LinkTarget,
 } from "./arrange";
 
@@ -35,7 +35,7 @@ const REFUSAL_KEY: Record<LinkRefusal, string> = {
 const fmt = (key: string, vars: Record<string, string | number>): string =>
   Object.entries(vars).reduce((s, [k, v]) => s.split(`{${k}}`).join(String(v)), t(key));
 
-type EndWhy = EndReason | "restart" | "cancel";
+type EndWhy = EndReason | "restart" | "cancel" | "external";
 
 interface Session {
   id: Uuid;
@@ -55,6 +55,12 @@ interface Session {
 export class ArrangeMode {
   private s: Session | null = null;
   private readonly onKeyDown = (ev: KeyboardEvent): void => this.key(ev);
+  /** A pointer drag/resize on a panel frame would take its own hold: keep the steps so far and step aside first. */
+  private readonly onPointerDown = (ev: PointerEvent): void => {
+    const s = this.s;
+    const tg = ev.target;
+    if (s && tg instanceof Element && s.canvas.element.contains(tg) && tg.closest(".canvas-panel")) this.commit();
+  };
   private readonly onBlur = (): void => this.end("blur");
 
   constructor(private readonly host: ArrangeHost) {}
@@ -81,8 +87,9 @@ export class ArrangeMode {
       this.host.notice(t("arrange.noTargets"));
       return false;
     }
+    const original = canvas.storedRect(id);
     const rect = canvas.arrangeBegin(id);
-    if (!rect) return false;
+    if (!original || !rect) return false;
     const bar = document.createElement("div");
     bar.className = "canvas__arrange";
     canvas.element.appendChild(bar);
@@ -92,7 +99,7 @@ export class ArrangeMode {
       id,
       canvas,
       wsId: this.host.activeWorkspaceId(),
-      original: rect,
+      original,
       current: rect,
       linkOnly: kind === "link",
       pick: null,
@@ -102,6 +109,7 @@ export class ArrangeMode {
       offDispose: canvas.onDispose(() => this.end("disposed")),
     };
     window.addEventListener("keydown", this.onKeyDown, true);
+    window.addEventListener("pointerdown", this.onPointerDown, true);
     window.addEventListener("blur", this.onBlur);
     announce(t("arrange.entered"));
     if (kind === "link") this.openPick();
@@ -122,50 +130,91 @@ export class ArrangeMode {
     if (why) this.end(why);
   }
 
-  /** Leave the mode without committing (what Escape does) because of `why`. */
-  end(why: EndWhy): void {
-    const s = this.s;
+  /** Leave the mode without committing (what Escape does) because of `why`; the original rect comes back. */
+  end(reason: EndWhy): void {
+    let why = reason;
+    if (this.s && why !== "closed" && why !== "disposed" && why !== "restart" && this.changedOutside(this.s)) why = "external";
+    const s = this.detach();
     if (!s) return;
-    this.s = null;
-    window.removeEventListener("keydown", this.onKeyDown, true);
-    window.removeEventListener("blur", this.onBlur);
-    s.offGeometry();
-    s.offDispose();
-    s.bar.remove();
-    s.frame?.classList.remove("canvas-panel--arranging");
-    // A vanished panel has nothing to restore or release.
+    // A vanished panel has nothing to restore or release; after an outside change the
+    // panel keeps what the other party wrote.
     if (why !== "closed" && why !== "disposed" && s.canvas.panelIds().includes(s.id)) {
-      const moved = !sameRect(s.current, s.original);
-      if (moved) s.canvas.arrangeSet(s.id, s.original);
+      if (why !== "external" && !sameRect(s.current, s.original)) s.canvas.arrangeSet(s.id, s.original);
       s.canvas.arrangeEnd(s.id, false);
     }
-    if (why !== "restart") announce(t(why === "cancel" ? "arrange.cancelled" : "arrange.ended"));
+    if (why === "restart") return;
+    announce(t(why === "cancel" ? "arrange.cancelled" : why === "external" ? "arrange.external" : "arrange.ended"));
   }
 
-  private commit(): void {
-    const s = this.s;
+  /** Keep the steps so far: one save, one refit when the size changed. `key` is the key that asked (its repeats are swallowed). */
+  private commit(key?: string): void {
+    const s0 = this.s;
+    if (s0 && this.changedOutside(s0)) {
+      this.end("external");
+      return;
+    }
+    const s = this.detach();
     if (!s) return;
-    this.s = null;
-    window.removeEventListener("keydown", this.onKeyDown, true);
-    window.removeEventListener("blur", this.onBlur);
-    s.offGeometry();
-    s.offDispose();
-    s.bar.remove();
-    s.frame?.classList.remove("canvas-panel--arranging");
     const changed = !sameRect(s.current, s.original);
     s.canvas.arrangeEnd(s.id, changed && !sameSize(s.current, s.original));
     if (changed) this.host.persist();
     announce(t("arrange.done"));
+    if (key) this.guardRepeat(key);
+  }
+
+  /** Something else wrote the panel's rect during the mode (manager agent, align, ...). */
+  private changedOutside(s: Session): boolean {
+    const stored = s.canvas.storedRect(s.id);
+    return stored !== null && !sameRect(stored, s.current);
+  }
+
+  private detach(): Session | null {
+    const s = this.s;
+    if (!s) return null;
+    this.s = null;
+    window.removeEventListener("keydown", this.onKeyDown, true);
+    window.removeEventListener("pointerdown", this.onPointerDown, true);
+    window.removeEventListener("blur", this.onBlur);
+    s.offGeometry();
+    s.offDispose();
+    s.bar.remove();
+    s.frame?.classList.remove("canvas-panel--arranging");
+    return s;
+  }
+
+  /** A held Enter keeps repeating after the mode ended: swallow those repeats until its keyup (or blur). */
+  private guardRepeat(key: string): void {
+    const stop = (): void => {
+      window.removeEventListener("keydown", down, true);
+      window.removeEventListener("keyup", up, true);
+      window.removeEventListener("blur", stop);
+    };
+    const down = (ev: KeyboardEvent): void => {
+      if (ev.key === key && ev.repeat) this.swallow(ev);
+    };
+    const up = (ev: KeyboardEvent): void => {
+      if (ev.key === key) stop();
+    };
+    window.addEventListener("keydown", down, true);
+    window.addEventListener("keyup", up, true);
+    window.addEventListener("blur", stop);
   }
 
   private key(ev: KeyboardEvent): void {
     const s = this.s;
     if (!s) return;
+    if (this.changedOutside(s)) {
+      this.end("external");
+      return;
+    }
     if (s.pick) {
       const k = pickKey(ev);
-      if (k === null) return;
+      if (k === null) {
+        if (swallowsKey(ev)) this.swallow(ev);
+        return;
+      }
       this.swallow(ev);
-      this.pickKeyDown(s, k);
+      this.pickKeyDown(s, k, ev.key);
       return;
     }
     const a = keyToAction(ev);
@@ -189,10 +238,11 @@ export class ArrangeMode {
         break;
       }
       case "commit":
-        this.commit();
+        this.commit(ev.key);
         break;
       case "cancel":
         this.end("cancel");
+        this.guardRepeat(ev.key);
         break;
       case "link":
         this.openPick();
@@ -201,10 +251,9 @@ export class ArrangeMode {
         break;
     }
   }
-
   private swallow(ev: KeyboardEvent): void {
     ev.preventDefault();
-    ev.stopPropagation();
+    ev.stopImmediatePropagation();
   }
 
   private openPick(): void {
@@ -221,7 +270,7 @@ export class ArrangeMode {
     announce(fmt("arrange.pickFirst", { name: targets[0].title, n: 1, total: targets.length }));
   }
 
-  private pickKeyDown(s: Session, k: "up" | "down" | "pick" | "back"): void {
+  private pickKeyDown(s: Session, k: "up" | "down" | "pick" | "back", key: string): void {
     const p = s.pick;
     if (!p) return;
     if (k === "up" || k === "down") {
@@ -231,8 +280,10 @@ export class ArrangeMode {
       return;
     }
     if (k === "back") {
-      if (s.linkOnly) this.end("cancel");
-      else {
+      if (s.linkOnly) {
+        this.end("cancel");
+        this.guardRepeat(key);
+      } else {
         s.pick = null;
         this.render();
       }
@@ -247,7 +298,7 @@ export class ArrangeMode {
       return;
     }
     announce(fmt("arrange.linked", { name: target.title }));
-    if (s.linkOnly) this.commit();
+    if (s.linkOnly) this.commit(key);
     else {
       s.pick = null;
       this.render();

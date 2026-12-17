@@ -38,8 +38,7 @@ const ARROWS: Record<string, [number, number]> = {
 /**
  * What a key does in arrange mode, or null to leave it alone (an IME
  * composition, Alt chords, Ctrl/Cmd combos that are not an arrow).
- * Plain printable keys are swallowed so they cannot leak into the terminal
- * underneath while the hint bar is up.
+ * Every other plain key is swallowed (`swallowsKey`).
  */
 export function keyToAction(ev: KeyLike): ArrangeAction | null {
   if (ev.isComposing || ev.key === "Process") return null;
@@ -56,8 +55,17 @@ export function keyToAction(ev: KeyLike): ArrangeAction | null {
   if (ev.key === "Enter") return { kind: "commit" };
   if (ev.key === "Escape") return { kind: "cancel" };
   if (ev.key === "l" || ev.key === "L") return { kind: "link" };
-  if (ev.key.length === 1) return { kind: "swallow" };
-  return null;
+  return swallowsKey(ev) ? { kind: "swallow" } : null;
+}
+
+/**
+ * While the mode is on, every key without Ctrl/Meta/Alt (and not part of an
+ * IME composition) is ours, handled or not: letters, Space, Tab, Backspace,
+ * Home/End, F-keys must not reach the terminal under the hint bar.
+ */
+export function swallowsKey(ev: KeyLike): boolean {
+  if (ev.isComposing || ev.key === "Process") return false;
+  return !(ev.ctrlKey || ev.metaKey || ev.altKey);
 }
 
 /** The rect after one move/resize action; resize clamps to MIN_W/MIN_H like the drag. */

@@ -10,6 +10,8 @@ class FakeCanvas {
   element = document.createElement("div");
   frame = document.createElement("div");
   rect: Rect = { x: 0, y: 0, w: 400, h: 300 };
+  /** What arrangeBegin normalises the rect to (drawn size), when set. */
+  normalised: Rect | null = null;
   ids = ["a", "b"];
   split = false;
   fs: string | null = null;
@@ -21,13 +23,18 @@ class FakeCanvas {
   panelFrame() { return this.frame; }
   onGeometryChange(cb: () => void) { this.geo.add(cb); return () => this.geo.delete(cb); }
   onDispose() { return () => {}; }
-  arrangeBegin() { this.calls.push("begin"); return { ...this.rect }; }
+  storedRect() { return { ...this.rect }; }
+  arrangeBegin() {
+    this.calls.push("begin");
+    if (this.normalised) this.rect = { ...this.normalised };
+    return { ...this.rect };
+  }
   arrangeSet(_id: string, r: Rect) { this.calls.push("set"); this.rect = r; }
   arrangeEnd(_id: string, resized: boolean) { this.calls.push(`end:${resized}`); }
 }
 
-function press(key: string, init: KeyboardEventInit = {}): KeyboardEvent {
-  const ev = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+function press(key: string, init: KeyboardEventInit = {}, type = "keydown"): KeyboardEvent {
+  const ev = new KeyboardEvent(type, { key, bubbles: true, cancelable: true, ...init });
   document.body.dispatchEvent(ev);
   return ev;
 }
@@ -42,6 +49,9 @@ describe("ArrangeMode", () => {
 
   beforeEach(() => {
     canvas = new FakeCanvas();
+    canvas.frame.className = "canvas-panel";
+    canvas.element.appendChild(canvas.frame);
+    document.body.appendChild(canvas.element);
     ws = 1;
     notices = [];
     persist = vi.fn();
@@ -56,7 +66,10 @@ describe("ArrangeMode", () => {
     };
     mode = new ArrangeMode(host);
   });
-  afterEach(() => mode.end("restart"));
+  afterEach(() => {
+    mode.end("restart");
+    canvas.element.remove();
+  });
 
   it("takes no key before it is entered or after it ended", () => {
     expect(press("ArrowLeft").defaultPrevented).toBe(false);
@@ -151,5 +164,77 @@ describe("ArrangeMode", () => {
     expect(createLink).toHaveBeenCalledWith("a", "b");
     expect(mode.active()).toBe(false);
     expect(persist).not.toHaveBeenCalled();
+  });
+
+  it("swallows every plain key while arranging and while the link list is open, but not IME or Ctrl keys", () => {
+    mode.start("a");
+    for (const key of ["x", " ", "Tab", "Backspace", "Delete", "Home", "End", "PageUp", "F5"]) {
+      expect(press(key).defaultPrevented, key).toBe(true);
+    }
+    expect(press("c", { ctrlKey: true }).defaultPrevented).toBe(false);
+    expect(press("a", { isComposing: true }).defaultPrevented).toBe(false);
+    press("l");
+    for (const key of ["x", " ", "ArrowLeft", "ArrowRight", "Tab", "Backspace"]) {
+      expect(press(key).defaultPrevented, key).toBe(true);
+    }
+    expect(press("c", { ctrlKey: true }).defaultPrevented).toBe(false);
+    expect(press("a", { isComposing: true }).defaultPrevented).toBe(false);
+  });
+
+  it("an outside change ends the mode without restoring or overwriting it", () => {
+    mode.start("a");
+    press("ArrowRight");
+    canvas.rect = { x: 500, y: 500, w: 400, h: 300 }; // e.g. the manager agent
+    const ev = press("ArrowRight");
+    expect(mode.active()).toBe(false);
+    expect(canvas.rect).toEqual({ x: 500, y: 500, w: 400, h: 300 });
+    expect(persist).not.toHaveBeenCalled();
+    expect(ev.defaultPrevented).toBe(false);
+
+    mode.start("a");
+    press("ArrowRight");
+    canvas.rect = { x: 1, y: 2, w: 400, h: 300 };
+    window.dispatchEvent(new Event("blur"));
+    expect(canvas.rect).toEqual({ x: 1, y: 2, w: 400, h: 300 });
+  });
+
+  it("a pointer press on a panel frame keeps the steps so far and steps aside", () => {
+    mode.start("a");
+    press("ArrowRight");
+    canvas.frame.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect(mode.active()).toBe(false);
+    expect(canvas.rect.x).toBe(8);
+    expect(persist).toHaveBeenCalledTimes(1);
+    expect(canvas.calls.at(-1)).toBe("end:false");
+    expect(press("ArrowRight").defaultPrevented).toBe(false);
+  });
+
+  it("a press on the hint bar does not end the mode", () => {
+    mode.start("a");
+    canvas.element.querySelector(".canvas__arrange")!.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect(mode.active()).toBe(true);
+  });
+
+  it("swallows the key-repeat of the committing Enter until its keyup", () => {
+    mode.start("a");
+    press("Enter");
+    expect(mode.active()).toBe(false);
+    expect(press("Enter", { repeat: true }).defaultPrevented).toBe(true);
+    expect(press("Enter", { repeat: true }).defaultPrevented).toBe(true);
+    press("Enter", {}, "keyup");
+    expect(press("Enter", { repeat: true }).defaultPrevented).toBe(false);
+    // a repeat after a blur is not swallowed either
+    mode.start("a");
+    press("Enter");
+    window.dispatchEvent(new Event("blur"));
+    expect(press("Enter", { repeat: true }).defaultPrevented).toBe(false);
+  });
+
+  it("Escape restores the exact stored rect, not the normalised one", () => {
+    canvas.normalised = { x: 0, y: 0, w: 380, h: 280 };
+    mode.start("a");
+    press("ArrowRight");
+    press("Escape");
+    expect(canvas.rect).toEqual({ x: 0, y: 0, w: 400, h: 300 });
   });
 });
