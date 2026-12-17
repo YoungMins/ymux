@@ -391,6 +391,8 @@ export class WorkspaceCanvas {
     const o = this.element.getBoundingClientRect();
     handle.classList.add("canvas__divider--drag");
     this.dragging = true;
+    const held = [...this.frames.keys()].map((pid) => this.host.paneOf(pid));
+    for (const pane of held) pane?.holdBoxObserver?.(true);
     this.follow(
       ev,
       (m) => {
@@ -406,6 +408,7 @@ export class WorkspaceCanvas {
         this.storeTree();
         // One real fit per pane, now that the tiles have settled.
         this.dragging = false;
+        for (const pane of held) pane?.holdBoxObserver?.(false);
         this.layoutAll();
         this.emitGeometry();
       },
@@ -686,7 +689,22 @@ export class WorkspaceCanvas {
       if (f.wasCard || f.el.style.visibility === "hidden") continue;
       this.host.paneOf(id)?.scheduleFit({ pinGrid: pin && this.fs !== id });
     }
+    if (pin && !this.rebox) {
+      // Shown after being hidden at zoom != 1: re-box frames to the pinned
+      // size of their current grid (setCanvasZoom resizes no PTY). At most
+      // once per frame, since resize events call this un-debounced.
+      this.rebox = requestAnimationFrame(() => {
+        this.rebox = 0;
+        if (this.disposed || this.split || this.view().zoom === 1) return;
+        for (const [id, f] of this.frames) {
+          if (!f.wasCard && f.el.style.visibility !== "hidden" && this.fs !== id) f.boxZoom = NaN;
+        }
+        this.layoutAll();
+      });
+    }
   }
+
+  private rebox = 0;
 
   /**
    * The stored rects of `ids` changed (a swap): draw them at rect * zoom, then
@@ -1264,6 +1282,8 @@ export class WorkspaceCanvas {
     const start: Rect = { x: p.x, y: p.y, w: f.drawn.w / v.zoom, h: f.drawn.h / v.zoom };
     setPanelRect(this.ws, id, start);
     this.holdFrame(id);
+    // The box changes every frame: no PTY resize until the drag ends.
+    this.host.paneOf(id)?.holdBoxObserver?.(true);
     const x0 = ev.clientX;
     const y0 = ev.clientY;
     let moved = false;
@@ -1271,6 +1291,7 @@ export class WorkspaceCanvas {
     const finish = (): void => {
       this.redoSnap = null;
       this.drawGuides([]);
+      this.host.paneOf(id)?.holdBoxObserver?.(false);
       if (moved) {
         swallowNextClick();
         this.host.persist();
@@ -1549,6 +1570,8 @@ export class WorkspaceCanvas {
   }
 
   dispose(): void {
+    if (this.rebox) cancelAnimationFrame(this.rebox);
+    this.rebox = 0;
     this.disposed = true;
     this.minimap?.dispose();
     this.minimap = null;
