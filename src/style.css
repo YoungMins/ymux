@@ -1156,6 +1156,95 @@ body,
   color: var(--accent);
 }
 
+/* ── Feedback banner (rate / star) ────────────────────────────────────────── */
+/* Same corner and look as the update banner; it moves up while that one is
+   shown so the two never overlap, and wraps on narrow windows. */
+
+.feedback-banner {
+  position: fixed;
+  bottom: 34px;
+  right: 12px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(520px, calc(100vw - 24px));
+  background: var(--bg-alt);
+  border: 1px solid var(--accent);
+  border-radius: var(--r-md);
+  padding: var(--sp-2) calc(var(--sp-3) + 18px) var(--sp-2) var(--sp-3);
+  font-size: var(--fs-md);
+  color: var(--fg);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: var(--shadow-pop);
+  z-index: var(--z-banner);
+}
+
+body:has(.update-banner) .feedback-banner {
+  bottom: 96px;
+}
+
+.feedback-banner__text {
+  overflow-wrap: anywhere;
+}
+
+.feedback-banner__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.feedback-banner__btn {
+  background: transparent;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: var(--r-sm, 4px);
+  padding: 2px 8px;
+  font: inherit;
+  cursor: pointer;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.feedback-banner__btn--opened {
+  color: var(--fg-muted);
+  border-color: var(--fg-muted);
+}
+
+.feedback-banner__link {
+  color: var(--fg-muted);
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.feedback-banner__link:hover {
+  color: var(--accent);
+}
+
+.feedback-banner__close {
+  position: absolute;
+  top: 4px;
+  inset-inline-end: 6px;
+  background: transparent;
+  color: var(--fg-muted);
+  border: none;
+  cursor: pointer;
+  font-size: var(--fs-xl);
+  padding: 0 2px;
+  line-height: 1;
+}
+
+.feedback-banner__close:hover {
+  color: var(--accent);
+}
 /* ── Search bar for terminal scrollback ───────────────────────────────────── */
 
 .search-bar {

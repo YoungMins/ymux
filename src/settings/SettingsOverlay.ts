@@ -3,6 +3,7 @@
 // the language picker, keyboard reference, the editor pane's syntax color
 // editor, and quick-open links for the underlying config files.
 
+import { createStoreRateRow } from "../feedback/storeRateRow";
 import { getVersion } from "@tauri-apps/api/app";
 
 import { t, getLang, setLang, onLangChange, ALL_LANGS, type Lang } from "../i18n/i18n";
@@ -657,6 +658,7 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
     const aboutP = document.createElement("p");
     aboutP.textContent = t("settings.general.aboutText");
     host.appendChild(aboutP);
+    host.appendChild(createStoreRateRow());
 
     // Version row — mirrors the language row's layout so it lines up
     // with the rest of the settings list. Tauri's getVersion() reads

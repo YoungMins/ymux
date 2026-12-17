@@ -36,6 +36,7 @@ pub mod error;
 // output (the path linkifier). Not behind `desktop`: the validation, UNC
 // policy and reveal-vs-open rules are the parts worth testing, and they run
 // under `cargo test --no-default-features --lib -p ymux` on Linux CI.
+pub mod feedback_prompt;
 pub mod fspath;
 pub mod fsx;
 // Which pages may call which `#[tauri::command]`, and the test that every

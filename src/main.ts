@@ -15,6 +15,7 @@ import { WorkspaceManager, MAX_WORKSPACES } from "./workspace/WorkspaceManager";
 import { mountWorkspaceBar } from "./workspace/WorkspaceBar";
 import { mountWorkspacePanel, refreshWorkspacePanel } from "./workspace/WorkspacePanel";
 import { mountUpdateBanner } from "./update/UpdateBanner";
+import { mountFeedbackBanner } from "./feedback/FeedbackBanner";
 import { mountStatusBar } from "./statusbar/StatusBar";
 import { getLang, initLang, onLangChange, t } from "./i18n/i18n";
 import { mountCommandPalette, toggle as togglePalette } from "./palette/CommandPalette";
@@ -113,6 +114,9 @@ async function main(): Promise<void> {
   void mountUpdateBanner(document.body).catch((e) =>
     console.warn("mountUpdateBanner failed:", e),
   );
+
+  // Rate / star invitation: the backend decides when and records it.
+  mountFeedbackBanner(document.body);
 
   // System monitor status bar — sits at the bottom of #app.
   void mountStatusBar(appMain).catch((e) =>
