@@ -1095,6 +1095,7 @@ export class WorkspaceManager {
         id: spec.id,
         dir: spec.cwd ?? null,
         title: spec.title ?? null,
+        onTitleChange: () => this.canvases.get(this.workspaceOfPane(spec.id) ?? -1)?.refreshTitles(),
         onFocus: () => {
           this.focusedPaneId = spec.id;
         },
@@ -1117,6 +1118,7 @@ export class WorkspaceManager {
         id: spec.id,
         dir: spec.cwd ?? null,
         title: spec.title ?? null,
+        onTitleChange: () => this.canvases.get(this.workspaceOfPane(spec.id) ?? -1)?.refreshTitles(),
         onFocus: () => {
           this.focusedPaneId = spec.id;
         },

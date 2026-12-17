@@ -6,6 +6,7 @@
 // elements are never transformed: terminals scale their font (grid pinned),
 // browsers are live at any zoom (the page zoom follows), everything below the card threshold shows a
 // card over the still-mounted pane.
+import { isDuplicateTitle } from "./titleDup";
 import { iconSvg } from "../ui/icons";
 import { t } from "../i18n/i18n";
 import { hasMod } from "../platform";
@@ -839,7 +840,7 @@ export class WorkspaceCanvas {
     // A pane whose own title row says exactly what the frame bar says (browser,
     // files, git, ...) drops it; a different one (dirty mark, page title) stays.
     const own = this.host.paneOf(id)?.element.querySelector<HTMLElement>(":scope > .pane-title");
-    if (own && !own.querySelector(".pane-title__text")) own.classList.toggle("pane-title--dup", own.textContent === title);
+    if (own && !own.querySelector(".pane-title__text")) own.classList.toggle("pane-title--dup", isDuplicateTitle(own.textContent, title));
     const info = this.host.cardInfo(id);
     f.card.textContent = "";
     el("div", "canvas-panel__card-title", f.card).textContent = title;
