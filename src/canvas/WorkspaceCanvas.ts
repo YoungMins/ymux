@@ -1337,6 +1337,39 @@ export class WorkspaceCanvas {
     );
   }
 
+  // ----- keyboard arrange (arrange.ts / arrangeMode.ts) --------------------
+
+  /** Start a keyboard move/resize: holds the frame and the terminal's box observer (no PTY resize storm). Returns the drawn rect in world units. */
+  arrangeBegin(id: Uuid): Rect | null {
+    const p = findPanel(this.ws, id);
+    const f = this.frames.get(id);
+    if (!p || !f || this.fs !== null || this.split) return null;
+    const z = this.view().zoom;
+    const start: Rect = { x: p.x, y: p.y, w: f.drawn.w / z, h: f.drawn.h / z };
+    setPanelRect(this.ws, id, start);
+    this.holdFrame(id);
+    this.host.paneOf(id)?.holdBoxObserver?.(true);
+    return start;
+  }
+
+  /** One step: stored rect only, nothing saved. */
+  arrangeSet(id: Uuid, r: Rect): void {
+    if (!this.frames.has(id)) return;
+    setPanelRect(this.ws, id, r);
+    this.layoutAll();
+    this.emitGeometry();
+    this.ensureVisible(id);
+  }
+
+  /** Release the hold; one refit when the size changed. The caller persists a commit. */
+  arrangeEnd(id: Uuid, resized: boolean): void {
+    this.host.paneOf(id)?.holdBoxObserver?.(false);
+    if (resized && this.host.paneOf(id)) this.refit(id);
+    else this.releaseHold(id);
+    this.layoutAll();
+    this.emitGeometry();
+  }
+
   /** Every other panel in world units, sized as drawn (empty behind a fullscreen panel). */
   private othersWorld(exclude: ReadonlySet<Uuid>): Rect[] {
     if (this.fs) return [];

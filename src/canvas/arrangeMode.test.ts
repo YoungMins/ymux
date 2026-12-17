@@ -1,0 +1,155 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ArrangeMode, type ArrangeHost } from "./arrangeMode";
+import type { Rect } from "./geometry";
+import type { WorkspaceCanvas } from "./WorkspaceCanvas";
+
+vi.mock("../a11y/announcer", () => ({ announce: vi.fn() }));
+
+class FakeCanvas {
+  element = document.createElement("div");
+  frame = document.createElement("div");
+  rect: Rect = { x: 0, y: 0, w: 400, h: 300 };
+  ids = ["a", "b"];
+  split = false;
+  fs: string | null = null;
+  geo = new Set<() => void>();
+  calls: string[] = [];
+  panelIds() { return this.ids; }
+  isSplit() { return this.split; }
+  fullscreenId() { return this.fs; }
+  panelFrame() { return this.frame; }
+  onGeometryChange(cb: () => void) { this.geo.add(cb); return () => this.geo.delete(cb); }
+  onDispose() { return () => {}; }
+  arrangeBegin() { this.calls.push("begin"); return { ...this.rect }; }
+  arrangeSet(_id: string, r: Rect) { this.calls.push("set"); this.rect = r; }
+  arrangeEnd(_id: string, resized: boolean) { this.calls.push(`end:${resized}`); }
+}
+
+function press(key: string, init: KeyboardEventInit = {}): KeyboardEvent {
+  const ev = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+  document.body.dispatchEvent(ev);
+  return ev;
+}
+
+describe("ArrangeMode", () => {
+  let canvas: FakeCanvas;
+  let ws: number;
+  let persist: ReturnType<typeof vi.fn>;
+  let createLink: ReturnType<typeof vi.fn>;
+  let mode: ArrangeMode;
+  let notices: string[];
+
+  beforeEach(() => {
+    canvas = new FakeCanvas();
+    ws = 1;
+    notices = [];
+    persist = vi.fn();
+    createLink = vi.fn(() => null);
+    const host: ArrangeHost = {
+      canvas: () => canvas as unknown as WorkspaceCanvas,
+      activeWorkspaceId: () => ws,
+      persist,
+      linkTargets: () => [{ id: "b", title: "B" }],
+      createLink,
+      notice: (t) => notices.push(t),
+    };
+    mode = new ArrangeMode(host);
+  });
+  afterEach(() => mode.end("restart"));
+
+  it("takes no key before it is entered or after it ended", () => {
+    expect(press("ArrowLeft").defaultPrevented).toBe(false);
+    mode.start("a");
+    expect(press("ArrowLeft").defaultPrevented).toBe(true);
+    mode.end("cancel");
+    expect(press("ArrowLeft").defaultPrevented).toBe(false);
+  });
+
+  it("moves, saves once on Enter and refits only when the size changed", () => {
+    mode.start("a");
+    press("ArrowRight");
+    press("ArrowDown");
+    expect(canvas.rect).toMatchObject({ x: 8, y: 8, w: 400, h: 300 });
+    expect(persist).not.toHaveBeenCalled();
+    press("Enter");
+    expect(persist).toHaveBeenCalledTimes(1);
+    expect(canvas.calls.at(-1)).toBe("end:false");
+
+    mode.start("a");
+    press("ArrowRight", { shiftKey: true });
+    press("Enter");
+    expect(canvas.calls.at(-1)).toBe("end:true");
+    expect(persist).toHaveBeenCalledTimes(2);
+  });
+
+  it("Escape restores the original rect and saves nothing", () => {
+    mode.start("a");
+    press("ArrowRight", { ctrlKey: true });
+    press("ArrowLeft", { shiftKey: true });
+    press("Escape");
+    expect(canvas.rect).toEqual({ x: 0, y: 0, w: 400, h: 300 });
+    expect(persist).not.toHaveBeenCalled();
+    expect(mode.active()).toBe(false);
+    expect(canvas.frame.classList.contains("canvas-panel--arranging")).toBe(false);
+  });
+
+  it("ends and restores on window blur, workspace switch and fullscreen; a closed panel just ends", () => {
+    mode.start("a");
+    press("ArrowRight");
+    window.dispatchEvent(new Event("blur"));
+    expect(mode.active()).toBe(false);
+    expect(canvas.rect.x).toBe(0);
+
+    mode.start("a");
+    ws = 2;
+    canvas.geo.forEach((cb) => cb());
+    expect(mode.active()).toBe(false);
+
+    ws = 1;
+    mode.start("a");
+    canvas.fs = "a";
+    mode.check();
+    expect(mode.active()).toBe(false);
+
+    canvas.fs = null;
+    mode.start("a");
+    canvas.ids = ["b"];
+    const before = canvas.calls.length;
+    mode.check();
+    expect(mode.active()).toBe(false);
+    expect(canvas.calls.length).toBe(before);
+  });
+
+  it("is unavailable in split layout and fullscreen, with a notice", () => {
+    canvas.split = true;
+    expect(mode.start("a")).toBe(false);
+    canvas.split = false;
+    canvas.fs = "a";
+    expect(mode.start("a")).toBe(false);
+    expect(notices).toHaveLength(2);
+    expect(mode.active()).toBe(false);
+  });
+
+  it("links through the list and reports a refusal without leaving it", () => {
+    mode.start("a");
+    press("l");
+    createLink.mockReturnValueOnce("duplicate");
+    press("Enter");
+    expect(notices).toHaveLength(1);
+    expect(mode.active()).toBe(true);
+    press("Enter");
+    expect(createLink).toHaveBeenLastCalledWith("a", "b");
+    expect(mode.active()).toBe(true); // back to arranging, not out of the mode
+    press("ArrowRight");
+    expect(canvas.rect.x).toBe(8);
+  });
+
+  it("the link command ends the mode once the link exists", () => {
+    mode.start("a", "link");
+    press("Enter");
+    expect(createLink).toHaveBeenCalledWith("a", "b");
+    expect(mode.active()).toBe(false);
+    expect(persist).not.toHaveBeenCalled();
+  });
+});
