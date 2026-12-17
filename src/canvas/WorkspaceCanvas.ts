@@ -687,8 +687,12 @@ export class WorkspaceCanvas {
     const pin = !this.split && this.view().zoom !== 1;
     for (const [id, f] of this.frames) {
       if (f.wasCard || f.el.style.visibility === "hidden") continue;
+      // Shown after being hidden at zoom != 1: re-box the frame to the pinned
+      // size of its current grid (setCanvasZoom resizes no PTY).
+      if (pin && this.fs !== id) f.boxZoom = NaN;
       this.host.paneOf(id)?.scheduleFit({ pinGrid: pin && this.fs !== id });
     }
+    if (pin) this.layoutAll();
   }
 
   /**

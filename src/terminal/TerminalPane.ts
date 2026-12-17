@@ -1491,6 +1491,11 @@ export class TerminalPane implements Pane {
   setCanvasZoom(zoom: number): { width: number; height: number } | "unmeasured" {
     if (!this.readCellMetrics()) return "unmeasured";
     this.canvasZoom = zoom;
+    // A pending debounced real fit must not land at the new zoom.
+    if (this.observerTimer !== undefined) {
+      window.clearTimeout(this.observerTimer);
+      this.observerTimer = undefined;
+    }
     this.term.options.fontSize = this.baseFontSize * zoom;
     // xterm re-measures synchronously on a fontSize change (CharSizeService
     // listens to the option and fires onCharSizeChange, which updates the
@@ -1771,7 +1776,7 @@ export class TerminalPane implements Pane {
       if (this.observerTimer !== undefined) window.clearTimeout(this.observerTimer);
       this.observerTimer = window.setTimeout(() => {
         this.observerTimer = undefined;
-        if (!this.observerHeld) this.scheduleFit();
+        if (!this.observerHeld) this.scheduleFit({ pinGrid: this.canvasZoom !== 1 });
       }, 200);
     };
     this.hostObserver = new ResizeObserver(check);
