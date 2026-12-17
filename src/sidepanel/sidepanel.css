@@ -27,7 +27,7 @@
   width: 6px;
   cursor: col-resize;
   touch-action: none;
-  z-index: 2;
+  z-index: var(--z-lifted);
   transition: background-color 120ms ease;
 }
 
@@ -41,7 +41,7 @@
   display: flex;
   align-items: stretch;
   height: 30px;
-  padding: 0 4px;
+  padding: 0 var(--sp-1);
   border-bottom: 1px solid var(--border);
 }
 
@@ -97,7 +97,7 @@
 
 /* The files view hosts one files pane directly. */
 .side-panel__view > .files-pane {
-  padding: 6px 6px 4px;
+  padding: 6px 6px var(--sp-1);
 }
 
 .side-panel .token-monitor-pane {
@@ -106,8 +106,8 @@
 
 .side-panel .usage-controls {
   flex-wrap: wrap;
-  gap: 4px;
-  padding: 6px 8px 4px;
+  gap: var(--sp-1);
+  padding: 6px var(--sp-2) var(--sp-1);
 }
 
 .side-panel .usage-controls select {

@@ -5,9 +5,9 @@
   flex-direction: column;
   gap: 6px;
   min-height: 0;
-  padding: 8px;
+  padding: var(--sp-2);
   color: var(--fg);
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 .manager-view [hidden] { display: none; }
 .manager-view__header,
@@ -28,14 +28,14 @@
 .manager-view__dot--working { background: var(--status-running); }
 .manager-view__dot--done { background: var(--status-done); }
 .manager-view__dot--waiting { background: var(--status-attention); }
-.manager-view__agent { display: flex; align-items: center; gap: 4px; color: var(--fg-muted); }
+.manager-view__agent { display: flex; align-items: center; gap: var(--sp-1); color: var(--fg-muted); }
 .manager-view__select,
 .manager-view__rootinput,
 .manager-view__input {
   background: var(--bg-alt);
   color: var(--fg);
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   font: inherit;
   padding: 3px 6px;
 }
@@ -44,8 +44,8 @@
   background: var(--bg-alt);
   color: var(--fg);
   border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 3px 8px;
+  border-radius: var(--r-sm);
+  padding: 3px var(--sp-2);
   font: inherit;
   cursor: pointer;
 }
@@ -56,11 +56,11 @@
 .manager-view__banner {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   flex-wrap: wrap;
-  padding: 6px 8px;
+  padding: 6px var(--sp-2);
   border: 1px solid var(--status-attention);
-  border-radius: 4px;
+  border-radius: var(--r-sm);
 }
 .manager-view__note { color: var(--status-warn); }
 .manager-view__list {
@@ -71,16 +71,16 @@
   flex-direction: column;
   gap: 6px;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   padding: 6px;
 }
 .manager-view__entries { display: flex; flex-direction: column; gap: 6px; }
 .manager-view__older { align-self: center; }
-.manager-view__empty { color: var(--fg-muted); text-align: center; padding: 12px; }
+.manager-view__empty { color: var(--fg-muted); text-align: center; padding: var(--sp-3); }
 .manager-view__msg {
   max-width: 90%;
-  padding: 5px 8px;
-  border-radius: 6px;
+  padding: 5px var(--sp-2);
+  border-radius: var(--r-md);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -89,7 +89,7 @@
 .manager-view__card {
   color: var(--fg-muted);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-sm);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

@@ -17,7 +17,12 @@ export function paintPaneTitle(
   pending = false,
   paneId?: Uuid,
 ): void {
-  el.replaceChildren(document.createTextNode(text));
+  // The text sits in its own span so a canvas panel, whose frame bar already
+  // shows it, can hide it and keep the row for the badges and the settings button.
+  const label = document.createElement("span");
+  label.className = "pane-title__text";
+  label.textContent = text;
+  el.replaceChildren(label);
   if (paneId && isAutoContinue(paneId)) el.appendChild(autoBadge(paneId));
   if (badge) el.appendChild(accountSpan(badge, pending));
   // Switched to "no account" but still running under the old one: say so.

@@ -68,6 +68,11 @@ export function badgePoint(a: Pt, b: Pt, sa: Side = "right", sb: Side = "left"):
   };
 }
 
+/** Width of the chip behind a badge label: about 6.6px a character plus padding. */
+export function badgeWidth(label: string): number {
+  return Math.max(26, Math.round([...label].length * 6.6 + 14));
+}
+
 export function badgeText(v: LinkView, max: number, hasInstruction = false): string {
   return `${v.rounds}/${max === 0 ? "∞" : max}${hasInstruction ? " ✎" : ""}`;
 }

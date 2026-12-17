@@ -9,7 +9,7 @@ import type { WorkspaceManager } from "../workspace/WorkspaceManager";
 import type { AgentLink } from "../types";
 import { DEFAULT_MAX_ROUNDS, INSTRUCTION_MAX, MAX_ROUNDS_LIMIT, UNLIMITED_ROUNDS, type LinkRefusal } from "./linkModel";
 import type { LinkState } from "./linkRouter";
-import { OPPOSITE, badgePoint, badgeText, linkAnchors, linkPath, type Pt, type Side } from "./linkGeometry";
+import { OPPOSITE, badgePoint, badgeText, badgeWidth, linkAnchors, linkPath, type Pt, type Side } from "./linkGeometry";
 import type { WorkspaceCanvas } from "./WorkspaceCanvas";
 import { openLinkTimeline } from "./LinkTimeline";
 
@@ -158,6 +158,7 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
     vis: SVGPathElement;
     hit: SVGPathElement;
     badge: SVGGElement;
+    chip: SVGRectElement;
     text: SVGTextElement;
     title: SVGTitleElement | null;
     cls: string;
@@ -189,8 +190,12 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
     const hit = svg("path", "canvas-link__hit", g);
     hit.addEventListener("click", (ev) => openPopover(id, ev));
     const badge = svg("g", "canvas-link__badge", g);
+    const chip = svg("rect", undefined, badge);
+    chip.setAttribute("height", "18");
+    chip.setAttribute("y", "-9");
+    chip.setAttribute("rx", "9");
     const text = svg("text", undefined, badge);
-    const n: LinkNodes = { g, vis, hit, badge, text, title: null, cls: "", d: "", at: "", label: "", tip: "" };
+    const n: LinkNodes = { g, vis, hit, badge, chip, text, title: null, cls: "", d: "", at: "", label: "", tip: "" };
     nodes.set(id, n);
     return n;
   }
@@ -241,6 +246,9 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
       if (n.label !== label) {
         n.label = label;
         n.text.textContent = label;
+        const w = badgeWidth(label);
+        n.chip.setAttribute("width", String(w));
+        n.chip.setAttribute("x", String(-w / 2));
       }
       const key =
         view.reason === "took-over"

@@ -21,6 +21,7 @@ import { renderActivitySection } from "./ActivitySection";
 import { renderRemoteSection } from "./RemoteSection";
 import { renderSelfTest } from "./selfTestView";
 import { trapTab } from "../ui/trapTab";
+import { iconSvg, type IconName } from "../ui/icons";
 import { parseColourInput, resolveCanvasLook, validColour, type CanvasLook } from "../canvas/surface";
 
 interface SyntaxField {
@@ -39,15 +40,15 @@ const SYNTAX_FIELDS: SyntaxField[] = [
   { key: "punctuation", tKey: "settings.syntax.punctuation" },
 ];
 
-const SECTIONS: { id: SettingsSection; tKey: string; icon: string }[] = [
-  { id: "general", tKey: "settings.section.general", icon: "⚙" },
-  { id: "accounts", tKey: "settings.section.accounts", icon: "👤" },
-  { id: "canvas", tKey: "settings.section.canvas", icon: "▦" },
-  { id: "activity", tKey: "settings.section.activity", icon: "🔔" },
-  { id: "remote", tKey: "settings.section.remote", icon: "📱" },
-  { id: "syntax", tKey: "settings.section.syntax", icon: "✦" },
-  { id: "shortcuts", tKey: "settings.section.shortcuts", icon: "⌨" },
-  { id: "config", tKey: "settings.section.config", icon: "📁" },
+const SECTIONS: { id: SettingsSection; tKey: string; icon: IconName }[] = [
+  { id: "general", tKey: "settings.section.general", icon: "gear" },
+  { id: "accounts", tKey: "settings.section.accounts", icon: "user" },
+  { id: "canvas", tKey: "settings.section.canvas", icon: "grid" },
+  { id: "activity", tKey: "settings.section.activity", icon: "bell" },
+  { id: "remote", tKey: "settings.section.remote", icon: "phone" },
+  { id: "syntax", tKey: "settings.section.syntax", icon: "sparkle" },
+  { id: "shortcuts", tKey: "settings.section.shortcuts", icon: "keyboard" },
+  { id: "config", tKey: "settings.section.config", icon: "folder" },
 ];
 
 export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): () => void {
@@ -56,7 +57,7 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
   // Match the Ko-fi / GitHub buttons' class + SVG style so the hover
   // border-color animation and sizing line up across the toolbar.
   btn.className = "workspace-bar__icon-btn";
-  btn.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`;
+  btn.innerHTML = iconSvg("gear", 15);
   btn.title = t("settings.buttonTitle");
   btn.setAttribute("aria-label", t("settings.buttonTitle"));
   parent.appendChild(btn);
@@ -86,8 +87,9 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
   header.appendChild(title);
   const closeBtn = document.createElement("button");
   closeBtn.className = "settings-modal__close";
-  closeBtn.textContent = "×";
+  closeBtn.innerHTML = iconSvg("close", 16);
   closeBtn.title = t("settings.close");
+  closeBtn.setAttribute("aria-label", t("settings.close"));
   closeBtn.addEventListener("click", hide);
   header.appendChild(closeBtn);
   modal.appendChild(header);
@@ -110,7 +112,7 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
     const sbtn = document.createElement("button");
     sbtn.className = "settings-modal__section-btn";
     sbtn.dataset.section = sec.id;
-    sbtn.innerHTML = `<span aria-hidden="true">${sec.icon}</span><span>${t(sec.tKey)}</span>`;
+    sbtn.innerHTML = `<span aria-hidden="true">${iconSvg(sec.icon, 16)}</span><span>${t(sec.tKey)}</span>`;
     sbtn.addEventListener("click", () => switchSection(sec.id));
     sidebar.appendChild(sbtn);
     sectionButtons.set(sec.id, sbtn);
@@ -119,12 +121,13 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
   function refreshChrome(): void {
     title.textContent = t("settings.title");
     closeBtn.title = t("settings.close");
+    closeBtn.setAttribute("aria-label", t("settings.close"));
     btn.title = t("settings.buttonTitle");
     btn.setAttribute("aria-label", t("settings.buttonTitle"));
     for (const sec of SECTIONS) {
       const b = sectionButtons.get(sec.id);
       if (!b) continue;
-      b.innerHTML = `<span aria-hidden="true">${sec.icon}</span><span>${t(sec.tKey)}</span>`;
+      b.innerHTML = `<span aria-hidden="true">${iconSvg(sec.icon, 16)}</span><span>${t(sec.tKey)}</span>`;
       b.classList.toggle(
         "settings-modal__section-btn--active",
         sec.id === currentSection,
@@ -373,7 +376,7 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
       picker.className = "account-card__color";
       const hex = document.createElement("input");
       hex.type = "text";
-      hex.className = "settings-hex-input";
+      hex.className = "settings-hex-input settings-mono";
       hex.style.width = "7em";
       hex.spellcheck = false;
       const reset = document.createElement("button");
@@ -517,7 +520,7 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
     fontRow.appendChild(fontLabel);
     const fontInput = document.createElement("input");
     fontInput.type = "number";
-    fontInput.className = "settings-hex-input";
+    fontInput.className = "settings-hex-input settings-mono";
     fontInput.style.width = "auto";
     fontInput.min = String(MIN_FONT_SIZE);
     fontInput.max = String(MAX_FONT_SIZE);
@@ -743,7 +746,7 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
 
     const hex = document.createElement("input");
     hex.type = "text";
-    hex.className = "settings-hex-input";
+    hex.className = "settings-hex-input settings-mono";
     hex.value = themeDraft!.syntax[key];
     hex.placeholder = "#rrggbb";
     row.appendChild(hex);
