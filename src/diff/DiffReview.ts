@@ -620,7 +620,10 @@ class Review {
     const path = el("span", "diff-file__path");
     path.append(name, dir);
     const stat = el("span", "diff-file__stat");
-    if (f.binary) stat.textContent = "bin";
+    if (f.binary) {
+      stat.textContent = t("diff.binShort");
+      stat.title = t("diff.binary");
+    }
     else if (f.counts_unknown) stat.textContent = "?";
     else {
       stat.append(el("span", "diff-plus", `+${f.added}`), document.createTextNode(" "), el("span", "diff-minus", `−${f.deleted}`));

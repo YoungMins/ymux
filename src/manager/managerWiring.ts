@@ -4,13 +4,12 @@
 import { panelSpecs } from "../canvas/panels";
 import { errorKind, managerApi, onManagerRequest } from "../ipc/bridge";
 import { newPane } from "../layout/LayoutTree";
+import { t } from "../i18n/i18n";
 import { quotePathForShell, type ShellFamily } from "../terminal/shellQuote";
 import type { Uuid } from "../types";
 import type { WorkspaceManager } from "../workspace/WorkspaceManager";
 import { ManagerCaps, handleManagerRequest } from "./managerOps";
 
-export const MANAGER_WORKSPACE_NAME = "Manager";
-export const MANAGER_PANE_TITLE = "Manager";
 
 export interface StartState {
   workspaceId: number;
@@ -90,7 +89,7 @@ export async function startManager(
 
   let wsId = known;
   if (!plan.reuseWorkspace) {
-    const id = await manager.createWorkspaceNamed(MANAGER_WORKSPACE_NAME);
+    const id = await manager.createWorkspaceNamed(t("manager.title"));
     if (id === null) return { ok: false, reason: "failed", kind: "workspace_limit" };
     wsId = id;
     manager.setManagerWorkspaceId(id);
@@ -104,7 +103,7 @@ export async function startManager(
   for (const id of plan.closePanes) await manager.closePanelById(id);
 
   const spec = newPane(manager.defaultShell);
-  spec.title = MANAGER_PANE_TITLE;
+  spec.title = t("manager.title");
   let started: { argv: string[]; cwd: string };
   try {
     started = await managerApi.start(spec.id, opts.resume);

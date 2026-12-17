@@ -223,3 +223,15 @@ export function appendPage(
   const rev = base.rev + (fresh > 0 || trimmed || conv !== state.conv ? 1 : 0);
   return { conv, entries, start, end, older, logSeq, rev, detached };
 }
+
+/// Assistant replies in `next` that `prev` did not hold. Empty when `prev` was
+/// empty: the first page of a transcript is history, not news.
+export function newAssistantReplies(prev: readonly Entry[], next: readonly Entry[]): string[] {
+  if (prev.length === 0) return [];
+  const known = new Set(prev.map((e) => (e.kind === "action" ? `a${e.seq}` : e.id)));
+  const out: string[] = [];
+  for (const e of next) {
+    if (e.kind === "assistant" && !known.has(e.id) && e.text.trim() !== "") out.push(e.text);
+  }
+  return out;
+}

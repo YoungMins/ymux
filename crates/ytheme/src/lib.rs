@@ -157,7 +157,7 @@ impl Default for Theme {
             bg_alt: HexColor::new("#111820"),
             bg_hover: HexColor::new("#1a2230"),
             fg: HexColor::new("#d6deeb"),
-            fg_muted: HexColor::new("#6a7a8a"),
+            fg_muted: HexColor::new("#7d8d9d"),
             accent: HexColor::new("#7fdbca"),
             border: HexColor::new("#1e2a38"),
             status_ok: HexColor::new("#7fdbca"),

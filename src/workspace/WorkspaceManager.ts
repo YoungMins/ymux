@@ -126,6 +126,8 @@ import {
   type ReadItem,
 } from "./inbox";
 import { pickActivePaneId } from "./activePane";
+import { announce } from "../a11y/announcer";
+import { statusAnnouncements } from "../a11y/statusAnnouncements";
 import { viewerAction, viewerKey, viewerKeyIsOf } from "./viewerTab";
 import { formatWorkspaceLabel, workspaceIdAtPosition, workspacePosition } from "./workspaceLabel";
 import type { PaneStatus } from "../terminal/paneStatus";
@@ -1483,7 +1485,8 @@ export class WorkspaceManager {
     for (const c of paneAccountChoices(this.accounts, this.getPaneSpec(paneId)?.account)) {
       const name = c.id === "" ? t("account.inherit") : c.id === ACCOUNT_NONE ? t("account.none") : c.name;
       entries.push({
-        label: `${c.current ? "● " : "    "}${name}`,
+        label: name,
+        checked: c.current,
         onSelect: () => this.choosePaneAccount(paneId, c.id),
       });
     }
@@ -4080,6 +4083,7 @@ export class WorkspaceManager {
       if (pane instanceof TerminalPane) pane.markWaitingCleared();
     }
     this.noteAgentTransitions(this._agents, next);
+    this.announceStatuses(this._agents, next);
     for (const e of claudeTurnEnds(this._agents, next)) {
       paneEvents.emit({ kind: "agent-turn-ended", paneId: e.paneId, agent: e.agent, at: Date.now() });
     }
@@ -4102,6 +4106,17 @@ export class WorkspaceManager {
     // delivery wait REARM_MS.
     for (const id of Object.keys(next)) this.promptQueues.observe(id, this.queuePhaseOf(id));
     for (const id of this.promptQueues.queuedPanes()) this.pumpQueue(id);
+  }
+
+  /// Say "<pane> is waiting" / "<pane> finished" through the live region.
+  private announceStatuses(prev: AgentSnapshot, next: AgentSnapshot): void {
+    for (const a of statusAnnouncements(prev, next)) {
+      const wsId = this.workspaceOfPane(a.paneId);
+      const ws = wsId === null ? null : this.config.workspaces.find((w) => w.id === wsId);
+      const spec = ws ? findPanelSpec(ws, a.paneId) : null;
+      if (!spec) continue;
+      announce(fill(t(a.kind === "waiting" ? "a11y.live.waiting" : "a11y.live.done"), { pane: paneLabel(spec, this.inboxLabels()) }));
+    }
   }
 
   /// The backend finished a process scan (whether or not the agents changed).

@@ -571,13 +571,12 @@ export function mountWorkspacePanel(
     const ws = manager.workspaces.find((w) => w.id === id);
     if (!ws) return;
     const current = ws.category ?? "";
-    const mark = (on: boolean, label: string): string => (on ? `● ${label}` : `    ${label}`);
     const entries: ContextMenuEntry[] = [{ header: t("workspace.category") }];
     for (const name of knownCategories(manager.workspaces)) {
-      entries.push({ label: mark(name === current, name), onSelect: () => manager.setCategory(id, name) });
+      entries.push({ label: name, checked: name === current, onSelect: () => manager.setCategory(id, name) });
     }
     entries.push(
-      { label: mark(current === "", t("workspace.categoryNone")), onSelect: () => manager.setCategory(id, "") },
+      { label: t("workspace.categoryNone"), checked: current === "", onSelect: () => manager.setCategory(id, "") },
       "separator",
       {
         label: t("workspace.categoryNew"),
@@ -602,7 +601,9 @@ export function mountWorkspacePanel(
       },
       { label: `${t("workspace.category")}…`, onSelect: () => showCategoryMenu(id, x, y) },
       {
-        label: `${shouldResume(ws) ? "✓ " : "    "}${t("workspace.autoResume")}`,
+        label: t("workspace.autoResume"),
+        checked: shouldResume(ws),
+        checkbox: true,
         title: t("workspace.autoResumeHint"),
         onSelect: () => manager.setAutoResume(id, !shouldResume(ws)),
       },
@@ -616,16 +617,17 @@ export function mountWorkspacePanel(
       // The workspace's default account (CLAUDE_CONFIG_DIR / CODEX_HOME for
       // terminals started in it that don't pick their own).
       const current = manager.getWorkspaceAccount(id);
-      const mark = (on: boolean, label: string): string => (on ? `● ${label}` : `    ${label}`);
-      entries.push(
+        entries.push(
         "separator",
         { header: t("account.workspaceDefault") },
         {
-          label: mark(!manager.accounts.some((a) => a.id === current), t("account.noneDefault")),
+          label: t("account.noneDefault"),
+          checked: !manager.accounts.some((a) => a.id === current),
           onSelect: () => manager.chooseWorkspaceAccount(id, ""),
         },
         ...manager.accounts.map((a) => ({
-          label: mark(a.id === current, a.name || a.id),
+          label: a.name || a.id,
+          checked: a.id === current,
           onSelect: () => manager.chooseWorkspaceAccount(id, a.id),
         })),
         "separator" as const,

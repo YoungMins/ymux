@@ -16,6 +16,12 @@ export interface ContextMenuItem {
   title?: string;
   /// Extra class on the button (e.g. a dimmed or emphasised row).
   className?: string;
+  /// Marks a row that carries state: `true`/`false` renders as a radio item
+  /// (one current choice among its siblings) with `aria-checked`; a visible
+  /// check mark comes from CSS, never from the label text.
+  checked?: boolean;
+  /// With `checked`: a toggle (`menuitemcheckbox`) rather than a radio choice.
+  checkbox?: boolean;
 }
 
 /// A non-clickable section label (the "+" launcher's Agents / Terminal / …).
@@ -31,12 +37,20 @@ const EDGE_MARGIN_PX = 4;
 
 let current: HTMLElement | null = null;
 let teardown: (() => void) | null = null;
+/// Where focus was when the menu opened; handed back on close.
+let opener: HTMLElement | null = null;
 
 export function closeContextMenu(): void {
   teardown?.();
   teardown = null;
+  const hadFocus = current?.contains(document.activeElement) ?? false;
   current?.remove();
   current = null;
+  const back = opener;
+  opener = null;
+  // Only take focus back if the menu had it: a click that closed the menu by
+  // landing elsewhere has already put focus where the user wants it.
+  if (hadFocus && back?.isConnected) back.focus();
 }
 
 export function isContextMenuOpen(): boolean {
@@ -52,6 +66,7 @@ export function showContextMenu(
 ): void {
   closeContextMenu();
   if (entries.length === 0) return;
+  opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
   const menu = document.createElement("div");
   menu.className = "context-menu";
@@ -75,11 +90,18 @@ export function showContextMenu(
     const item = document.createElement("button");
     item.type = "button";
     item.className = entry.className ? `context-menu__item ${entry.className}` : "context-menu__item";
-    item.setAttribute("role", "menuitem");
+    const stateful = entry.checked !== undefined;
+    item.setAttribute(
+      "role",
+      !stateful ? "menuitem" : entry.checkbox ? "menuitemcheckbox" : "menuitemradio",
+    );
+    if (stateful) item.setAttribute("aria-checked", String(entry.checked));
+    item.tabIndex = -1;
     item.textContent = entry.label;
     if (entry.title) item.title = entry.title;
     if (entry.disabled) {
-      item.disabled = true;
+      item.setAttribute("aria-disabled", "true");
+      item.classList.add("is-disabled");
     } else {
       item.addEventListener("click", () => {
         closeContextMenu();
@@ -106,6 +128,12 @@ export function showContextMenu(
   menu.style.top = `${top}px`;
   menu.style.visibility = "";
   current = menu;
+  // Disabled rows stay in the tab-less list but are skipped by the keys.
+  const enabled = (): HTMLElement[] =>
+    [...menu.querySelectorAll<HTMLElement>('[role^="menuitem"]')].filter(
+      (el) => el.getAttribute("aria-disabled") !== "true",
+    );
+  enabled()[0]?.focus();
 
   // Capture phase so a click outside dismisses the menu before the thing
   // under the cursor reacts to it.
@@ -118,7 +146,44 @@ export function showContextMenu(
     if (ev.key === "Escape") {
       ev.preventDefault();
       closeContextMenu();
+      return;
     }
+    const items = enabled();
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    let next: HTMLElement | undefined;
+    switch (ev.key) {
+      case "ArrowDown":
+        next = items[at < 0 ? 0 : (at + 1) % items.length];
+        break;
+      case "ArrowUp":
+        next = items[at <= 0 ? items.length - 1 : at - 1];
+        break;
+      case "Home":
+        next = items[0];
+        break;
+      case "End":
+        next = items[items.length - 1];
+        break;
+      case "Enter":
+      case " ":
+        if (at >= 0) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          items[at].click();
+        }
+        return;
+      case "Tab":
+        // Tab leaves the menu: close it and let focus go back to the opener.
+        ev.preventDefault();
+        closeContextMenu();
+        return;
+      default:
+        return;
+    }
+    // Keep the arrows away from the terminal and the global shortcut handler.
+    ev.preventDefault();
+    ev.stopPropagation();
+    next?.focus();
   };
   const onDismiss = (): void => closeContextMenu();
 

@@ -20,6 +20,7 @@ import type { AccountProfile } from "../types";
 import { renderActivitySection } from "./ActivitySection";
 import { renderRemoteSection } from "./RemoteSection";
 import { renderSelfTest } from "./selfTestView";
+import { trapTab } from "../ui/trapTab";
 import { parseColourInput, resolveCanvasLook, validColour, type CanvasLook } from "../canvas/surface";
 
 interface SyntaxField {
@@ -641,7 +642,7 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
     aboutH.textContent = t("settings.general.about");
     host.appendChild(aboutH);
     const aboutP = document.createElement("p");
-    aboutP.textContent = "yMux — A lightweight tmux-inspired terminal multiplexer.";
+    aboutP.textContent = t("settings.general.aboutText");
     host.appendChild(aboutP);
 
     // Version row — mirrors the language row's layout so it lines up
@@ -904,6 +905,8 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
     if (ev.key === "Escape" && isOpen) {
       ev.preventDefault();
       hide();
+    } else if (ev.key === "Tab" && isOpen) {
+      trapTab(modal, ev);
     }
   }
 
