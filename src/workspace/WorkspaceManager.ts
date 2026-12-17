@@ -91,7 +91,8 @@ import { onAutoContinueChange } from "../autocontinue/model";
 import { promptWorktreeBranch, removeWorktreeFlow, type LivePane } from "../git/worktreeFlow";
 import { askChoice, askConfirm, askText } from "../ui/Dialog";
 import { askFanout, type FanoutRequest } from "../fanout/FanoutDialog";
-import { showFanoutNotice } from "../fanout/FanoutCompare";
+import { openFanoutCompare, showFanoutNotice } from "../fanout/FanoutCompare";
+import { reviewChangesAt } from "../diff/reviewFocused";
 import { laneBranches, newRunId } from "../fanout/lanes";
 import { fanoutCell, fanoutPanels } from "../fanout/layout";
 import { laneAgents, laneSpec, plainAgentCommand } from "../fanout/plan";
@@ -99,6 +100,7 @@ import { fill, gitErrorText } from "../git/worktreeFlow";
 import { isWslExecutable, shellFamilyFromExecutable, type ShellFamily } from "../terminal/shellQuote";
 import { sendRemoteAttachments } from "../terminal/paste";
 import { showContextMenu, type ContextMenuEntry } from "../menu/ContextMenu";
+import { openNewPanelMenu } from "./newPanel";
 import {
   cleanCategory,
   drop as dropInList,
@@ -159,7 +161,7 @@ import { mountLinkLayer } from "../canvas/LinkLayer";
 import type { LinkLog } from "../canvas/linkLog";
 import { wireLinks, type LinkControl } from "../canvas/linkWiring";
 import { LinkRouter, type LinkView } from "../canvas/linkRouter";
-import { linkRefusal, outgoing, patchLink, startBlocker, withLink, withoutLink, type LinkRefusal } from "../canvas/linkModel";
+import { LINK_REFUSAL_KEY, linkRefusal, linkTargets, outgoing, patchLink, startBlocker, withLink, withoutLink, type LinkRefusal } from "../canvas/linkModel";
 import { registerPanelMenu } from "../canvas/panelMenu";
 import type { AgentLink } from "../types";
 import { agyTurnEnded, claudeTurnEnds, codexTurnEnded } from "../canvas/turnEnd";
@@ -181,6 +183,8 @@ export interface PanelLaunch {
   shell: string;
   startupCmd: string | null;
   account?: string;
+  /// World point to centre the panel on (the canvas context menu); default the view centre.
+  center?: Point;
 }
 
 const MAX_WORKSPACES = 9;
@@ -339,6 +343,7 @@ export class WorkspaceManager {
       if (!(this.findPaneById(id) instanceof TerminalPane)) return [];
       const blocker = this.linkStartBlocker(id);
       return [
+        { label: t("links.linkTo"), submenu: this.linkToEntries(id) },
         {
           label: t("links.start"),
           disabled: blocker !== null,
@@ -663,10 +668,9 @@ export class WorkspaceManager {
       defaultLayoutMode: () => this.config.default_layout_mode ?? "",
       focusedId: () => this.activePaneId(),
       addMemo: (at) => void this.addMemo(wsId, { center: at }),
+      // The same list as the top bar's "+" and the palette (`newPanel.ts`).
       onCanvasContextMenu: (world, ev) =>
-        showContextMenu(ev.clientX, ev.clientY, [
-          { label: t("memo.newHere"), onSelect: () => void this.addMemo(wsId, { center: world }) },
-        ]),
+        void openNewPanelMenu(this, { x: ev.clientX, y: ev.clientY, center: world }),
     };
   }
 
@@ -1466,16 +1470,38 @@ export class WorkspaceManager {
       "separator",
       { label: t("shortcut.splitH"), onSelect: () => void this.splitFocused("horizontal") },
       { label: t("shortcut.splitV"), onSelect: () => void this.splitFocused("vertical") },
-      { label: t("files.here"), onSelect: () => void this.splitFocusedFiles("horizontal") },
-      { label: t("editor.split"), onSelect: () => void this.splitFocusedEditor("horizontal") },
-      { label: t("git.here"), onSelect: () => void this.splitFocusedGit("horizontal") },
+      {
+        label: t("menu.openHere"),
+        submenu: [
+          { label: t("files.here"), onSelect: () => void this.splitFocusedFiles("horizontal") },
+          { label: t("editor.split"), onSelect: () => void this.splitFocusedEditor("horizontal") },
+          { label: t("git.here"), onSelect: () => void this.splitFocusedGit("horizontal") },
+        ],
+      },
+      {
+        label: t("menu.git"),
+        submenu: [
+          { label: t("git.here"), onSelect: () => void this.splitFocusedGit("horizontal") },
+          { label: t("diff.command"), onSelect: () => void this.focusedCwd().then(reviewChangesAt) },
+          { label: t("worktree.command"), onSelect: () => void this.openWorktreePane("horizontal") },
+        ],
+      },
+      {
+        label: t("menu.agents"),
+        // Link to…, start conversation and stop all come from the link provider.
+        submenu: [
+          ...panelMenuEntries(paneId).filter((e, i) => !(i === 0 && e === "separator")),
+          "separator",
+          { label: t("fanout.command"), onSelect: () => void this.openFanout() },
+          { label: t("fanoutCmp.command"), onSelect: () => void openFanoutCompare() },
+        ],
+      },
       "separator",
       {
         label: t("shortcut.reopenPane"),
         disabled: !this.canReopenClosedPane(),
         onSelect: () => void this.reopenClosedPane(),
       },
-      ...panelMenuEntries(paneId),
     ];
     showContextMenu(ev.clientX, ev.clientY, entries);
   }
@@ -1556,7 +1582,7 @@ export class WorkspaceManager {
     );
     spec.startup_cmd = launch?.startupCmd ?? null;
     spec.account = launch?.account ?? source?.account ?? "";
-    await this.insertPanel(ws, activeId, "center", spec, "new panel spawn failed");
+    await this.insertPanel(ws, activeId, "center", spec, "new panel spawn failed", { center: launch?.center });
   }
 
   /// Add a new memo panel (`pane_kind: "note"`) to workspace `wsId` (default the
@@ -2185,10 +2211,10 @@ export class WorkspaceManager {
 
   /// Add a browser panel beside the focused one instead of a terminal. URL
   /// defaults to `about:blank` so the user can type into the URL bar.
-  async splitFocusedBrowser(direction: SplitDir, url: string = ""): Promise<void> {
+  async splitFocusedBrowser(direction: SplitDir, url: string = "", center?: Point): Promise<void> {
     const ws = this.active;
     const focusId = this.activePaneId();
-    if (!focusId) return;
+    if (!focusId && !center) return;
     const spec: PaneSpec = {
       id: crypto.randomUUID(),
       title: null,
@@ -2200,20 +2226,20 @@ export class WorkspaceManager {
       url: url || null,
       hotkeys: [],
     };
-    await this.insertPanel(ws, focusId, this.placeFor(direction), spec, "browser split failed");
+    await this.insertPanel(ws, focusId, center ? "center" : this.placeFor(direction), spec, "browser split failed", { center });
   }
 
   /// Add a files panel beside the focused one, showing the focused pane's
   /// live directory (its OSC 7 cwd, else its stored cwd; a files pane's stored
   /// cwd *is* the folder it shows).
-  async splitFocusedFiles(direction: SplitDir): Promise<void> {
+  async splitFocusedFiles(direction: SplitDir, center?: Point): Promise<void> {
     const ws = this.active;
     const focusId = this.activePaneId();
-    if (!focusId) return;
-    const liveCwd = await api.getPaneCwd(focusId).catch(() => null);
-    const spec = newPane("", liveCwd ?? findPanelSpec(ws, focusId)?.cwd ?? null);
+    if (!focusId && !center) return;
+    const liveCwd = focusId ? await api.getPaneCwd(focusId).catch(() => null) : null;
+    const spec = newPane("", liveCwd ?? (focusId ? findPanelSpec(ws, focusId)?.cwd : null) ?? null);
     spec.pane_kind = "files";
-    await this.insertPanel(ws, focusId, this.placeFor(direction), spec, "files split failed");
+    await this.insertPanel(ws, focusId, center ? "center" : this.placeFor(direction), spec, "files split failed", { center });
   }
 
   /// Add a persistent monitor beside the focused pane.
@@ -2227,27 +2253,27 @@ export class WorkspaceManager {
   }
 
   /// Open the repository of the focused pane in a following Git pane.
-  async splitFocusedGit(direction: SplitDir): Promise<void> {
+  async splitFocusedGit(direction: SplitDir, center?: Point): Promise<void> {
     const ws = this.active;
     const focusId = this.activePaneId();
-    if (!focusId) return;
-    const liveCwd = await api.getPaneCwd(focusId).catch(() => null);
-    const spec = newPane("", liveCwd ?? findPanelSpec(ws, focusId)?.cwd ?? null);
+    if (!focusId && !center) return;
+    const liveCwd = focusId ? await api.getPaneCwd(focusId).catch(() => null) : null;
+    const spec = newPane("", liveCwd ?? (focusId ? findPanelSpec(ws, focusId)?.cwd : null) ?? null);
     spec.pane_kind = "git";
-    await this.insertPanel(ws, focusId, this.placeFor(direction), spec, "git split failed");
+    await this.insertPanel(ws, focusId, center ? "center" : this.placeFor(direction), spec, "git split failed", { center });
   }
 
   /// Add an empty editor panel beside the focused one (its empty state offers
   /// "Open file…"). Files reach an editor mostly through a files pane's Enter
   /// (`openFileInViewerTab`).
-  async splitFocusedEditor(direction: SplitDir): Promise<void> {
+  async splitFocusedEditor(direction: SplitDir, center?: Point): Promise<void> {
     const ws = this.active;
     const focusId = this.activePaneId();
-    if (!focusId) return;
+    if (!focusId && !center) return;
     const spec = newPane("", null);
     spec.pane_kind = "editor";
     spec.file_path = "";
-    await this.insertPanel(ws, focusId, this.placeFor(direction), spec, "editor split failed");
+    await this.insertPanel(ws, focusId, center ? "center" : this.placeFor(direction), spec, "editor split failed", { center });
   }
 
   /// Add a terminal panel to the right of `anchorId` (or the active pane) whose
@@ -3341,6 +3367,26 @@ export class WorkspaceManager {
 
   linkView(id: string): LinkView {
     return this.linkCtl.router.view(id);
+  }
+
+  /// The "Link to…" submenu of `paneId`: the other terminals of its workspace.
+  /// Creating goes through `createLink`, so the refusals are the same as for a
+  /// drag from a connector handle.
+  private linkToEntries(paneId: Uuid): ContextMenuEntry[] {
+    const wsId = this.workspaceOfPane(paneId);
+    const ws = this.config.workspaces.find((w) => w.id === wsId);
+    const candidates = ws ? panelSpecs(ws).map((p) => ({ id: p.id, title: this.tabLabelFor(p.id) })) : [];
+    const targets = linkTargets(this.linksOfPane(paneId), paneId, candidates, (id) => this.isLinkable(id));
+    if (targets.length === 0) return [{ label: t("links.linkToNone"), disabled: true }];
+    return targets.map((tg): ContextMenuEntry => ({
+      label: tg.title,
+      disabled: tg.refusal !== null,
+      ...(tg.refusal ? { title: t(LINK_REFUSAL_KEY[tg.refusal]) } : {}),
+      onSelect: () => {
+        const refusal = this.createLink(paneId, tg.id);
+        if (refusal) showToast(t(LINK_REFUSAL_KEY[refusal]));
+      },
+    }));
   }
 
   /// True for a terminal panel: the only kind a link can join.

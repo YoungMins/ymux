@@ -3,9 +3,7 @@
 // the language picker, keyboard reference, the editor pane's syntax color
 // editor, and quick-open links for the underlying config files.
 
-import { getVersion } from "@tauri-apps/api/app";
-
-import { t, getLang, setLang, onLangChange, ALL_LANGS, type Lang } from "../i18n/i18n";
+import { t, getLang, setLang, onLangChange, keysWithPrefix, ALL_LANGS, type Lang } from "../i18n/i18n";
 import { api, describeError } from "../ipc/bridge";
 import { pushPopup, popPopup } from "../browser/popupBlur";
 import { shortcutLabel } from "../platform";
@@ -19,7 +17,9 @@ import { managedAccount } from "../accounts/createAccount";
 import type { AccountProfile } from "../types";
 import { renderActivitySection } from "./ActivitySection";
 import { renderRemoteSection } from "./RemoteSection";
-import { renderSelfTest } from "./selfTestView";
+import { renderSecuritySection } from "./SecuritySection";
+import { renderAboutSection } from "./AboutSection";
+import { buildIndex, matchingSections, rowVisible, textMatches, type SectionIndexEntry } from "./settingsSearch";
 import { trapTab } from "../ui/trapTab";
 import { iconSvg, type IconName } from "../ui/icons";
 import { parseColourInput, resolveCanvasLook, validColour, type CanvasLook } from "../canvas/surface";
@@ -43,13 +43,22 @@ const SYNTAX_FIELDS: SyntaxField[] = [
 const SECTIONS: { id: SettingsSection; tKey: string; icon: IconName }[] = [
   { id: "general", tKey: "settings.section.general", icon: "gear" },
   { id: "accounts", tKey: "settings.section.accounts", icon: "user" },
+  { id: "security", tKey: "settings.section.security", icon: "shield" },
   { id: "canvas", tKey: "settings.section.canvas", icon: "grid" },
   { id: "activity", tKey: "settings.section.activity", icon: "bell" },
   { id: "remote", tKey: "settings.section.remote", icon: "phone" },
   { id: "syntax", tKey: "settings.section.syntax", icon: "sparkle" },
   { id: "shortcuts", tKey: "settings.section.shortcuts", icon: "keyboard" },
   { id: "config", tKey: "settings.section.config", icon: "folder" },
+  { id: "about", tKey: "settings.section.about", icon: "info" },
 ];
+
+/// Opens the panel at a section; set by `mountSettings`. The status bar's
+/// health indicator uses it.
+let opener: ((section: SettingsSection) => void) | null = null;
+export function openSettingsSection(section: SettingsSection): void {
+  opener?.(section);
+}
 
 /// Icon span plus the label as a text node (never markup).
 function paintSectionBtn(b: HTMLElement, sec: { tKey: string; icon: IconName }): void {
@@ -113,6 +122,16 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
   sidebar.className = "settings-modal__sidebar";
   body.appendChild(sidebar);
 
+  // Search: hides the sections (and, in the open one, the rows) whose text in
+  // the current language does not match. The decisions are in settingsSearch.ts.
+  const search = document.createElement("input");
+  search.type = "search";
+  search.className = "settings-modal__search";
+  search.spellcheck = false;
+  sidebar.appendChild(search);
+  let query = "";
+  let index: SectionIndexEntry[] = [];
+
   const content = document.createElement("div");
   content.className = "settings-modal__content";
   body.appendChild(content);
@@ -128,7 +147,68 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
     sectionButtons.set(sec.id, sbtn);
   }
 
+  function rebuildIndex(): void {
+    index = buildIndex(
+      SECTIONS.map((s) => ({ id: s.id, titleKey: s.tKey })),
+      keysWithPrefix,
+      t,
+      { shortcuts: SHORTCUTS.map((s) => t(s.tKey)) },
+    );
+  }
+
+  /// Sidebar buttons that survive the query; the open section switches to the
+  /// first survivor when it does not.
+  function applySearchToSidebar(): void {
+    const keep = new Set(matchingSections(index, query));
+    for (const sec of SECTIONS) {
+      const b = sectionButtons.get(sec.id);
+      if (b) b.hidden = !keep.has(sec.id);
+    }
+    if (keep.size > 0 && !keep.has(currentSection)) {
+      const first = SECTIONS.find((s) => keep.has(s.id));
+      if (first) {
+        currentSection = first.id;
+        refreshChrome();
+      }
+    }
+  }
+
+  /// Hide the rows of the rendered section that do not match.
+  function applySearchToRows(section: HTMLElement): void {
+    if (query.trim() === "") return;
+    const entry = index.find((e) => e.id === currentSection);
+    const sectionTitle = entry?.title ?? "";
+    const rows = section.querySelectorAll<HTMLElement>(".settings-row, .act-row, .settings-table tr");
+    for (const row of rows) row.hidden = !rowVisible(row.textContent ?? "", sectionTitle, query);
+    for (const group of section.querySelectorAll<HTMLElement>(".settings-risk, .act-block")) {
+      const own = group.querySelectorAll<HTMLElement>(".settings-row, .act-row");
+      const heading = group.querySelector("h4")?.textContent ?? "";
+      const intro = group.querySelector(":scope > p")?.textContent ?? "";
+      group.hidden =
+        own.length > 0 &&
+        !textMatches(sectionTitle, query) &&
+        !textMatches(heading, query) &&
+        !textMatches(intro, query) &&
+        [...own].every((r) => r.hidden);
+    }
+    if (matchingSections(index, query).length === 0) {
+      const none = document.createElement("p");
+      none.className = "settings-noresults";
+      none.textContent = t("settings.search.none");
+      section.appendChild(none);
+    }
+  }
+
+  search.addEventListener("input", () => {
+    query = search.value;
+    applySearchToSidebar();
+    renderCurrentSection();
+  });
+
   function refreshChrome(): void {
+    search.placeholder = t("settings.search.placeholder");
+    search.setAttribute("aria-label", t("settings.search.placeholder"));
+    rebuildIndex();
     title.textContent = t("settings.title");
     closeBtn.title = t("settings.close");
     closeBtn.setAttribute("aria-label", t("settings.close"));
@@ -170,10 +250,16 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
       case "canvas":
         renderCanvas(section);
         break;
+      case "security":
+        renderSecuritySection(section, manager, switchSection);
+        break;
       case "activity":
         disposeSection = renderActivitySection(section, manager, {
-          goToGeneral: () => switchSection("general"),
+          goToSecurity: () => switchSection("security"),
         });
+        break;
+      case "about":
+        renderAboutSection(section);
         break;
       case "remote":
         disposeSection = renderRemoteSection(section);
@@ -189,6 +275,7 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
         break;
     }
     content.appendChild(section);
+    applySearchToRows(section);
   }
 
   // ── Section: Accounts ───────────────────────────────────────────────
@@ -586,54 +673,6 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
     scrollbackRow.appendChild(scrollbackSpacer);
     host.appendChild(scrollbackRow);
 
-    // Agent tracking: installs / removes ymux's Claude Code hooks. That
-    // writes another tool's settings file, so the checkbox only settles once
-    // the write succeeded; a failure (e.g. unparseable settings.json)
-    // reverts it and says why.
-    const agentRow = document.createElement("div");
-    agentRow.className = "settings-row";
-    const agentLabel = document.createElement("div");
-    agentLabel.className = "settings-row__label";
-    agentLabel.textContent = t("settings.general.agentTracking");
-    agentRow.appendChild(agentLabel);
-    const agentToggle = document.createElement("input");
-    agentToggle.type = "checkbox";
-    agentToggle.checked = manager.agentTracking;
-    const agentError = document.createElement("div");
-    agentError.className = "settings-row__hint settings-row__hint--error";
-    const agentNote = document.createElement("div");
-    agentNote.className = "settings-row__hint";
-    agentToggle.addEventListener("change", () => {
-      const want = agentToggle.checked;
-      agentToggle.disabled = true;
-      agentError.textContent = "";
-      agentNote.textContent = "";
-      manager
-        .setAgentTracking(want)
-        .then((issues) => {
-          // Non-fatal: the setting flipped, but some other account's folder
-          // could not be updated.
-          if (issues.length > 0) {
-            const dirs = issues.map((i) => i.dir).join(", ");
-            agentNote.textContent = `${t("settings.general.agentTrackingPartial")} ${dirs}`;
-          }
-        })
-        .catch((e) => {
-          agentToggle.checked = !want;
-          agentError.textContent = `${t("settings.general.agentTrackingFailed")} ${describeError(e)}`;
-        })
-        .finally(() => {
-          agentToggle.disabled = false;
-        });
-    });
-    agentRow.appendChild(agentToggle);
-    const agentSpacer = document.createElement("div");
-    agentRow.appendChild(agentSpacer);
-    agentRow.appendChild(agentError);
-    agentRow.appendChild(agentNote);
-    host.appendChild(agentRow);
-    host.appendChild(renderSelfTest());
-
     const anchorRow = document.createElement("div");
     anchorRow.className = "settings-row";
     const anchorLabel = document.createElement("div");
@@ -651,34 +690,6 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
     anchorRow.appendChild(anchorSpacer);
     host.appendChild(anchorRow);
 
-    const aboutH = document.createElement("h4");
-    aboutH.textContent = t("settings.general.about");
-    host.appendChild(aboutH);
-    const aboutP = document.createElement("p");
-    aboutP.textContent = t("settings.general.aboutText");
-    host.appendChild(aboutP);
-
-    // Version row — mirrors the language row's layout so it lines up
-    // with the rest of the settings list. Tauri's getVersion() reads
-    // straight from tauri.conf.json so the value stays in sync with the
-    // shipped MSI without any manual wiring on this side.
-    const versionRow = document.createElement("div");
-    versionRow.className = "settings-row";
-    const versionLabel = document.createElement("div");
-    versionLabel.className = "settings-row__label";
-    versionLabel.textContent = t("settings.general.version");
-    versionRow.appendChild(versionLabel);
-    const versionValue = document.createElement("div");
-    versionValue.style.fontFamily = "var(--font-mono)";
-    versionValue.style.color = "var(--accent, #7fdbca)";
-    versionValue.textContent = "…";
-    getVersion().then((v) => {
-      versionValue.textContent = `v${v}`;
-    });
-    versionRow.appendChild(versionValue);
-    const versionSpacer = document.createElement("div");
-    versionRow.appendChild(versionSpacer);
-    host.appendChild(versionRow);
   }
 
   // ── Section: Syntax Colors ──────────────────────────────────────────
@@ -877,6 +888,19 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
   }
 
   // ── show / hide ─────────────────────────────────────────────────────
+  opener = (id) => {
+    search.value = "";
+    query = "";
+    currentSection = id;
+    if (isOpen) {
+      refreshChrome();
+      applySearchToSidebar();
+      renderCurrentSection();
+    } else {
+      void show();
+    }
+  };
+
   async function show(): Promise<void> {
     if (isOpen) return;
     isOpen = true;
@@ -884,7 +908,10 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
     backdrop.classList.add("settings-backdrop--visible");
     modal.classList.add("settings-modal--visible");
     backdrop.setAttribute("aria-hidden", "false");
+    search.value = "";
+    query = "";
     refreshChrome();
+    applySearchToSidebar();
     renderCurrentSection();
     // Lazy-load the syntax theme so the editor is populated when the
     // user clicks the Syntax Colors tab.
@@ -932,6 +959,7 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
 
   return () => {
     cleanupLang();
+    opener = null;
     disposeSection?.();
     document.removeEventListener("keydown", onKey);
     btn.remove();

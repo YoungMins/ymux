@@ -22,6 +22,36 @@ export function linkRefusal(
   return null;
 }
 
+/** i18n key of the toast / tooltip that explains a refusal. */
+export const LINK_REFUSAL_KEY: Record<LinkRefusal, string> = {
+  self: "links.refused.self",
+  duplicate: "links.refused.duplicate",
+  "not-terminal": "links.refused.notTerminal",
+};
+
+/** One row of the "Link to…" submenu: a panel `from` could be linked to, with the refusal `createLink` would give. */
+export interface LinkTarget {
+  id: Uuid;
+  title: string;
+  refusal: LinkRefusal | null;
+}
+
+/**
+ * The other linkable (terminal) panels of the same workspace, in the given
+ * order. A target `createLink` would refuse (an existing link) stays listed with
+ * its refusal so the menu can grey it out; `self` and non-terminals are left out.
+ */
+export function linkTargets(
+  links: readonly AgentLink[],
+  from: Uuid,
+  candidates: readonly { id: Uuid; title: string }[],
+  isTerminal: (id: Uuid) => boolean,
+): LinkTarget[] {
+  return candidates
+    .filter((c) => c.id !== from && isTerminal(c.id))
+    .map((c) => ({ id: c.id, title: c.title, refusal: linkRefusal(links, from, c.id, isTerminal) }));
+}
+
 export function withLink(links: readonly AgentLink[], from: Uuid, to: Uuid, id: string): AgentLink[] {
   return [...links, { id, from, to, max_rounds: DEFAULT_MAX_ROUNDS, enabled: true }];
 }

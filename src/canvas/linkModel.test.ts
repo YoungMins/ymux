@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { linkRefusal, outgoing, patchLink, startBlocker, withLink, withoutLink } from "./linkModel";
+import { linkRefusal, linkTargets, outgoing, patchLink, startBlocker, withLink, withoutLink } from "./linkModel";
 
 describe("linkModel", () => {
   it("refuses_self_duplicate_and_non_terminal", () => {
@@ -50,4 +50,20 @@ describe("linkModel", () => {
     expect([...patchLink(l, "L1", { instruction: long })[0].instruction!].length).toBe(500);
     expect(patchLink(l, "L1", { enabled: false })[0].instruction).toBe("review only");
   });
-});
+  it("link_targets_lists_other_terminals_and_keeps_existing_links_greyed", () => {
+    const links = withLink([], "a", "b", "L1");
+    const term = (id: string) => id !== "f";
+    const panels = [
+      { id: "a", title: "A" },
+      { id: "b", title: "B" },
+      { id: "c", title: "C" },
+      { id: "f", title: "Files" },
+    ];
+    expect(linkTargets(links, "a", panels, term)).toEqual([
+      { id: "b", title: "B", refusal: "duplicate" },
+      { id: "c", title: "C", refusal: null },
+    ]);
+    // The reverse direction of an existing link is allowed, as for a drag.
+    expect(linkTargets(links, "b", panels, term).find((t) => t.id === "a")?.refusal).toBeNull();
+    expect(linkTargets([], "a", [{ id: "a", title: "A" }], term)).toEqual([]);
+  });});

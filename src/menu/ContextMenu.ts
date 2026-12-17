@@ -9,7 +9,11 @@
 
 export interface ContextMenuItem {
   label: string;
-  onSelect: () => void;
+  /// Not needed for a submenu row.
+  onSelect?: () => void;
+  /// A group: selecting the row replaces the menu with these entries, opened
+  /// beside the row (the account chooser works the same way).
+  submenu?: ContextMenuEntry[];
   /// Rendered greyed out and unclickable — used for "Copy" with no selection.
   disabled?: boolean;
   /// Tooltip (the button's `title`).
@@ -99,13 +103,19 @@ export function showContextMenu(
     item.tabIndex = -1;
     item.textContent = entry.label;
     if (entry.title) item.title = entry.title;
+    if (entry.submenu) {
+      item.setAttribute("aria-haspopup", "menu");
+      item.classList.add("context-menu__item--submenu");
+    }
     if (entry.disabled) {
       item.setAttribute("aria-disabled", "true");
       item.classList.add("is-disabled");
     } else {
       item.addEventListener("click", () => {
+        const rect = item.getBoundingClientRect();
         closeContextMenu();
-        entry.onSelect();
+        if (entry.submenu) showContextMenu(rect.right, rect.top, entry.submenu);
+        else entry.onSelect?.();
       });
     }
     menu.appendChild(item);

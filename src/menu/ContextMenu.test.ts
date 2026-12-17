@@ -89,3 +89,21 @@ describe("ContextMenu keyboard", () => {
     expect(picked).toEqual([]);
   });
 });
+
+describe("ContextMenu submenu", () => {
+  it("replaces the menu with the group's entries beside the row and runs a choice from it", () => {
+    document.body.innerHTML = "";
+    const picked: string[] = [];
+    showContextMenu(10, 10, [
+      { label: "Plain", onSelect: () => picked.push("plain") },
+      { label: "Group", submenu: [{ label: "Inner", onSelect: () => picked.push("inner") }] },
+    ]);
+    const group = items()[1];
+    expect(group.getAttribute("aria-haspopup")).toBe("menu");
+    group.click();
+    expect(items().map((i) => i.textContent)).toEqual(["Inner"]);
+    items()[0].click();
+    expect(picked).toEqual(["inner"]);
+    expect(document.querySelector(".context-menu")).toBeNull();
+  });
+});

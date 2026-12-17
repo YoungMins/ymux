@@ -2,6 +2,12 @@ import { listen as tauriListen } from "@tauri-apps/api/event";
 import { getLang, setLang, onLangChange, ALL_LANGS, type Lang } from "../i18n/i18n";
 import { t } from "../i18n/i18n";
 import { IS_MAC } from "../platform";
+import { onRemoteStatus, remoteApi } from "../ipc/bridge";
+import type { WorkspaceManager } from "../workspace/WorkspaceManager";
+import { openSettingsSection } from "../settings/SettingsOverlay";
+import { latestUpdate, onUpdateState } from "../update/updateState";
+import { healthItems, type HealthInput } from "./healthModel";
+import type { RemoteStatus } from "../types";
 
 interface GpuInfo {
   name: string;
@@ -42,9 +48,58 @@ function usageColor(pct: number): string {
   return "var(--status-ok)";
 }
 
-export async function mountStatusBar(parent: HTMLElement): Promise<() => void> {
+export async function mountStatusBar(parent: HTMLElement, manager: WorkspaceManager): Promise<() => void> {
   const bar = document.createElement("div");
   bar.className = "status-bar";
+
+  // Health: agent tracking, the remote link and a waiting update, each a
+  // button that opens the Settings section that explains or fixes it.
+  const health = document.createElement("div");
+  health.className = "status-bar__health";
+  health.setAttribute("role", "group");
+  let remote: Pick<RemoteStatus, "enabled" | "state" | "error"> | null = null;
+  const paintHealth = (): void => {
+    const input: HealthInput = {
+      trackingOn: manager.agentTrackingOn(),
+      remote,
+      updateVersion: latestUpdate()?.version ?? null,
+    };
+    health.setAttribute("aria-label", t("status.health.title"));
+    health.replaceChildren(
+      ...healthItems(input).map((item) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = `status-bar__health-item status-bar__health-item--${item.tone}`;
+        const dot = document.createElement("span");
+        dot.className = "status-bar__dot";
+        dot.setAttribute("aria-hidden", "true");
+        const label = document.createElement("span");
+        label.textContent = t(item.labelKey);
+        b.append(dot, label);
+        const detail = item.version ? `v${item.version} ${t(item.detailKey)}` : t(item.detailKey);
+        const text = `${t(item.labelKey)}: ${detail}`;
+        b.title = `${text} — ${t("status.health.open")}`;
+        b.setAttribute("aria-label", b.title);
+        b.addEventListener("click", () => openSettingsSection(item.section));
+        return b;
+      }),
+    );
+  };
+  const refreshRemote = (): void => {
+    void remoteApi
+      .status()
+      .then((s) => (remote = s))
+      .catch(() => (remote = null))
+      .finally(paintHealth);
+  };
+  const offHealth: (() => void)[] = [manager.onTreeChange(paintHealth), onUpdateState(paintHealth)];
+  void onRemoteStatus(refreshRemote)
+    .then((off) => offHealth.push(off))
+    .catch((e) => console.warn("remote://status listen failed:", e));
+  refreshRemote();
+  paintHealth();
+  bar.appendChild(health);
+  bar.appendChild(makeSep());
 
   const cpuEl = makeSegment("CPU", "—");
   const ramEl = makeSegment("RAM", "—");
@@ -81,6 +136,7 @@ export async function mountStatusBar(parent: HTMLElement): Promise<() => void> {
   bar.appendChild(langSel);
 
   const cleanupLang = onLangChange(() => {
+    paintHealth();
     langSel.value = getLang();
     langSel.title = t("help.langLabel");
   });
@@ -146,6 +202,7 @@ export async function mountStatusBar(parent: HTMLElement): Promise<() => void> {
 
   return () => {
     cleanupLang();
+    for (const off of offHealth) off();
     unlisten();
     bar.remove();
   };

@@ -7,6 +7,7 @@ import { managerStrings } from "./managerStrings";
 import { canvasStrings } from "./canvasStrings";
 import { viewerStrings } from "./viewerStrings";
 import { a11yStrings } from "./a11yStrings";
+import { iaStrings } from "./iaStrings";
 export type Lang =
   | "en" | "ko" | "ja" | "zh" | "hi" | "es"
   | "fr" | "ar" | "pt" | "ru" | "tr" | "de" | "vi";
@@ -87,6 +88,11 @@ export function translationGaps(prefix: string): string[] {
   return gaps;
 }
 
+/// Every translation key under `prefix` (the Settings search builds its index from these).
+export function keysWithPrefix(prefix: string): string[] {
+  return Object.keys(strings).filter((k) => k.startsWith(prefix));
+}
+
 type Translations = Record<string, Partial<Record<Lang, string>>>;
 
 const strings: Translations = {
@@ -99,6 +105,7 @@ const strings: Translations = {
   ...canvasStrings,
   ...viewerStrings,
   ...a11yStrings,
+  ...iaStrings,
   // ── Settings panel (gear icon) ─────────────────────────────────
   "settings.title": {
     en: "Settings", ko: "설정", ja: "設定",

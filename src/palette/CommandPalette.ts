@@ -11,6 +11,8 @@ let backdropEl: HTMLElement | null = null;
 let inputEl: HTMLInputElement | null = null;
 let listEl: HTMLElement | null = null;
 let commands: CommandDef[] = [];
+/// Rebuilds the list each time the palette opens (agents and shells change).
+let commandSource: () => CommandDef[] = () => [];
 let filtered: CommandDef[] = [];
 let selectedIdx = 0;
 let visible = false;
@@ -19,9 +21,10 @@ let opener: HTMLElement | null = null;
 
 export function mountCommandPalette(
   container: HTMLElement,
-  cmds: CommandDef[],
+  cmds: CommandDef[] | (() => CommandDef[]),
 ): void {
-  commands = cmds;
+  commandSource = typeof cmds === "function" ? cmds : () => cmds;
+  commands = commandSource();
 
   backdropEl = document.createElement("div");
   backdropEl.className = "palette-backdrop";
@@ -89,6 +92,7 @@ function show(): void {
   paletteEl.classList.add("palette--visible");
   inputEl.value = "";
   selectedIdx = 0;
+  commands = commandSource();
   filtered = [...commands];
   renderList();
   inputEl.focus();

@@ -48,10 +48,15 @@ describe("i18n completeness (rule 7)", () => {
   it("defines every settings.activity key the section uses", async () => {
     const { readFileSync } = await import("node:fs");
     const { fileURLToPath } = await import("node:url");
-    const src = readFileSync(
-      fileURLToPath(new URL("../settings/ActivitySection.ts", import.meta.url)),
-      "utf8",
-    );
+    const src = [
+      "ActivitySection.ts",
+      "ActivityLogBlock.ts",
+      "SummarizerBlock.ts",
+      "WebhookBlock.ts",
+      "webhookView.ts",
+    ]
+      .map((f) => readFileSync(fileURLToPath(new URL(`../settings/${f}`, import.meta.url)), "utf8"))
+      .join("\n");
     const keys = [...src.matchAll(/t\("(settings\.activity\.[A-Za-z0-9_.]+)"\)/g)].map((m) => m[1]);
     expect(keys.length).toBeGreaterThan(50);
     expect(keys.filter((k) => t(k) === k)).toEqual([]);

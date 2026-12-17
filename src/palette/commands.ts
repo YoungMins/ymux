@@ -2,11 +2,12 @@ import type { WorkspaceManager } from "../workspace/WorkspaceManager";
 import { t } from "../i18n/i18n";
 import { askText } from "../ui/Dialog";
 import { openTokenDock, toggleFileDock } from "../sidepanel/SidePanel";
-import { api, errorKind, gitApi } from "../ipc/bridge";
-import { openDiffReview } from "../diff/DiffReview";
+import { api } from "../ipc/bridge";
+import { reviewChangesAt } from "../diff/reviewFocused";
 import { openFanoutCompare } from "../fanout/FanoutCompare";
 import { toggleAutoContinue } from "../autocontinue/control";
 import { ALIGN_ACTIONS } from "../canvas/align";
+import { newPanelCommands } from "../workspace/newPanel";
 
 export interface CommandDef {
   id: string;
@@ -38,16 +39,7 @@ export function builtinCommands(manager: WorkspaceManager): CommandDef[] {
     {
       id: "diff.review",
       label: () => t("diff.command"),
-      action: async () => {
-        const notify = (body: string) => void api.notify(t("diff.command"), body).catch(() => {});
-        const cwd = await manager.focusedCwd();
-        if (!cwd) return notify(t("diff.noCwd"));
-        try {
-          await openDiffReview(await gitApi.repoRoot(cwd));
-        } catch (e) {
-          notify(errorKind(e) === "not_a_repo" ? t("diff.notRepo") : t("diff.noCwd"));
-        }
-      },
+      action: async () => reviewChangesAt(await manager.focusedCwd()),
     },
     {
       id: "fanout.start",
@@ -129,12 +121,7 @@ export function builtinCommands(manager: WorkspaceManager): CommandDef[] {
         }
       },
     },
-    {
-      id: "pane.newTab",
-      label: () => t("shortcut.newTab"),
-      keybinding: "Ctrl+Shift+T",
-      action: () => void manager.newPanel(),
-    },
+    ...newPanelCommands(manager),
     {
       id: "pane.zoom",
       label: () => t("shortcut.zoom"),
@@ -216,27 +203,6 @@ export function builtinCommands(manager: WorkspaceManager): CommandDef[] {
       label: () => t("shortcut.swapPane"),
       keybinding: "Ctrl+Shift+→",
       action: () => manager.swapFocused(1),
-    },
-    {
-      id: "memo.new",
-      label: () => t("memo.new"),
-      keybinding: "Ctrl+Alt+N",
-      action: () => void manager.addMemo(),
-    },
-    {
-      id: "pane.splitFiles",
-      label: () => t("files.splitCommand"),
-      action: () => void manager.splitFocusedFiles("horizontal"),
-    },
-    {
-      id: "pane.splitGit",
-      label: () => t("git.splitCommand"),
-      action: () => void manager.splitFocusedGit("horizontal"),
-    },
-    {
-      id: "pane.splitEditor",
-      label: () => t("editor.split"),
-      action: () => void manager.splitFocusedEditor("horizontal"),
     },
     {
       id: "filedock.toggle",

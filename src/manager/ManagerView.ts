@@ -330,7 +330,8 @@ export class ManagerView {
     this.stopAllBtn.textContent = t("manager.stopAll");
     this.termBtn.textContent = t("manager.showTerminal");
     this.bannerText.textContent = t("manager.trackingOff");
-    this.trackingBtn.textContent = t("manager.turnOnTracking");
+    this.trackingBtn.textContent = t("manager.turnOnTrackingHooks");
+    this.trackingBtn.title = t("manager.trackingTip");
     this.rootLabel.textContent = t("manager.root.label");
     this.rootBtn.textContent = t("manager.root.set");
     this.olderBtn.textContent = t("manager.older");

@@ -7,7 +7,7 @@ import { followPointer, swallowNextClick } from "../ui/pointerDrag";
 import { showToast } from "../ui/Toast";
 import type { WorkspaceManager } from "../workspace/WorkspaceManager";
 import type { AgentLink } from "../types";
-import { DEFAULT_MAX_ROUNDS, INSTRUCTION_MAX, MAX_ROUNDS_LIMIT, UNLIMITED_ROUNDS, type LinkRefusal } from "./linkModel";
+import { DEFAULT_MAX_ROUNDS, INSTRUCTION_MAX, MAX_ROUNDS_LIMIT, UNLIMITED_ROUNDS, LINK_REFUSAL_KEY } from "./linkModel";
 import type { LinkState } from "./linkRouter";
 import { OPPOSITE, badgePoint, badgeText, badgeWidth, linkAnchors, linkPath, type Pt, type Side } from "./linkGeometry";
 import type { WorkspaceCanvas } from "./WorkspaceCanvas";
@@ -21,12 +21,6 @@ function svg<K extends keyof SVGElementTagNameMap>(tag: K, cls?: string, parent?
   parent?.appendChild(e);
   return e;
 }
-
-const REFUSAL_KEY: Record<LinkRefusal, string> = {
-  self: "links.refused.self",
-  duplicate: "links.refused.duplicate",
-  "not-terminal": "links.refused.notTerminal",
-};
 
 const STATE_KEY: Partial<Record<LinkState, string>> = {
   "in-flight": "links.state.inFlight",
@@ -111,7 +105,7 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
         const over = canvas.hitTestPanel(ev.clientX, ev.clientY);
         if (over === null) return;
         const refusal = manager.createLink(from, over);
-        if (refusal) showToast(t(REFUSAL_KEY[refusal]));
+        if (refusal) showToast(t(LINK_REFUSAL_KEY[refusal]));
       },
     );
   }
@@ -141,6 +135,7 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
         const h = document.createElement("div");
         h.className = `canvas-link-handle canvas-link-handle--${side}`;
         h.title = t("links.connect");
+        h.setAttribute("aria-label", t("links.connect"));
         h.addEventListener("pointerdown", (ev) => startConnect(id, h, side, ev));
         frame.appendChild(h);
         return h;
