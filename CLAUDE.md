@@ -1068,6 +1068,13 @@ conversation names, see the Pictures bullet), and an unknown op is
   to the work budget like a big line (and `busy` without `big`). agy: file
   ids work, embedded agy media stays `gone`. Packaged build: these are real
   paths from other processes, read through the merged view, so no `real_path`.
+  A Claude tool-result picture that answers (by `tool_use_id`) a `Read` of a
+  path that an earlier item of the SAME page already lists as a picture file
+  (compared with `ypath`, relative to the live cwd), and the `Read` line's own
+  repeat of that file, are not listed again
+  (`chat::drop_read_dupes`; ids of other items do not move, a result item left
+  empty is dropped, a user message outside the window hides nothing, and the
+  hidden id still answers `image`).
 - **Uploads (`upload`) put pictures into a `prompt`; a third, default-OFF
   switch.** `Config::remote.accept_images` (backend-owned, set only by
   `remote_configure`, never in `merge_layouts_from`, no `CONFIG_VERSION`

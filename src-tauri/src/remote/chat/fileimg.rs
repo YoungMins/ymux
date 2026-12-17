@@ -372,6 +372,12 @@ impl Files {
         })
     }
 
+    /// `raw` as the absolute, folded path the text alone gives (live cwd for a
+    /// relative one), for comparing two spellings of one file. No disk access.
+    pub fn resolve(&self, raw: &str) -> Option<String> {
+        lexical_candidate(raw, self.cwd.as_deref()).map(|p| p.to_string_lossy().into_owned())
+    }
+
     /// What the listing needs: the type and size of `raw` if it may be served.
     /// Bounded by [`PROBES_MAX`] per request; a path is probed once.
     pub fn describe(&self, raw: &str) -> Option<(&'static str, u64)> {

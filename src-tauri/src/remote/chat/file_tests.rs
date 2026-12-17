@@ -45,6 +45,8 @@ fn text_item(text: &str) -> Item {
         ts_ms: 0,
         idx: 0,
         images: Vec::new(),
+        link: Link::None,
+        named: Vec::new(),
     }
 }
 
@@ -437,5 +439,134 @@ fn a_junction_or_symlink_out_of_a_root_is_refused() {
     let dir_link = e.cwd.path().join("sdir");
     if std::os::windows::fs::symlink_dir(e.other.path(), &dir_link).is_ok() {
         assert!(listed(&e.files(), "sdir/secret.png").is_empty());
+    }
+}
+
+// ------------------------------------------- a Read of a named file: one picture
+
+mod read_dupes {
+    use super::*;
+    use base64::engine::general_purpose::STANDARD;
+    use base64::Engine as _;
+
+    fn user(text: &str) -> String {
+        json!({"type":"user","timestamp":"2026-12-09T10:00:00Z","message":{"content":text}})
+            .to_string()
+    }
+    fn read_call(id: &str, path: &str) -> String {
+        json!({"type":"assistant","timestamp":"2026-12-09T10:00:01Z","message":{"content":[
+            {"type":"tool_use","id":id,"name":"Read","input":{"file_path":path}}]}})
+        .to_string()
+    }
+    fn result(id: &str, bytes: &[u8]) -> String {
+        let b = STANDARD.encode(bytes);
+        json!({"type":"user","timestamp":"2026-12-09T10:00:02Z","message":{"content":[
+            {"type":"tool_result","tool_use_id":id,"content":[
+                {"type":"image","source":{"type":"base64","media_type":"image/png","data":b}}]}]}})
+        .to_string()
+    }
+
+    /// All items of the file, read forwards and backwards (same answer).
+    fn items(e: &Env, lines: &[String]) -> Vec<(u64, Item)> {
+        let p = e.other.path().join("s.jsonl");
+        std::fs::write(&p, format!("{}\n", lines.join("\n"))).unwrap();
+        let len = std::fs::metadata(&p).unwrap().len();
+        let rd = Rd {
+            agent: AgentKind::Claude,
+            images: true,
+            big: true,
+            redact: true,
+        };
+        let src = || {
+            let mut s = Src::new(File::open(&p).unwrap(), len);
+            s.files = Some(e.files());
+            s
+        };
+        let flat = |pg: Page| {
+            pg.lines
+                .into_iter()
+                .flat_map(|(o, v)| v.into_iter().map(move |i| (o, i)))
+                .collect::<Vec<_>>()
+        };
+        let a = flat(src().page_fwd(rd, 0, len, false).unwrap());
+        let b = flat(src().page_back(rd, len, false).unwrap());
+        assert_eq!(a, b);
+        a
+    }
+
+    fn pics_of(v: &[(u64, Item)]) -> usize {
+        v.iter().map(|(_, i)| i.images.len()).sum()
+    }
+
+    #[test]
+    fn the_result_of_a_read_of_a_named_file_is_not_listed_again() {
+        let e = Env::new();
+        let p = put(e.cwd.path(), "x.png", &png(100));
+        let named = p.to_string_lossy().into_owned();
+        // Another spelling of the same file.
+        let mut spelled = format!("{}/./sub/../x.png", e.cwd());
+        if cfg!(windows) {
+            spelled = spelled.to_uppercase();
+        }
+        let lines = [
+            user(&format!("look at {named}")),
+            read_call("t1", &spelled),
+            result("t1", &png(100)),
+        ];
+        let v = items(&e, &lines);
+        assert_eq!(pics_of(&v), 1, "{v:?}");
+        // The user's item keeps its file picture, the Read's tool line stays,
+        // the picture-only result item is gone; the ids did not move.
+        assert_eq!(v.len(), 2);
+        assert_eq!(
+            (v[0].1.role, v[0].1.idx, v[0].1.images.len()),
+            ("user", 0, 1)
+        );
+        assert_eq!((v[1].1.role, v[1].1.images.len()), ("tool", 0));
+    }
+
+    #[test]
+    fn a_read_of_another_picture_or_an_unmatched_result_is_still_listed() {
+        let e = Env::new();
+        let p = put(e.cwd.path(), "x.png", &png(100));
+        let other = put(e.cwd.path(), "y.png", &png(50));
+        let (named, other) = (
+            p.to_string_lossy().into_owned(),
+            other.to_string_lossy().into_owned(),
+        );
+        // A Read of a different file.
+        let v = items(
+            &e,
+            &[
+                user(&format!("look at {named}")),
+                read_call("t1", &other),
+                result("t1", &png(50)),
+            ],
+        );
+        assert_eq!(pics_of(&v), 2, "{v:?}");
+        // A result whose id no Read answers.
+        let v = items(
+            &e,
+            &[
+                user(&format!("look at {named}")),
+                read_call("t1", &named),
+                result("zz", &png(100)),
+            ],
+        );
+        assert_eq!(pics_of(&v), 2, "{v:?}");
+        // The user message is not in the window (not named before): both stay.
+        let v = items(&e, &[read_call("t1", &named), result("t1", &png(100))]);
+        assert_eq!(pics_of(&v), 1, "{v:?}");
+        // A named file that is not listable (missing) hides nothing.
+        let gone = e.cwd.path().join("gone.png").to_string_lossy().into_owned();
+        let v = items(
+            &e,
+            &[
+                user(&format!("look at {gone}")),
+                read_call("t1", &gone),
+                result("t1", &png(100)),
+            ],
+        );
+        assert_eq!(pics_of(&v), 1, "{v:?}");
     }
 }

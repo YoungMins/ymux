@@ -479,6 +479,23 @@ struct Item {
     /// 20..40 for one that exists only for its pictures.
     idx: u32,
     images: Vec<Img>,
+    /// Which tool call this item is, or answers (Claude only).
+    link: Link,
+    /// The picture files listed in `images`: ordinal and resolved path.
+    named: Vec<(u32, String)>,
+}
+
+/// A `Read` call and the result that answers it, matched by tool-use id. Only
+/// used to avoid listing one picture twice ([`drop_read_dupes`]).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+enum Link {
+    #[default]
+    None,
+    Read {
+        id: String,
+        path: String,
+    },
+    Result(String),
 }
 
 /// An item while the line it came from is still borrowed: its pictures are
@@ -608,13 +625,13 @@ fn shell_argv(words: &[&str]) -> String {
 /// never shown).
 enum Raw<'t> {
     Text(&'static str, String, Vec<Pic<'t>>),
-    Tool(String, String),
-    ToolPics(Vec<Pic<'t>>),
+    Tool(String, String, Link),
+    ToolPics(Vec<Pic<'t>>, Link),
 }
 
 fn tool<'t>(name: &str, summary: &str) -> Raw<'t> {
     let name = if name.is_empty() { "tool" } else { name };
-    Raw::Tool(name.to_string(), summary.to_string())
+    Raw::Tool(name.to_string(), summary.to_string(), Link::None)
 }
 
 /// `<bash-input>cmd</bash-input>`: Claude Code's record of a `!cmd` the user
@@ -863,11 +880,16 @@ fn claude_raw<'t>(v: &'t J<'_>, images: bool) -> Vec<Raw<'t>> {
                             .iter()
                             .filter(|b| block_type(b) == Some("tool_result"))
                             .filter_map(|b| match b.get("content") {
-                                Some(J::Arr(inner)) => Some(pics::claude_pics(inner)),
+                                Some(J::Arr(inner)) => {
+                                    let id = b.get("tool_use_id").and_then(J::as_str);
+                                    Some((pics::claude_pics(inner), id))
+                                }
                                 _ => None,
                             })
-                            .filter(|p| !p.is_empty())
-                            .map(Raw::ToolPics)
+                            .filter(|(p, _)| !p.is_empty())
+                            .map(|(p, id)| {
+                                Raw::ToolPics(p, id.map_or(Link::None, |i| Link::Result(i.into())))
+                            })
                             .collect();
                     }
                     if images {
@@ -928,7 +950,18 @@ fn claude_raw<'t>(v: &'t J<'_>, images: bool) -> Vec<Raw<'t>> {
                                 flush(&mut run, &mut out);
                                 let name = b.get("name").and_then(J::as_str).unwrap_or("");
                                 let input = b.get("input").unwrap_or(&J::Null);
-                                out.push(tool(name, &summarize(input)));
+                                let mut t = tool(name, &summarize(input));
+                                let id = b.get("id").and_then(J::as_str);
+                                let path = input.get("file_path").and_then(J::as_str);
+                                if let (Raw::Tool(.., link), "Read", Some(id), Some(path)) =
+                                    (&mut t, name, id, path)
+                                {
+                                    *link = Link::Read {
+                                        id: id.into(),
+                                        path: path.into(),
+                                    };
+                                }
+                                out.push(t);
                             }
                             // Reasoning, results, anything new: never shown.
                             _ => {}
@@ -1032,7 +1065,7 @@ fn codex_raw<'t>(v: &'t J<'_>, images: bool) -> Vec<Raw<'t>> {
                     if pics.is_empty() {
                         Vec::new()
                     } else {
-                        vec![Raw::ToolPics(pics)]
+                        vec![Raw::ToolPics(pics, Link::None)]
                     }
                 }
                 None => Vec::new(),
@@ -1119,18 +1152,22 @@ fn with_items_r<R>(
     let mut ord = 0u32;
     let (mut n_text, mut n_pic) = (0usize, 0usize);
     for r in raw {
-        let (role, text, pics) = match r {
-            Raw::Text(role, t, pics) if redact => (role, clip::chat_text(&t), pics),
-            Raw::Text(role, t, pics) => (role, clip::chat_text_local(&t), pics),
-            Raw::Tool(name, summary) if redact => {
-                ("tool", clip::chat_tool_line(&name, &summary), Vec::new())
-            }
-            Raw::Tool(name, summary) => (
+        let (role, text, pics, link) = match r {
+            Raw::Text(role, t, pics) if redact => (role, clip::chat_text(&t), pics, Link::None),
+            Raw::Text(role, t, pics) => (role, clip::chat_text_local(&t), pics, Link::None),
+            Raw::Tool(name, summary, link) if redact => (
+                "tool",
+                clip::chat_tool_line(&name, &summary),
+                Vec::new(),
+                link,
+            ),
+            Raw::Tool(name, summary, link) => (
                 "tool",
                 clip::chat_tool_line_local(&name, &summary),
                 Vec::new(),
+                link,
             ),
-            Raw::ToolPics(pics) => ("tool", String::new(), pics),
+            Raw::ToolPics(pics, link) => ("tool", String::new(), pics, link),
         };
         if text.trim().is_empty() && pics.is_empty() {
             continue;
@@ -1181,6 +1218,8 @@ fn with_items_r<R>(
                 ts_ms,
                 idx: idx as u32,
                 images: listed,
+                link,
+                named: Vec::new(),
             },
             pics: numbered,
         });
@@ -1416,14 +1455,64 @@ fn attach_files(items: &mut [Item], files: &fileimg::Files) {
             continue;
         }
         if let Some((kind, size)) = files.describe(&path) {
+            let ord = fileimg::FILE_ID_BASE - pics::ID_BASE + n as u32;
+            item.named.extend(files.resolve(&path).map(|p| (ord, p)));
             item.images.push(Img {
                 // `make_id` adds `ID_BASE`: the id comes out `FILE_ID_BASE + n`.
-                ord: fileimg::FILE_ID_BASE - pics::ID_BASE + n as u32,
+                ord,
                 kind,
                 size,
             });
         }
     }
+}
+
+/// The page's lines, in file order: a picture a tool result carries is not
+/// listed again when it answers a `Read` of a file that an earlier item of the
+/// page already lists as a picture file (the user named it). Only what is in
+/// this page is compared, so a message outside the window hides nothing. The
+/// item numbers stay as they are; an item left with no picture and no text is
+/// dropped. Paths are compared with `ypath` (rule 15). The `image` op is not
+/// touched: the hidden picture's id still answers.
+fn drop_read_dupes(lines: &mut Vec<(u64, Vec<Item>)>, files: Option<&fileimg::Files>) {
+    let Some(files) = files else {
+        return;
+    };
+    let mut named: Vec<String> = Vec::new();
+    let mut reads: Vec<(String, String)> = Vec::new();
+    for (_, items) in lines.iter_mut() {
+        for it in items.iter_mut() {
+            match &it.link {
+                Link::Read { id, path } => {
+                    // The call's own line names the file too: not a second time.
+                    let seen = |p: &String| named.iter().any(|n| ypath::same_path(n, p));
+                    let dups: Vec<u32> = it
+                        .named
+                        .iter()
+                        .filter(|(_, p)| seen(p))
+                        .map(|(o, _)| *o)
+                        .collect();
+                    it.images.retain(|i| !dups.contains(&i.ord));
+                    it.named.retain(|(o, _)| !dups.contains(o));
+                    if let Some(p) = files.resolve(path) {
+                        reads.push((id.clone(), p));
+                    }
+                }
+                Link::Result(id) if it.text.is_empty() && !it.images.is_empty() => {
+                    let dup = reads
+                        .iter()
+                        .any(|(r, p)| r == id && named.iter().any(|n| ypath::same_path(n, p)));
+                    if dup {
+                        it.images.clear();
+                    }
+                }
+                _ => {}
+            }
+            named.extend(it.named.iter().map(|(_, p)| p.clone()));
+        }
+        items.retain(|it| !(it.text.is_empty() && it.images.is_empty()));
+    }
+    lines.retain(|(_, items)| !items.is_empty());
 }
 
 impl Src {
@@ -1536,6 +1625,7 @@ impl Src {
             pe = ls;
         };
         lines.reverse();
+        drop_read_dupes(&mut lines, self.files.as_ref());
         Ok(Page {
             lines,
             start,
@@ -1631,6 +1721,7 @@ impl Src {
             }
             cur = le + 1;
         };
+        drop_read_dupes(&mut lines, self.files.as_ref());
         Ok(Page {
             lines,
             start: from,
