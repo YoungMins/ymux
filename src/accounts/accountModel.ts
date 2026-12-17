@@ -93,6 +93,29 @@ export function effectiveAccount(
   return accounts.find((a) => a.id === id) ?? null;
 }
 
+export interface AccountChoice {
+  /// "" = inherit the workspace's, `ACCOUNT_NONE` = no account, else a profile id.
+  id: string;
+  /// Profile name (id when unnamed); "" for the two fixed rows.
+  name: string;
+  current: boolean;
+}
+
+/// The rows of a pane's "Switch account" menu: inherit, each profile, none.
+/// The pane's own choice is the current one; a deleted account counts as
+/// inherit, as in the settings dialog and for the backend.
+export function paneAccountChoices(
+  accounts: readonly AccountProfile[],
+  paneAccount: string | undefined,
+): AccountChoice[] {
+  const own = paneAccount === ACCOUNT_NONE || accounts.some((a) => a.id === paneAccount) ? paneAccount : "";
+  return [
+    { id: "", name: "", current: own === "" },
+    ...accounts.map((a) => ({ id: a.id, name: a.name || a.id, current: own === a.id })),
+    { id: ACCOUNT_NONE, name: "", current: own === ACCOUNT_NONE },
+  ];
+}
+
 /// The configured account (`badgeId`, null = no account) differs from the one
 /// the running PTY was started under (`liveId`: the account id, "" = started
 /// with none, null = no PTY running, which nothing can be pending for: the

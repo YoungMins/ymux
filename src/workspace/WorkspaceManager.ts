@@ -80,6 +80,7 @@ import {
   managedAccountRoot,
   normalizeColor,
   panesNeedingAccountRestart,
+  paneAccountChoices,
   ACCOUNT_NONE,
   setAccountsList,
   toBadge,
@@ -1450,6 +1451,9 @@ export class WorkspaceManager {
       "separator",
       { label: t("shortcut.queuePrompt"), onSelect: () => this.openQueueDialogFor(paneId) },
       { label: t("account.restartTerminal"), onSelect: () => void this.restartTerminal(paneId) },
+      ...(this.accounts.length > 0
+        ? [{ label: t("account.switch"), onSelect: () => this.showPaneAccountMenu(paneId, ev.clientX, ev.clientY) }]
+        : []),
       {
         label: this.isBroadcasting() ? t("broadcast.stop") : t("shortcut.broadcast"),
         onSelect: () => this.toggleBroadcast(),
@@ -1469,6 +1473,21 @@ export class WorkspaceManager {
       ...panelMenuEntries(paneId),
     ];
     showContextMenu(ev.clientX, ev.clientY, entries);
+  }
+
+  /// The pane's account picker (second menu, opened from "Switch account…").
+  /// A choice goes through `choosePaneAccount`: same spec change as the ⚙
+  /// dialog, then the usual "restart now / later" question for a running PTY.
+  private showPaneAccountMenu(paneId: Uuid, x: number, y: number): void {
+    const entries: ContextMenuEntry[] = [{ header: t("account.title") }];
+    for (const c of paneAccountChoices(this.accounts, this.getPaneSpec(paneId)?.account)) {
+      const name = c.id === "" ? t("account.inherit") : c.id === ACCOUNT_NONE ? t("account.none") : c.name;
+      entries.push({
+        label: `${c.current ? "● " : "    "}${name}`,
+        onSelect: () => this.choosePaneAccount(paneId, c.id),
+      });
+    }
+    showContextMenu(x, y, entries);
   }
 
   private placeFor(direction: SplitDir): "right" | "below" {

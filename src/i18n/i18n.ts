@@ -4209,6 +4209,12 @@ const strings: Translations = {
     de: "Später",
     vi: "Để sau",
   },
+  "account.switch": {
+    en: "Switch account…", ko: "계정 전환…", ja: "アカウントを切り替え…",
+    zh: "切换账户…", hi: "खाता बदलें…", es: "Cambiar de cuenta…",
+    fr: "Changer de compte…", ar: "تبديل الحساب…", pt: "Trocar de conta…",
+    ru: "Сменить аккаунт…", tr: "Hesabı değiştir…", de: "Konto wechseln…", vi: "Đổi tài khoản…",
+  },
   "account.restartTerminal": {
     en: "Restart terminal",
     ko: "터미널 다시 시작",

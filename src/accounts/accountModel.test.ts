@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AccountProfile, Workspace } from "../types";
 import { newPane, paneNode } from "../layout/LayoutTree";
+import { findPanelSpec, mutatePanelSpec } from "../canvas/panels";
 import {
   ACCOUNT_NONE,
   clearAccountRefs,
@@ -16,6 +17,7 @@ import {
   managedAccountRoot,
   countLiveOnAccount,
   ACCOUNT_COLORS,
+  paneAccountChoices,
 } from "./accountModel";
 
 const acct = (id: string): AccountProfile => ({
@@ -215,5 +217,33 @@ describe("managed account helpers", () => {
   it("countLiveOnAccount counts running panes of that account only", () => {
     expect(countLiveOnAccount(["a", null, "b", "a"], "a")).toBe(2);
     expect(countLiveOnAccount([null, "b"], "a")).toBe(0);
+  });
+});
+
+describe("paneAccountChoices", () => {
+  const accounts = [acct("a"), { ...acct("b"), name: "" }];
+  it("lists inherit, every account, then none", () => {
+    expect(paneAccountChoices(accounts, "").map((c) => c.id)).toEqual(["", "a", "b", ACCOUNT_NONE]);
+    expect(paneAccountChoices(accounts, "")[2].name).toBe("b");
+  });
+  it("marks exactly the pane's own choice", () => {
+    const current = (p: string | undefined) => paneAccountChoices(accounts, p).filter((c) => c.current).map((c) => c.id);
+    expect(current("a")).toEqual(["a"]);
+    expect(current(ACCOUNT_NONE)).toEqual([ACCOUNT_NONE]);
+    expect(current("")).toEqual([""]);
+    expect(current(undefined)).toEqual([""]);
+  });
+  it("treats a deleted account as inherit", () => {
+    expect(paneAccountChoices(accounts, "gone").find((c) => c.current)?.id).toBe("");
+  });
+  it("a choice written through the canvas path lands in the panel's spec", () => {
+    const p = newPane("bash");
+    const w: Workspace = {
+      id: 1, name: "w", root: paneNode(newPane("bash")),
+      panels: [{ x: 0, y: 0, w: 400, h: 300, z: 1, spec: p }],
+    };
+    expect(mutatePanelSpec(w, p.id, (s) => { s.account = "a"; })).toBe(true);
+    expect(findPanelSpec(w, p.id)?.account).toBe("a");
+    expect(paneAccountChoices(accounts, findPanelSpec(w, p.id)?.account).find((c) => c.current)?.id).toBe("a");
   });
 });
