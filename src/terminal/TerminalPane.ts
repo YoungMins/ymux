@@ -1703,7 +1703,7 @@ export class TerminalPane implements Pane {
       // Shown this frame but not laid out yet (workspace switch, display:none
       // -> flex): FitAddon would silently do nothing and the old rows stay.
       // Look again on a later frame, a bounded number of times.
-      if (!this.measurable() && this.fitRetries < SETTLE_MAX_RETRIES) {
+      if (!this.measurable() && !this.hiddenByAncestor() && this.fitRetries < SETTLE_MAX_RETRIES) {
         this.fitRetries++;
         this.scheduleFit({ pinGrid: pin });
         return;
@@ -1726,6 +1726,26 @@ export class TerminalPane implements Pane {
   }
 
   private fitRetries = 0;
+  private observerHeld = false;
+  private observerTimer: number | undefined;
+  private settleRaf = 0;
+
+  holdBoxObserver(on: boolean): void {
+    this.observerHeld = on;
+    if (on && this.observerTimer !== undefined) {
+      window.clearTimeout(this.observerTimer);
+      this.observerTimer = undefined;
+    }
+  }
+
+  /// A hidden ancestor (inactive workspace, card body, fullscreen cover) has
+  /// no box to wait for: the show path schedules the fit.
+  private hiddenByAncestor(): boolean {
+    for (let el: HTMLElement | null = this.element; el; el = el.parentElement) {
+      if (el.style.display === "none" || el.style.visibility === "hidden") return true;
+    }
+    return false;
+  }
   private hostObserver: ResizeObserver | null = null;
   private lastHostBox: { w: number; h: number } | null = null;
 
@@ -1740,9 +1760,19 @@ export class TerminalPane implements Pane {
     const check = (): void => {
       const w = this.termHost.clientWidth;
       const h = this.termHost.clientHeight;
+      if (this.observerHeld) return;
       if (!hostBoxChanged(this.lastHostBox, w, h)) return;
       this.lastHostBox = { w, h };
-      this.scheduleFit({ pinGrid: this.canvasZoom !== 1 });
+      if (this.canvasZoom !== 1) {
+        this.scheduleFit({ pinGrid: true });
+        return;
+      }
+      // A real fit resizes the PTY: wait for the box to settle.
+      if (this.observerTimer !== undefined) window.clearTimeout(this.observerTimer);
+      this.observerTimer = window.setTimeout(() => {
+        this.observerTimer = undefined;
+        if (!this.observerHeld) this.scheduleFit();
+      }, 200);
     };
     this.hostObserver = new ResizeObserver(check);
     this.hostObserver.observe(this.termHost);
@@ -1795,7 +1825,8 @@ export class TerminalPane implements Pane {
     const vp = this.viewportEl;
     if (vp && vp.clientHeight === 0) {
       if (settleAction(0, false, rowsChanged, attempt) === "retry") {
-        requestAnimationFrame(() => {
+        this.settleRaf = requestAnimationFrame(() => {
+          this.settleRaf = 0;
           try {
             this.settleScrollRange(rowsChanged, attempt + 1);
           } catch {
@@ -1809,7 +1840,7 @@ export class TerminalPane implements Pane {
     const short =
       !!vp &&
       typeof rowH === "number" &&
-      scrollRangeShort(vp.scrollHeight, vp.clientHeight, rowH, this.term.buffer.active.baseY);
+      scrollRangeShort(vp.scrollHeight, vp.clientHeight, rowH, this.term.buffer.active.baseY, this.term.rows);
     if (settleAction(vp ? vp.clientHeight : null, short, rowsChanged, attempt) !== "sync") return;
     core?._renderService?._pausedResizeTask?.flush?.();
     core?.viewport?.syncScrollArea?.(true);
@@ -2078,6 +2109,11 @@ export class TerminalPane implements Pane {
     this.ime?.dispose();
     this.termHost.removeEventListener("paste", this.onPasteEvent, { capture: true });
     this.pathLinks?.dispose();
+    if (this.pendingResizeRaf) cancelAnimationFrame(this.pendingResizeRaf);
+    this.pendingResizeRaf = 0;
+    if (this.settleRaf) cancelAnimationFrame(this.settleRaf);
+    this.settleRaf = 0;
+    if (this.observerTimer !== undefined) window.clearTimeout(this.observerTimer);
     this.hostObserver?.disconnect();
     this.hostObserver = null;
     if (this.spawned || this.exited) {

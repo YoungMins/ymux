@@ -57,11 +57,15 @@ export function scrollRangeShort(
   clientH: number,
   rowH: number,
   baseY: number,
+  rows = 0,
 ): boolean {
   if (!(rowH > 0) || baseY <= 0) return false;
+  // The viewport box keeps a sub-row remainder below the last full row; the
+  // scroll range is that much shorter than baseY rows and is not a deficit.
+  const rem = rows > 0 ? Math.max(0, clientH - rows * rowH) : 0;
   // Any deficit of a pixel or more counts: rounding to whole rows hid a
   // shortfall of under half a row, which still cuts the last line off.
-  return scrollH - clientH < baseY * rowH - 1;
+  return scrollH - clientH < baseY * rowH - rem - 1;
 }
 
 /// What `settleScrollRange` does this frame. A viewport with no height is

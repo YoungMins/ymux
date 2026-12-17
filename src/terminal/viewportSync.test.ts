@@ -151,3 +151,13 @@ describe("hostBoxChanged", () => {
     expect(hostBoxChanged(null, 0, 0)).toBe(false);
   });
 });
+
+describe("scrollRangeShort with a viewport remainder", () => {
+  // 22 rows of 15.2 = 334.4 in a 348 box: a 13.6 px remainder, 279 scrolled rows.
+  it("does not count the remainder as a deficit", () => {
+    expect(scrollRangeShort((22 + 279) * 15.2, 348, 15.2, 279, 22)).toBe(false);
+  });
+  it("still catches a real one-row deficit", () => {
+    expect(scrollRangeShort((22 + 278) * 15.2, 348, 15.2, 279, 22)).toBe(true);
+  });
+});

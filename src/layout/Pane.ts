@@ -14,6 +14,9 @@ export interface Pane {
   /// `pinGrid` (canvas zoom): skip the fit, so the PTY is not resized, but
   /// still resync the viewport scroll and settle a deferred restore (rule 14).
   scheduleFit(opts?: { pinGrid?: boolean }): void;
+  /// A drag is resizing this pane every frame: hold the host-box observer so
+  /// no real fit (PTY resize) runs until the drag ends and refits once.
+  holdBoxObserver?(on: boolean): void;
   /// Bring the underlying resource online (spawn PTY / navigate iframe). Must
   /// be idempotent: calling twice should not double-spawn.
   spawn(): Promise<void>;

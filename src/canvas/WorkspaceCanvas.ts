@@ -391,6 +391,8 @@ export class WorkspaceCanvas {
     const o = this.element.getBoundingClientRect();
     handle.classList.add("canvas__divider--drag");
     this.dragging = true;
+    const held = [...this.frames.keys()].map((pid) => this.host.paneOf(pid));
+    for (const pane of held) pane?.holdBoxObserver?.(true);
     this.follow(
       ev,
       (m) => {
@@ -406,6 +408,7 @@ export class WorkspaceCanvas {
         this.storeTree();
         // One real fit per pane, now that the tiles have settled.
         this.dragging = false;
+        for (const pane of held) pane?.holdBoxObserver?.(false);
         this.layoutAll();
         this.emitGeometry();
       },
@@ -1264,6 +1267,8 @@ export class WorkspaceCanvas {
     const start: Rect = { x: p.x, y: p.y, w: f.drawn.w / v.zoom, h: f.drawn.h / v.zoom };
     setPanelRect(this.ws, id, start);
     this.holdFrame(id);
+    // The box changes every frame: no PTY resize until the drag ends.
+    this.host.paneOf(id)?.holdBoxObserver?.(true);
     const x0 = ev.clientX;
     const y0 = ev.clientY;
     let moved = false;
@@ -1271,6 +1276,7 @@ export class WorkspaceCanvas {
     const finish = (): void => {
       this.redoSnap = null;
       this.drawGuides([]);
+      this.host.paneOf(id)?.holdBoxObserver?.(false);
       if (moved) {
         swallowNextClick();
         this.host.persist();
