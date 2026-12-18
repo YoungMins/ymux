@@ -509,10 +509,10 @@ export const api = {
   /// Open a URL in the system default browser. Only http/https are allowed.
   openUrl: (url: string): Promise<void> => call("open_url", { url }),
 
-  /// Feedback banner: counts today and answers "store" / "github" / null
+  /// Feedback banner: counts today (when isible) and answers "store" / "github" / null
   /// (the backend decides and records the ask itself).
-  feedbackPromptCheck: (localDay: number): Promise<string | null> =>
-    call("feedback_prompt_check", { localDay }),
+  feedbackPromptCheck: (visible: boolean): Promise<string | null> =>
+    call("feedback_prompt_check", { visible }),
   /// Rate or star clicked, or "Don't ask again": never ask again.
   feedbackPromptDone: (): Promise<void> => call("feedback_prompt_done"),
   /// Whether this is the Microsoft Store build.

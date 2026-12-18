@@ -1125,15 +1125,16 @@ static FEEDBACK_START: std::sync::OnceLock<std::time::Instant> = std::sync::Once
 /// Serialises the feedback prompt's read-modify-write of its state file.
 static FEEDBACK_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Counts today (`local_day`: the page's local calendar day number) as a day
-/// of use and says whether to show the feedback banner: `"store"`, `"github"`
-/// or `None`. Showing is recorded here, before the answer, and an unreadable
-/// or unwritable state file answers `None` (never ask on doubt).
+/// One check of the feedback banner: counts today (the backend's own local
+/// day) as a day of use when the window is `visible`, and says whether to
+/// show the banner: `"store"`, `"github"` or `None`. Showing is recorded here,
+/// before the answer, and an unreadable or unwritable state file answers
+/// `None` (never ask on doubt).
 #[tauri::command]
 pub fn feedback_prompt_check(
     webview: Webview,
     request: Request<'_>,
-    local_day: i64,
+    visible: bool,
 ) -> YmuxResult<Option<String>> {
     guard_local(&webview, &request, "feedback_prompt_check")?;
     use crate::feedback_prompt as fp;
@@ -1143,7 +1144,7 @@ pub fn feedback_prompt_check(
             .ok()
             .and_then(|s| fp::dev_override(&s))
         {
-            return Ok(Some(v.as_str().to_string()));
+            return Ok(visible.then(|| v.as_str().to_string()));
         }
     }
     let Some(path) = fp::state_path() else {
@@ -1154,15 +1155,15 @@ pub fn feedback_prompt_check(
         return Ok(None);
     };
     let before = state.clone();
-    state.note_day(local_day);
     let now_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64);
+    let day = crate::webhooks::digest::local_day(
+        now_ms,
+        crate::webhooks::digest::local_offset_minutes(now_ms),
+    );
     let uptime_ms = started.elapsed().as_millis() as i64;
-    let ask = state.should_ask(now_ms, uptime_ms);
-    if ask {
-        state.record_ask(now_ms);
-    }
+    let ask = state.tick(visible, day, now_ms, uptime_ms);
     if state != before && fp::save(&path, &state).is_err() {
         return Ok(None);
     }
@@ -1172,7 +1173,6 @@ pub fn feedback_prompt_check(
             .to_string()
     }))
 }
-
 /// Rate or star clicked, or "Don't ask again": never show the banner again.
 #[tauri::command]
 pub fn feedback_prompt_done(webview: Webview, request: Request<'_>) -> YmuxResult<()> {
@@ -1206,6 +1206,7 @@ pub fn open_store_review(webview: Webview, request: Request<'_>) -> YmuxResult<(
     opener::open_browser(uri).map_err(|e| YmuxError::Other(format!("open_store_review: {e}")))?;
     Ok(())
 }
+
 /// The http(s) URL `open_url` may hand to the OS, re-serialised by the URL
 /// parser so what reaches the launcher is a canonical URL, not the raw
 /// string a page supplied.

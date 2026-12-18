@@ -12,14 +12,14 @@ export type FeedbackVariant = "store" | "github";
 
 /** The calls the banner makes; the real ones are on `api`. */
 export interface FeedbackDeps {
-  check(localDay: number): Promise<string | null>;
+  check(visible: boolean): Promise<string | null>;
   done(): Promise<void>;
   openStore(): Promise<void>;
   openStar(): Promise<void>;
 }
 
 export const realFeedbackDeps: FeedbackDeps = {
-  check: (d) => api.feedbackPromptCheck(d),
+  check: (v) => api.feedbackPromptCheck(v),
   done: () => api.feedbackPromptDone(),
   openStore: () => api.openStoreReview(),
   openStar: () => api.openUrl(STAR_URL),
@@ -27,11 +27,6 @@ export const realFeedbackDeps: FeedbackDeps = {
 
 /** Not in the first minutes after launch: the second check, after this. */
 export const FIRST_ASK_DELAY_MS = 5 * 60 * 1000 + 2000;
-
-/** The local calendar day number (days since 1970-01-01 in local time). */
-export function localDayNumber(now: Date): number {
-  return Math.floor((now.getTime() - now.getTimezoneOffset() * 60000) / 86400000);
-}
 
 export function renderFeedbackBanner(
   host: HTMLElement,
@@ -68,29 +63,42 @@ export function renderFeedbackBanner(
   };
 
   const remove = () => banner.remove();
-  // Rate or star counts as done on the first click; the banner stays up so
-  // the other one can be opened too.
+  // Rate or star counts as done once its page really opened; a failure
+  // leaves the button usable. The banner stays up so the other one can be
+  // opened too.
   let finished = false;
-  const open = (b: HTMLButtonElement, opener: () => Promise<void>) => {
+  const open = async (b: HTMLButtonElement, opener: () => Promise<void>) => {
+    if (b.disabled) return;
+    b.disabled = true;
+    try {
+      await opener();
+    } catch (e) {
+      console.warn("feedback open failed:", e);
+      b.disabled = false;
+      return;
+    }
+    b.disabled = false;
     b.dataset.opened = "1";
     b.setAttribute("aria-pressed", "true");
     b.classList.add("feedback-banner__btn--opened");
     refreshers.forEach((r) => r());
     if (!finished) {
-      finished = true;
-      void deps.done().catch((e) => console.warn("feedback done failed:", e));
+      try {
+        await deps.done();
+        finished = true;
+      } catch (e) {
+        console.warn("feedback done failed:", e);
+      }
     }
-    void opener().catch((e) => console.warn("feedback open failed:", e));
   };
-
   if (variant === "store") {
     const rate = button("feedback-banner__btn", "feedback.rate", () =>
-      open(rate, () => deps.openStore()),
+      void open(rate, () => deps.openStore()),
     );
     actions.appendChild(rate);
   }
   const star = button("feedback-banner__btn", "feedback.star", () =>
-    open(star, () => deps.openStar()),
+    void open(star, () => deps.openStar()),
   );
   actions.appendChild(star);
   actions.appendChild(button("feedback-banner__link", "feedback.later", remove));
@@ -126,24 +134,53 @@ export function renderFeedbackBanner(
   return banner;
 }
 
+/** At most one check per this long, whatever triggers it. */
+export const MIN_CHECK_GAP_MS = 30 * 1000;
+/** ymux often runs for days in the tray: look again about hourly. */
+export const RECHECK_MS = 60 * 60 * 1000;
+
 /**
- * Boot wiring. The first check only counts today as a day of use (the
- * backend refuses in the first minutes); the second, after the delay, may
- * show the banner. Never throws.
+ * Boot wiring. The backend decides and counts days; the page only asks: at
+ * boot, once after the first minutes, hourly, and when the window comes back
+ * (focus / visibility). A hidden window is reported as such, so it counts no
+ * day and gets no banner. Returns a dispose function. Never throws.
  */
 export function mountFeedbackBanner(
   host: HTMLElement,
   deps: FeedbackDeps = realFeedbackDeps,
   delayMs: number = FIRST_ASK_DELAY_MS,
-): void {
-  const run = async () => {
+  recheckMs: number = RECHECK_MS,
+): () => void {
+  let busy = false;
+  let last = Number.NEGATIVE_INFINITY;
+  const run = async (force = false) => {
+    if (busy || host.querySelector(".feedback-banner")) return;
+    const now = Date.now();
+    if (!force && now - last < MIN_CHECK_GAP_MS) return;
+    busy = true;
+    last = now;
     try {
-      const v = await deps.check(localDayNumber(new Date()));
+      const v = await deps.check(document.visibilityState === "visible");
       if (v === "store" || v === "github") renderFeedbackBanner(host, v, deps);
     } catch (e) {
       console.warn("feedback check failed:", e);
+    } finally {
+      busy = false;
     }
   };
-  void run();
-  setTimeout(() => void run(), delayMs);
+  const onVisible = () => {
+    if (document.visibilityState === "visible") void run();
+  };
+  const onFocus = () => void run();
+  void run(true);
+  const first = setTimeout(() => void run(true), delayMs);
+  const every = setInterval(() => void run(true), recheckMs);
+  document.addEventListener("visibilitychange", onVisible);
+  window.addEventListener("focus", onFocus);
+  return () => {
+    clearTimeout(first);
+    clearInterval(every);
+    document.removeEventListener("visibilitychange", onVisible);
+    window.removeEventListener("focus", onFocus);
+  };
 }

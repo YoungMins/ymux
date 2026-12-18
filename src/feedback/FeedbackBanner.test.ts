@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
-  localDayNumber,
   mountFeedbackBanner,
   renderFeedbackBanner,
   type FeedbackDeps,
@@ -18,6 +17,9 @@ function deps(over: Partial<FeedbackDeps> = {}): FeedbackDeps {
   };
 }
 
+const flush = async () => {
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+};
 const buttons = (b: HTMLElement) => Array.from(b.querySelectorAll("button"));
 
 beforeEach(() => {
@@ -50,15 +52,37 @@ describe("feedback banner", () => {
     const b = renderFeedbackBanner(document.body, "store", d);
     const [rate, star] = buttons(b);
     rate.click();
+    await flush();
     expect(d.openStore).toHaveBeenCalledTimes(1);
     expect(d.done).toHaveBeenCalledTimes(1);
     expect(rate.textContent).toContain("opened");
     expect(document.body.contains(b)).toBe(true);
     star.click();
+    await flush();
     expect(d.openStar).toHaveBeenCalledTimes(1);
     expect(d.done).toHaveBeenCalledTimes(1);
   });
 
+  it("a failed open is not done and the button stays usable", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const open = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("x"))
+      .mockResolvedValueOnce(undefined);
+    const d = deps({ openStore: open });
+    const b = renderFeedbackBanner(document.body, "store", d);
+    const rate = buttons(b)[0];
+    rate.click();
+    await flush();
+    expect(d.done).not.toHaveBeenCalled();
+    expect(rate.disabled).toBe(false);
+    expect(rate.textContent).not.toContain("opened");
+    rate.click();
+    await flush();
+    expect(d.done).toHaveBeenCalledTimes(1);
+    expect(rate.textContent).toContain("opened");
+    warn.mockRestore();
+  });
   it("Later and close remove the banner without recording done", () => {
     const d = deps();
     let b = renderFeedbackBanner(document.body, "github", d);
@@ -85,52 +109,76 @@ describe("feedback banner", () => {
     expect(ev.defaultPrevented).toBe(true);
   });
 
-  it("an open failure does not throw", async () => {
-    const d = deps({ openStore: vi.fn().mockRejectedValue(new Error("x")) });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const b = renderFeedbackBanner(document.body, "store", d);
-    buttons(b)[0].click();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(warn).toHaveBeenCalled();
-    warn.mockRestore();
-  });
+
 });
 
 describe("mountFeedbackBanner", () => {
-  it("checks at boot and again after the delay, showing what the backend says", async () => {
+  const setVisibility = (v: "visible" | "hidden") =>
+    Object.defineProperty(document, "visibilityState", { value: v, configurable: true });
+
+  beforeEach(() => {
     vi.useFakeTimers();
-    const check = vi
-      .fn()
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce("github");
-    mountFeedbackBanner(document.body, deps({ check }), 1000);
+    setVisibility("visible");
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("checks at boot and after the delay, reporting visibility, and shows the answer", async () => {
+    const check = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce("github");
+    const dispose = mountFeedbackBanner(document.body, deps({ check }), 1000, 10_000_000);
     await vi.advanceTimersByTimeAsync(0);
+    expect(check).toHaveBeenCalledWith(true);
     expect(document.querySelector(".feedback-banner")).toBeNull();
     await vi.advanceTimersByTimeAsync(1000);
     expect(check).toHaveBeenCalledTimes(2);
     expect(document.querySelector(".feedback-banner")).not.toBeNull();
-    vi.useRealTimers();
+    dispose();
+  });
+
+  it("re-checks hourly while running, and stops after dispose", async () => {
+    const check = vi.fn().mockResolvedValue(null);
+    const dispose = mountFeedbackBanner(document.body, deps({ check }), 10_000_000, 3_600_000);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(check).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(check).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(check).toHaveBeenCalledTimes(3);
+    dispose();
+    await vi.advanceTimersByTimeAsync(10_000_000);
+    expect(check).toHaveBeenCalledTimes(3);
+  });
+
+  it("checks when the window comes back, at most every 30 s, and says when hidden", async () => {
+    const check = vi.fn().mockResolvedValue(null);
+    const dispose = mountFeedbackBanner(document.body, deps({ check }), 10_000_000, 10_000_000);
+    await vi.advanceTimersByTimeAsync(0);
+    window.dispatchEvent(new Event("focus"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(check).toHaveBeenCalledTimes(1); // inside the gap
+    await vi.advanceTimersByTimeAsync(31_000);
+    window.dispatchEvent(new Event("focus"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(check).toHaveBeenCalledTimes(2);
+    // Going hidden triggers nothing; a forced check while hidden says so.
+    setVisibility("hidden");
+    await vi.advanceTimersByTimeAsync(31_000);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(check).toHaveBeenCalledTimes(2);
+    dispose();
   });
 
   it("ignores an unknown answer", async () => {
     const check = vi.fn().mockResolvedValue("weird");
-    mountFeedbackBanner(document.body, deps({ check }), 10_000_000);
-    await Promise.resolve();
-    await Promise.resolve();
+    const dispose = mountFeedbackBanner(document.body, deps({ check }), 10_000_000, 10_000_000);
+    await vi.advanceTimersByTimeAsync(0);
     expect(document.querySelector(".feedback-banner")).toBeNull();
+    dispose();
   });
 });
-
 describe("helpers", () => {
-  it("localDayNumber follows the local calendar, not UTC", () => {
-    const a = new Date(2026, 11, 18, 0, 5);
-    const b = new Date(2026, 11, 18, 23, 55);
-    const c = new Date(2026, 11, 19, 0, 5);
-    expect(localDayNumber(a)).toBe(localDayNumber(b));
-    expect(localDayNumber(c)).toBe(localDayNumber(a) + 1);
-  });
-
   it("has every feedback string in all 13 languages", () => {
     expect(translationGaps("feedback.")).toEqual([]);
     expect(translationGaps("settings.general.rateStore")).toEqual([]);

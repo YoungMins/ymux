@@ -1157,16 +1157,19 @@ body,
 }
 
 /* ── Feedback banner (rate / star) ────────────────────────────────────────── */
-/* Same corner and look as the update banner; it moves up while that one is
-   shown so the two never overlap, and wraps on narrow windows. */
+/* Docked bottom-centre, with its width capped so it clears the canvas
+   minimap and toolbar (bottom-right, 188px wide) and the update banner
+   (bottom-right). In windows too narrow for that it moves to the top-right
+   under the top bar. It wraps its text and buttons. */
 
 .feedback-banner {
   position: fixed;
   bottom: 34px;
-  right: 12px;
+  left: 50%;
+  transform: translateX(-50%);
   box-sizing: border-box;
   width: max-content;
-  max-width: min(520px, calc(100vw - 24px));
+  max-width: min(520px, max(240px, calc(100vw - 640px)));
   background: var(--bg-alt);
   border: 1px solid var(--accent);
   border-radius: var(--r-md);
@@ -1180,10 +1183,16 @@ body,
   z-index: var(--z-banner);
 }
 
-body:has(.update-banner) .feedback-banner {
-  bottom: 96px;
+@media (max-width: 900px) {
+  .feedback-banner {
+    bottom: auto;
+    top: 48px;
+    left: auto;
+    right: 12px;
+    transform: none;
+    max-width: calc(100vw - 24px);
+  }
 }
-
 .feedback-banner__text {
   overflow-wrap: anywhere;
 }

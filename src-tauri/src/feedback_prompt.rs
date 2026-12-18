@@ -90,17 +90,36 @@ pub struct State {
 
 impl State {
     /// Count `day` (local day number) as a day of use. Only a day later than
-    /// the latest counted one counts, so a clock jumping backwards adds
-    /// nothing. Returns whether the state changed.
+    /// the latest counted one counts. A stored `last_day` in the future (a
+    /// clock that was wrong once) is treated as unknown: today is stored
+    /// without counting an extra day. Returns whether the state changed.
     pub fn note_day(&mut self, day: i64) -> bool {
-        if self.days_used > 0 && day <= self.last_day {
-            return false;
+        if self.days_used == 0 || day > self.last_day {
+            self.days_used = self.days_used.saturating_add(1);
+            self.last_day = day;
+            return true;
         }
-        self.days_used = self.days_used.saturating_add(1);
-        self.last_day = day;
-        true
+        if day < self.last_day {
+            self.last_day = day;
+            return true;
+        }
+        false
     }
 
+    /// One check of the running app. `visible`: the window is on screen; a
+    /// day counts, and a banner may appear, only then. Returns whether to
+    /// show the banner now (the ask is recorded here).
+    pub fn tick(&mut self, visible: bool, day: i64, now_ms: i64, uptime_ms: i64) -> bool {
+        if !visible {
+            return false;
+        }
+        self.note_day(day);
+        if self.should_ask(now_ms, uptime_ms) {
+            self.record_ask(now_ms);
+            return true;
+        }
+        false
+    }
     /// Whether to show the banner now. `uptime_ms` is the time since launch.
     pub fn should_ask(&self, now_ms: i64, uptime_ms: i64) -> bool {
         if self.done || self.asks >= MAX_ASKS || self.days_used < MIN_DAYS {
@@ -179,10 +198,44 @@ mod tests {
         let mut s = State::default();
         assert!(s.note_day(100));
         assert!(!s.note_day(100));
-        assert!(!s.note_day(50));
+        s.note_day(50);
         assert_eq!(s.days_used, 1);
         assert!(s.note_day(101));
         assert_eq!(s.days_used, 2);
+    }
+
+    #[test]
+    fn a_future_last_day_is_forgotten_without_an_extra_day() {
+        let mut s = State {
+            days_used: 3,
+            last_day: 99_999,
+            ..State::default()
+        };
+        assert!(s.note_day(100));
+        assert_eq!((s.days_used, s.last_day), (3, 100));
+        assert!(s.note_day(101));
+        assert_eq!(s.days_used, 4);
+    }
+
+    #[test]
+    fn a_hidden_window_counts_nothing_and_asks_nothing() {
+        let mut s = ready();
+        s.days_used = MIN_DAYS - 1;
+        assert!(!s.tick(false, 101, T0, LONG));
+        assert_eq!(s.days_used, MIN_DAYS - 1);
+        assert!(s.tick(true, 101, T0, LONG));
+        assert_eq!((s.days_used, s.asks), (MIN_DAYS, 1));
+        // Once asked, a further visible check the same moment does not ask again.
+        assert!(!s.tick(true, 101, T0, LONG));
+    }
+
+    #[test]
+    fn days_accumulate_over_a_long_running_app() {
+        let mut s = State::default();
+        for d in 0..MIN_DAYS as i64 {
+            assert!(!s.tick(true, 100 + d, T0, LONG) || d == MIN_DAYS as i64 - 1);
+        }
+        assert_eq!(s.asks, 1);
     }
 
     #[test]
