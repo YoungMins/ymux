@@ -28,3 +28,10 @@ export function syncBannerShift(view: CanvasView, st: BannerShift, h: number): {
   const y = view.pan_y - (next - st.applied);
   return { view: { ...view, pan_y: y }, state: { applied: next, base: next === 0 ? null : base, last: y } };
 }
+
+/** The view without the banner compensation: what a save stores, so a restart never drifts by the banner's height. */
+export function unshiftedView(view: CanvasView, st: BannerShift): CanvasView {
+  if (st.applied === 0) return view;
+  if (st.base !== null && view.pan_y === st.last) return { ...view, pan_y: st.base };
+  return { ...view, pan_y: view.pan_y + st.applied };
+}

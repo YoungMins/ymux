@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NO_SHIFT, syncBannerShift } from "./bannerShift";
+import { NO_SHIFT, syncBannerShift, unshiftedView } from "./bannerShift";
 
 const v = (pan_y: number) => ({ pan_x: 5, pan_y, zoom: 1.25 });
 
@@ -43,5 +43,18 @@ describe("banner shift", () => {
     const a = syncBannerShift(v(3), NO_SHIFT, 30);
     expect(syncBannerShift(a.view, a.state, 30).view).toBe(a.view);
     expect(syncBannerShift(v(3), NO_SHIFT, Number.NaN).view.pan_y).toBe(3);
+  });
+
+  it("a save while the banner is up stores the original pan", () => {
+    const shown = syncBannerShift(v(0.1 + 0.2), NO_SHIFT, 31);
+    expect(unshiftedView(shown.view, shown.state).pan_y).toBe(0.1 + 0.2);
+    expect(unshiftedView(v(9), NO_SHIFT).pan_y).toBe(9);
+  });
+
+  it("pan by 50 while shown, then a save or the hide stores exactly original + 50", () => {
+    const shown = syncBannerShift(v(10), NO_SHIFT, 30);
+    const panned = { ...shown.view, pan_y: shown.view.pan_y + 50 };
+    expect(unshiftedView(panned, shown.state).pan_y).toBe(60);
+    expect(syncBannerShift(panned, shown.state, 0).view.pan_y).toBe(60);
   });
 });
