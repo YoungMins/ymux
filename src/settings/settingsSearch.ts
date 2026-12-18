@@ -15,7 +15,7 @@ export interface SectionSource {
 
 export const SECTION_SOURCES: Record<SettingsSection, SectionSource> = {
   general: {
-    prefixes: ["settings.general."],
+    prefixes: ["settings.general.", "settings.appearance."],
     exclude: [
       "settings.general.agentTracking",
       "settings.general.agentTrackingPartial",

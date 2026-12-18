@@ -51,4 +51,9 @@ describe("settings search", () => {
   it("has a section source for every section the panel lists", () => {
     for (const s of SECTIONS) expect(t(s.titleKey)).not.toBe(s.titleKey);
   });
-});
+
+  it("finds the Appearance row in General", () => {
+    setLang("en");
+    const idx = buildIndex(SECTIONS, keysWithPrefix, t);
+    expect(matchingSections(idx, t("settings.appearance.label"))).toContain("general");
+  });});
