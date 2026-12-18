@@ -163,11 +163,13 @@ import { wireLinks, type LinkControl } from "../canvas/linkWiring";
 import { LinkRouter, type LinkView } from "../canvas/linkRouter";
 import { LINK_REFUSAL_KEY, linkRefusal, linkTargets, outgoing, patchLink, startBlocker, withLink, withoutLink, type LinkRefusal } from "../canvas/linkModel";
 import { registerPanelMenu } from "../canvas/panelMenu";
+import { ArrangeMode } from "../canvas/arrangeMode";
 import type { AgentLink } from "../types";
 import { agyTurnEnded, claudeTurnEnds, codexTurnEnded } from "../canvas/turnEnd";
 import { CodexTurnGate } from "../canvas/codexTurns";
 import { accountRestartCommand, agentCommand, launchableAgents, switchAccountCommand } from "./agentLaunch";
 import { handoffStep, type Handoff } from "./handoff";
+import { applyAppearance, normalizeAppearance, type Appearance } from "../appearance/appearance";
 
 export type LinkStartResult = "started" | "none" | "busy" | "gone" | "full" | "empty";
 
@@ -197,6 +199,21 @@ export class WorkspaceManager {
   /// created with the workspace container. Plan 3 (agent links) reaches them
   /// through `canvasFor` / `onCanvasCreated`.
   private canvases = new Map<number, WorkspaceCanvas>();
+  /// Keyboard move/resize/link of one canvas panel (src/canvas/arrangeMode.ts).
+  private readonly arrange = new ArrangeMode({
+    canvas: () => this.canvases.get(this.activeId),
+    activeWorkspaceId: () => this.activeId,
+    persist: () => this.persistDebounced(),
+    linkTargets: (from) =>
+      (this.canvases.get(this.activeId)?.panelIds() ?? [])
+        .filter((id) => id !== from && this.findPaneById(id) instanceof TerminalPane)
+        .map((id) => ({ id, title: this.tabLabelFor(id) })),
+    createLink: (from, to) => this.createLink(from, to),
+    notice: (text) => {
+      showToast(text);
+      announce(text);
+    },
+  });
   /// The manager agent's own pane (src/manager), null when none runs.
   private managerPane: Uuid | null = null;
   /// Workspaces being built hidden for the manager, with the build in flight.
@@ -692,6 +709,7 @@ export class WorkspaceManager {
   /// rest. A new workspace is appended, so its position is count + 1.
   async activate(id: number, seedPanels?: CanvasPanel[]): Promise<void> {
     if (id < 1) return;
+    if (id !== this.activeId) this.arrange.end("workspace");
     let created = false;
     // The active workspace is never archived: opening one restores it.
     let restored = false;
@@ -1612,6 +1630,7 @@ export class WorkspaceManager {
       { label: t("pane.rename"), onSelect: () => void this.promptRenamePane(id) },
       { label: t("canvas.close"), onSelect: () => void this.closePane(id) },
       ...this.alignMenuEntries(),
+      { label: t("arrange.menu"), onSelect: () => this.startArrange("arrange", id) },
       ...panelMenuEntries(id),
     ];
     showContextMenu(ev.clientX, ev.clientY, entries);
@@ -2768,6 +2787,18 @@ export class WorkspaceManager {
     for (const canvas of this.canvases.values()) canvas.refreshSurface();
   }
 
+  /// Settings -> General -> Appearance: saved, then applied live (terminals,
+  /// editors and canvases follow through onAppearanceChange).
+  setAppearance(value: Appearance): void {
+    this.config.appearance = value;
+    this.persistDebounced();
+    applyAppearance(value);
+  }
+
+  get appearance(): Appearance {
+    return normalizeAppearance(this.config.appearance);
+  }
+
   /// Layout mode of workspaces with no choice of their own (Settings -> Canvas).
   setDefaultLayoutMode(mode: "canvas" | "split"): void {
     this.config.default_layout_mode = mode;
@@ -2778,6 +2809,11 @@ export class WorkspaceManager {
   /// Toggle the active workspace between the free canvas and the split layout.
   toggleSplitLayout(): void {
     this.canvases.get(this.activeId)?.toggleMode();
+  }
+
+  /// Enter the keyboard arrange mode for `id` (default: the active panel).
+  startArrange(kind: "arrange" | "link", id: Uuid | null = this.activePaneId()): void {
+    if (id) this.arrange.start(id, kind);
   }
 
   get canvasSettings(): Readonly<Config> {

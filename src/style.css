@@ -7,6 +7,8 @@
   --bg-hover: #1a2230;
   --fg: #d6deeb;
   --fg-muted: #7d8d9d;
+  /* Muted text on a status-tinted row or a selected-row wash (4.5:1 there; --fg-muted is not). Used only by the rules at the end of this file. */
+  --fg-muted-tint: #b4c0cd;
   --accent: #7fdbca;
   --border: #1e2a38;
   --status-ok: #7fdbca;
@@ -40,7 +42,31 @@
   --overlay: rgba(0, 0, 0, 0.5);
   --danger: var(--status-critical);
   --git-add: #98c379;
-
+  /* Neutral washes that must flip with the theme: a lighter-than-surface
+     tint (minimap viewport, empty diff cells), a darker-than-surface dimming
+     (settings sidebar, timeline backdrop) and the diff hunk header. */
+  --wash: rgba(255, 255, 255, 0.08);
+  --wash-faint: rgba(255, 255, 255, 0.02);
+  --dim: rgba(0, 0, 0, 0.15);
+  --scrim: rgba(0, 0, 0, 0.4);
+  --diff-hunk-bg: rgba(86, 182, 194, 0.1);
+  --shadow-canvas: 0 2px 4px rgba(0, 0, 0, 0.25), 0 6px 20px rgba(0, 0, 0, 0.35);
+  /* Commit-graph lane colours (yellow, cyan, green, magenta, blue, red). */
+  --lane-0: #e5c07b;
+  --lane-1: #56b6c2;
+  --lane-2: #98c379;
+  --lane-3: #c678dd;
+  --lane-4: #61afef;
+  --lane-5: #e06c75;
+  /* Editor chrome (editor/theme.ts reads these). */
+  --cm-line: rgba(127, 219, 202, 0.045);
+  --cm-select: rgba(127, 219, 202, 0.2);
+  --cm-match: rgba(127, 219, 202, 0.1);
+  --cm-find: rgba(229, 192, 123, 0.22);
+  --cm-find-edge: rgba(229, 192, 123, 0.5);
+  --cm-find-current: rgba(229, 192, 123, 0.45);
+  --cm-bracket: rgba(127, 219, 202, 0.18);
+  --cm-bracket-edge: rgba(127, 219, 202, 0.45);
   /* Type scale (px steps; sizes above 14px are one-offs and stay literal). */
   --fs-xs: 10px;
   --fs-sm: 11px;
@@ -91,6 +117,69 @@
   --z-canvas-chrome: 2000000;
 }
 
+/* Light appearance (Settings -> Appearance). data-theme is set on <html> by
+   src/appearance/appearance.ts and, before first paint, by
+   public/appearance-boot.js. Literal rgba of each base colour (no
+   color-mix(): macOS 11's WKWebView predates it); tokens.test.ts checks the
+   washes and contrast.test.ts the text/indicator contrast of both sets. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --bg-alt: #f3f5f8;
+  --bg-hover: #e4e9f0;
+  --fg: #1c2430;
+  --fg-muted: #4f5b6b;
+  --fg-muted-tint: #424d5c;
+  --accent: #0a6b62;
+  --border: #c5cdd8;
+  --status-ok: #0a6b62;
+  --status-warn: #8a5a00;
+  --status-critical: #c4202c;
+  --status-running: #1d4ed8;
+  --status-done: #15803d;
+  --status-attention: #b45309;
+  --status-running-bg: rgba(29, 78, 216, 0.2);
+  --status-done-bg: rgba(21, 128, 61, 0.22);
+  --status-attention-bg: rgba(180, 83, 9, 0.2);
+  --status-attention-bg-strong: rgba(180, 83, 9, 0.8);
+
+  --accent-soft: rgba(10, 107, 98, 0.1);
+  --accent-soft-strong: rgba(10, 107, 98, 0.18);
+  --accent-edge: rgba(10, 107, 98, 0.45);
+  --warn-edge: rgba(138, 90, 0, 0.45);
+  --info-soft: rgba(29, 78, 216, 0.1);
+  --status-done-soft: rgba(21, 128, 61, 0.12);
+  --status-critical-soft: rgba(196, 32, 44, 0.1);
+  --hairline: rgba(0, 0, 0, 0.08);
+  --overlay: rgba(20, 28, 40, 0.4);
+  --git-add: #1a7f37;
+  --wash: rgba(0, 0, 0, 0.06);
+  --wash-faint: rgba(0, 0, 0, 0.03);
+  --dim: rgba(0, 0, 0, 0.04);
+  --scrim: rgba(20, 28, 40, 0.35);
+  --diff-hunk-bg: rgba(14, 116, 144, 0.1);
+
+  --shadow-sm: 0 1px 4px rgba(20, 28, 40, 0.18);
+  --shadow-pop: 0 4px 16px rgba(20, 28, 40, 0.22);
+  --shadow-modal: 0 8px 32px rgba(20, 28, 40, 0.3);
+  --shadow-canvas: 0 1px 3px rgba(20, 28, 40, 0.18), 0 6px 18px rgba(20, 28, 40, 0.16);
+
+  --lane-0: #8a5a00;
+  --lane-1: #0e7490;
+  --lane-2: #1a7f37;
+  --lane-3: #8250df;
+  --lane-4: #0550ae;
+  --lane-5: #c4202c;
+
+  --cm-line: rgba(10, 107, 98, 0.06);
+  --cm-select: rgba(10, 107, 98, 0.22);
+  --cm-match: rgba(10, 107, 98, 0.12);
+  --cm-find: rgba(138, 90, 0, 0.2);
+  --cm-find-edge: rgba(138, 90, 0, 0.5);
+  --cm-find-current: rgba(138, 90, 0, 0.38);
+  --cm-bracket: rgba(10, 107, 98, 0.16);
+  --cm-bracket-edge: rgba(10, 107, 98, 0.5);
+}
 /* Thin, theme-coloured scrollbars (WebKit pseudo-elements: the same markup
    styles WebView2 and WKWebView). xterm.css and the Files list style their own
    where they need to. */
@@ -409,7 +498,7 @@ body,
   position: absolute;
   box-sizing: border-box;
   border: 1px solid var(--fg);
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--wash);
   pointer-events: none;
 }
 
@@ -421,12 +510,54 @@ body,
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: var(--r-sm);
-  box-shadow: var(--canvas-shadow, 0 2px 4px rgba(0, 0, 0, 0.25), 0 6px 20px rgba(0, 0, 0, 0.35));
+  box-shadow: var(--canvas-shadow, var(--shadow-canvas));
 }
 
 .canvas-panel--selected {
   outline: 2px solid var(--status-running, #3b82f6);
   outline-offset: 1px;
+}
+
+.canvas-panel--arranging {
+  outline: 3px dashed var(--status-running, #3b82f6);
+  outline-offset: 2px;
+}
+
+.canvas__arrange {
+  position: absolute;
+  z-index: var(--z-canvas-chrome);
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  max-width: calc(100% - 24px);
+  padding: 6px 10px;
+  background: var(--bg-alt);
+  border: 1px solid var(--status-running, #3b82f6);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-pop);
+  font-size: var(--fs-md);
+}
+
+.canvas__arrange-title {
+  font-weight: 600;
+}
+
+.canvas__arrange-list {
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.canvas__arrange-list li {
+  padding: 2px 6px;
+  border-radius: var(--r-sm, 4px);
+}
+
+.canvas__arrange-list li.is-selected {
+  background: var(--info-soft);
+  outline: 1px solid var(--status-running, #3b82f6);
 }
 
 .canvas__band {
@@ -1539,7 +1670,7 @@ body,
   padding: var(--sp-3) var(--sp-2);
   gap: 2px;
   border-right: 1px solid var(--border);
-  background: rgba(0, 0, 0, 0.15);
+  background: var(--dim);
   overflow-y: auto;
 }
 
@@ -3464,12 +3595,6 @@ body,
 .git-pane {
   --git-sel: var(--accent-soft);
   --git-sel-focused: var(--accent-soft-strong);
-  --lane-0: #e5c07b;
-  --lane-1: #56b6c2;
-  --lane-2: #98c379;
-  --lane-3: #c678dd;
-  --lane-4: #61afef;
-  --lane-5: #e06c75;
   min-width: 0;
 }
 
@@ -4440,7 +4565,7 @@ body,
 
 .diff-hunk {
   padding: 1px var(--sp-3);
-  background: rgba(86, 182, 194, 0.1);
+  background: var(--diff-hunk-bg);
   color: var(--fg-muted);
 }
 
@@ -4510,7 +4635,7 @@ body,
 }
 
 .diff-cell--empty {
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--wash-faint);
 }
 
 .diff-note,
@@ -5047,7 +5172,7 @@ button.toast:hover { border-color: var(--accent); }
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.4);
+  background: var(--scrim);
 }
 
 .link-timeline__panel {
@@ -5451,3 +5576,17 @@ button.toast:hover { border-color: var(--accent); }
 
 .settings-modal__section-btn--nomatch { opacity: 0.5; }
 
+/* Muted text that sits on a status tint or a selected-row wash takes
+   --fg-muted-tint (contrast.test.ts checks it on every one of those fills). */
+.workspace-panel__row--archived .workspace-panel__ws[data-status],
+.workspace-panel__pane[data-status="attention"],
+.files__row--selected .files__date,
+.files__row--selected .files__icon,
+.files__row--selected .files__link,
+.files__row--selected.files__row--dotfile .files__name,
+.git__row--sel .git__date,
+.git__row--sel .git__author,
+.git__item--sel .git__path,
+.git__item--sel .git__count {
+  color: var(--fg-muted-tint);
+}

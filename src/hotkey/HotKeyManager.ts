@@ -7,6 +7,8 @@ import { ACCOUNT_NONE, getAccounts } from "../accounts/accountModel";
 import { isAutoContinue } from "../autocontinue/model";
 import { setAutoContinue } from "../autocontinue/control";
 import type { Uuid } from "../types";
+import { resolvedAppearance } from "../appearance/appearance";
+import { defaultTerminalBg } from "../appearance/palette";
 
 export function openHotKeyManager(
   initial: HotKeyDef[],
@@ -18,6 +20,8 @@ export function openHotKeyManager(
 ): void {
   let draft: HotKeyDef[] = initial.map((h) => ({ ...h }));
   let closed = false;
+  // The colour a pane has when the user chose none (follows the appearance).
+  const defaultBg = defaultTerminalBg(resolvedAppearance());
   pushPopup();
 
   const backdrop = document.createElement("div");
@@ -48,10 +52,10 @@ export function openHotKeyManager(
 
   const colorPicker = document.createElement("input");
   colorPicker.type = "color";
-  colorPicker.value = initialBgColor || "#0b0f14";
+  colorPicker.value = initialBgColor || defaultBg;
   colorPicker.style.width = "40px";
   colorPicker.style.height = "28px";
-  colorPicker.style.border = "1px solid #1e2a38";
+  colorPicker.style.border = "1px solid var(--border)";
   colorPicker.style.borderRadius = "4px";
   colorPicker.style.cursor = "pointer";
   colorPicker.style.background = "transparent";
@@ -59,21 +63,21 @@ export function openHotKeyManager(
   colorPicker.addEventListener("input", () => {
     const v = colorPicker.value;
     hexInput.value = v;
-    onBgColorChange(v === "#0b0f14" ? "" : v);
+    onBgColorChange(v === defaultBg ? "" : v);
   });
   colorRow.appendChild(colorPicker);
 
   const hexInput = document.createElement("input");
   hexInput.type = "text";
   hexInput.className = "hotkey-modal__label-input";
-  hexInput.value = initialBgColor || "#0b0f14";
-  hexInput.placeholder = "#0b0f14";
+  hexInput.value = initialBgColor || defaultBg;
+  hexInput.placeholder = defaultBg;
   hexInput.style.width = "80px";
   hexInput.addEventListener("change", () => {
     const v = hexInput.value.trim();
     if (/^#[0-9a-fA-F]{6}$/.test(v)) {
       colorPicker.value = v;
-      onBgColorChange(v === "#0b0f14" ? "" : v);
+      onBgColorChange(v === defaultBg ? "" : v);
     }
   });
   colorRow.appendChild(hexInput);
@@ -83,8 +87,8 @@ export function openHotKeyManager(
   resetBtn.className = "hotkey-modal__btn";
   resetBtn.textContent = t("hotkey.reset");
   resetBtn.addEventListener("click", () => {
-    colorPicker.value = "#0b0f14";
-    hexInput.value = "#0b0f14";
+    colorPicker.value = defaultBg;
+    hexInput.value = defaultBg;
     onBgColorChange("");
   });
   colorRow.appendChild(resetBtn);

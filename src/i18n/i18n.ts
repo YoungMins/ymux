@@ -3,12 +3,14 @@ import { activityStrings } from "./activityStrings";
 import { remoteStrings } from "./remoteStrings";
 import { quotaStrings } from "./quotaStrings";
 import { linkStrings } from "./linkStrings";
+import { appearanceStrings } from "./appearanceStrings";
 import { managerStrings } from "./managerStrings";
 import { canvasStrings } from "./canvasStrings";
 import { viewerStrings } from "./viewerStrings";
 import { a11yStrings } from "./a11yStrings";
 import { iaStrings } from "./iaStrings";
 import { feedbackStrings } from "./feedbackStrings";
+import { arrangeStrings } from "./arrangeStrings";
 export type Lang =
   | "en" | "ko" | "ja" | "zh" | "hi" | "es"
   | "fr" | "ar" | "pt" | "ru" | "tr" | "de" | "vi";
@@ -102,12 +104,14 @@ const strings: Translations = {
   ...remoteStrings,
   ...quotaStrings,
   ...linkStrings,
+  ...appearanceStrings,
   ...managerStrings,
   ...canvasStrings,
   ...viewerStrings,
   ...a11yStrings,
   ...iaStrings,
   ...feedbackStrings,
+  ...arrangeStrings,
   // ── Settings panel (gear icon) ─────────────────────────────────
   "settings.title": {
     en: "Settings", ko: "설정", ja: "設定",

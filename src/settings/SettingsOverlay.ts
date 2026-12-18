@@ -22,6 +22,7 @@ import { renderAboutSection } from "./AboutSection";
 import { buildIndex, matchingSections, rowVisible, textMatches, type SectionIndexEntry } from "./settingsSearch";
 import { trapTab } from "../ui/trapTab";
 import { iconSvg, type IconName } from "../ui/icons";
+import { appearanceRow } from "./appearanceRow";
 import { parseColourInput, resolveCanvasLook, validColour, type CanvasLook } from "../canvas/surface";
 
 interface SyntaxField {
@@ -616,6 +617,7 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
     const spacer = document.createElement("div");
     langRow.appendChild(spacer);
     host.appendChild(langRow);
+    host.appendChild(appearanceRow(manager.appearance, (v) => manager.setAppearance(v)));
 
     // Default shell for new panes / workspaces. Same value as the toolbar
     // picker; `setDefaultShell` persists it and notifies the other control.

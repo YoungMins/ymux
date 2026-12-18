@@ -95,18 +95,18 @@ export function chromeSpec(): Record<string, Record<string, string>> {
     },
     ".cm-lineNumbers .cm-gutterElement": { padding: "0 10px 0 12px", minWidth: "3ch" },
     ".cm-activeLineGutter": { backgroundColor: "transparent", color: "var(--fg)" },
-    ".cm-activeLine": { backgroundColor: "rgba(127, 219, 202, 0.045)" },
+    ".cm-activeLine": { backgroundColor: "var(--cm-line)" },
     "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, ::selection":
-      { backgroundColor: "rgba(127, 219, 202, 0.2)" },
-    ".cm-selectionMatch": { backgroundColor: "rgba(127, 219, 202, 0.1)" },
+      { backgroundColor: "var(--cm-select)" },
+    ".cm-selectionMatch": { backgroundColor: "var(--cm-match)" },
     ".cm-searchMatch": {
-      backgroundColor: "rgba(229, 192, 123, 0.22)",
-      outline: "1px solid rgba(229, 192, 123, 0.5)",
+      backgroundColor: "var(--cm-find)",
+      outline: "1px solid var(--cm-find-edge)",
     },
-    ".cm-searchMatch.cm-searchMatch-selected": { backgroundColor: "rgba(229, 192, 123, 0.45)" },
+    ".cm-searchMatch.cm-searchMatch-selected": { backgroundColor: "var(--cm-find-current)" },
     "&.cm-focused .cm-matchingBracket": {
-      backgroundColor: "rgba(127, 219, 202, 0.18)",
-      outline: "1px solid rgba(127, 219, 202, 0.45)",
+      backgroundColor: "var(--cm-bracket)",
+      outline: "1px solid var(--cm-bracket-edge)",
     },
     ".cm-foldPlaceholder": {
       backgroundColor: "var(--bg-hover)",

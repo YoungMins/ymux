@@ -37,6 +37,16 @@ export function builtinCommands(manager: WorkspaceManager): CommandDef[] {
       action: () => manager.toggleSplitLayout(),
     },
     {
+      id: "canvas.arrange",
+      label: () => t("arrange.menu"),
+      action: () => manager.startArrange("arrange"),
+    },
+    {
+      id: "canvas.linkTo",
+      label: () => t("arrange.linkCommand"),
+      action: () => manager.startArrange("link"),
+    },
+    {
       id: "diff.review",
       label: () => t("diff.command"),
       action: async () => reviewChangesAt(await manager.focusedCwd()),
