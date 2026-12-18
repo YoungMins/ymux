@@ -200,6 +200,25 @@ export class WorkspaceManager {
   /// created with the workspace container. Plan 3 (agent links) reaches them
   /// through `canvasFor` / `onCanvasCreated`.
   private canvases = new Map<number, WorkspaceCanvas>();
+  private bannerHeight = 0;
+
+  /// The banner stack above the workspace host changed height: every canvas (shown or
+  /// not, so a workspace opened later is already right) keeps its panels on screen.
+  /// The config as stored: a canvas translated for a banner row saves its unshifted view.
+  private configForSave(): Config {
+    return {
+      ...this.config,
+      workspaces: this.config.workspaces.map((w) => {
+        const c = this.canvases.get(w.id);
+        return c && w.view ? { ...w, view: c.savedView() } : w;
+      }),
+    };
+  }
+
+  setBannerHeight(h: number): void {
+    this.bannerHeight = h;
+    for (const c of this.canvases.values()) c.syncBanner(h);
+  }
   /// Keyboard move/resize/link of one canvas panel (src/canvas/arrangeMode.ts).
   private readonly arrange = new ArrangeMode({
     canvas: () => this.canvases.get(this.activeId),
@@ -650,6 +669,7 @@ export class WorkspaceManager {
     this.paneCaches.set(ws.id, new Map());
     const canvas = new WorkspaceCanvas(el, ws, this.canvasHost(ws.id));
     this.canvases.set(ws.id, canvas);
+    canvas.syncBanner(this.bannerHeight);
     for (const cb of [...this.canvasCreatedCbs]) cb(ws.id, canvas);
   }
 
@@ -3815,6 +3835,8 @@ export class WorkspaceManager {
       git: t("git.title"),
       token_usage: t("usage.title"),
       memo: t("memo.title"),
+      files: t("files.title"),
+      editor: t("launcher.editor"),
     };
   }
 
@@ -4784,7 +4806,7 @@ export class WorkspaceManager {
     const p = (async (): Promise<boolean> => {
       if (prev) await prev;
       try {
-        await api.saveConfig(this.config);
+        await api.saveConfig(this.configForSave());
         this.saveFailureShown = false;
         return true;
       } catch (e) {

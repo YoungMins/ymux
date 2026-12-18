@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ArrangeMode, type ArrangeHost } from "./arrangeMode";
 import type { Rect } from "./geometry";
 import type { WorkspaceCanvas } from "./WorkspaceCanvas";
+import { mountCommandPalette, openPalette } from "../palette/CommandPalette";
 
 vi.mock("../a11y/announcer", () => ({ announce: vi.fn() }));
 
@@ -237,4 +238,113 @@ describe("ArrangeMode", () => {
     press("Escape");
     expect(canvas.rect).toEqual({ x: 0, y: 0, w: 400, h: 300 });
   });
-});
+
+  describe("steps aside for what is not the canvas", () => {
+    const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+
+    it("a palette, dialog or menu appearing ends the mode and restores the rect", async () => {
+      for (const make of [
+        () => { const e = document.createElement("div"); e.className = "dialog-backdrop"; document.body.appendChild(e); return e; },
+        () => { const e = document.createElement("div"); e.className = "context-menu"; e.setAttribute("role", "menu"); document.body.appendChild(e); return e; },
+      ]) {
+        mode.start("a");
+        press("ArrowRight");
+        const el = make();
+        await tick();
+        expect(mode.active()).toBe(false);
+        expect(canvas.rect.x).toBe(0);
+        expect(persist).not.toHaveBeenCalled();
+        el.remove();
+      }
+    });
+
+    describe("with the real, always-mounted Command Palette", () => {
+      const closePalette = (): void => {
+        const input = document.querySelector<HTMLInputElement>(".palette__input");
+        input?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      };
+      afterEach(() => {
+        closePalette();
+        document.querySelectorAll(".palette, .palette-backdrop").forEach((e) => e.remove());
+      });
+
+      it("a hidden palette does not trip the mode: arrows move, Enter commits, Escape restores", () => {
+        mountCommandPalette(document.body, []);
+        expect(document.querySelector(".palette")!.getAttribute("aria-modal")).toBe("true");
+        mode.start("a");
+        expect(press("ArrowRight").defaultPrevented).toBe(true);
+        expect(press("ArrowDown").defaultPrevented).toBe(true);
+        expect(mode.active()).toBe(true);
+        expect(canvas.rect).toMatchObject({ x: 8, y: 8 });
+        press("Enter");
+        expect(persist).toHaveBeenCalledTimes(1);
+        mode.start("a");
+        press("ArrowRight");
+        press("Escape");
+        expect(canvas.rect).toMatchObject({ x: 8, y: 8 });
+        expect(mode.active()).toBe(false);
+      });
+
+      it("opening the palette ends the mode with the original rect", async () => {
+        mountCommandPalette(document.body, []);
+        mode.start("a");
+        press("ArrowRight");
+        openPalette();
+        await tick();
+        expect(mode.active()).toBe(false);
+        expect(canvas.rect.x).toBe(0);
+        expect(persist).not.toHaveBeenCalled();
+      });
+
+      it("hiding the palette does not end a mode started from its own command", async () => {
+        mountCommandPalette(document.body, [{ id: "arr", label: () => "Arrange", action: () => void mode.start("a") }]);
+        openPalette();
+        const input = document.querySelector<HTMLInputElement>(".palette__input")!;
+        input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+        await tick();
+        expect(mode.active()).toBe(true);
+        expect(press("ArrowRight").defaultPrevented).toBe(true);
+        expect(canvas.rect.x).toBe(8);
+      });
+    });
+    it("a key typed in a field outside the canvas is not swallowed and ends the mode", () => {
+      const input = document.createElement("input");
+      document.body.appendChild(input);
+      mode.start("a");
+      const ev = new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true });
+      input.dispatchEvent(ev);
+      expect(ev.defaultPrevented).toBe(false);
+      expect(mode.active()).toBe(false);
+      expect(canvas.rect.x).toBe(0);
+      input.remove();
+    });
+
+    it("focus moving into an outside field ends it; a field inside the canvas does not", () => {
+      const outside = document.createElement("input");
+      const inside = document.createElement("textarea");
+      document.body.appendChild(outside);
+      canvas.element.appendChild(inside);
+      mode.start("a");
+      inside.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+      expect(mode.active()).toBe(true);
+      outside.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+      expect(mode.active()).toBe(false);
+      outside.remove();
+    });
+
+    it("a pointer press outside the canvas ends it and restores; on a panel it keeps the steps", () => {
+      mode.start("a");
+      press("ArrowRight");
+      document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      expect(mode.active()).toBe(false);
+      expect(canvas.rect.x).toBe(0);
+      expect(persist).not.toHaveBeenCalled();
+    });
+
+    it("marks the body while on, for the first-run card's CSS", () => {
+      mode.start("a");
+      expect(document.body.classList.contains("arrange-active")).toBe(true);
+      mode.end("cancel");
+      expect(document.body.classList.contains("arrange-active")).toBe(false);
+    });
+  });});

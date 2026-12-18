@@ -10,7 +10,7 @@ import type { LinkRefusal } from "./linkModel";
 import type { Rect } from "./geometry";
 import type { WorkspaceCanvas } from "./WorkspaceCanvas";
 import {
-  endReason, keyToAction, moveCursor, pickKey, sameRect, startBlocker, stepRect, swallowsKey,
+  editableOutside, endReason, keyToAction, moveCursor, OVERLAY_SELECTOR, pickKey, sameRect, startBlocker, stepRect, swallowsKey,
   type EndReason, type LinkTarget,
 } from "./arrange";
 
@@ -59,8 +59,35 @@ export class ArrangeMode {
   private readonly onPointerDown = (ev: PointerEvent): void => {
     const s = this.s;
     const tg = ev.target;
-    if (s && tg instanceof Element && s.canvas.element.contains(tg) && tg.closest(".canvas-panel")) this.commit();
+    if (!s || !(tg instanceof Element)) return;
+    if (!s.canvas.element.contains(tg)) this.end("cancel");
+    else if (tg.closest(".canvas-panel")) this.commit();
   };
+  /** Focus moving into a text field outside the canvas (side panel, a dialog) hands the keys back. */
+  private readonly onFocusIn = (ev: FocusEvent): void => {
+    const s = this.s;
+    if (s && ev.target instanceof Element && editableOutside(ev.target, s.canvas.element)) this.end("cancel");
+  };
+  /** An overlay, palette or menu appearing ends the mode at once, restoring the original rect. */
+  private overlayWatch: MutationObserver | null = null;
+  private watchOverlays(): void {
+    this.overlayWatch = new MutationObserver((records) => {
+      for (const r of records) {
+        // The palette stays mounted and is shown by a class.
+        if (r.type === "attributes" && r.target instanceof Element && r.target.matches(OVERLAY_SELECTOR)) {
+          this.end("cancel");
+          return;
+        }
+        for (const n of r.addedNodes) {
+          if (n instanceof Element && (n.matches(OVERLAY_SELECTOR) || n.querySelector(OVERLAY_SELECTOR))) {
+            this.end("cancel");
+            return;
+          }
+        }
+      }
+    });
+    this.overlayWatch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+  }
   private readonly onBlur = (): void => this.end("blur");
 
   constructor(private readonly host: ArrangeHost) {}
@@ -111,6 +138,9 @@ export class ArrangeMode {
     window.addEventListener("keydown", this.onKeyDown, true);
     window.addEventListener("pointerdown", this.onPointerDown, true);
     window.addEventListener("blur", this.onBlur);
+    window.addEventListener("focusin", this.onFocusIn, true);
+    this.watchOverlays();
+    document.body.classList.add("arrange-active");
     announce(t("arrange.entered"));
     if (kind === "link") this.openPick();
     else this.render();
@@ -175,6 +205,10 @@ export class ArrangeMode {
     window.removeEventListener("keydown", this.onKeyDown, true);
     window.removeEventListener("pointerdown", this.onPointerDown, true);
     window.removeEventListener("blur", this.onBlur);
+    window.removeEventListener("focusin", this.onFocusIn, true);
+    this.overlayWatch?.disconnect();
+    this.overlayWatch = null;
+    document.body.classList.remove("arrange-active");
     s.offGeometry();
     s.offDispose();
     s.bar.remove();
@@ -203,6 +237,10 @@ export class ArrangeMode {
   private key(ev: KeyboardEvent): void {
     const s = this.s;
     if (!s) return;
+    if (document.querySelector(OVERLAY_SELECTOR) || editableOutside(ev.target instanceof Element ? ev.target : null, s.canvas.element)) {
+      this.end("cancel");
+      return;
+    }
     if (this.changedOutside(s)) {
       this.end("external");
       return;

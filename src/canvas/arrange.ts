@@ -5,6 +5,7 @@
 // entered it: outside it no key is looked at.
 import { GRID_PX, resizeRect, type Rect } from "./geometry";
 import type { Uuid } from "../types";
+import { OPEN_SELECTORS } from "../ui/modalOpen";
 
 /** One arrow press moves/resizes by this many world px (the snap grid). */
 export const STEP = GRID_PX;
@@ -123,4 +124,15 @@ export function pickKey(ev: KeyLike): "up" | "down" | "pick" | "back" | null {
   if (ev.key === "Enter") return "pick";
   if (ev.key === "Escape") return "back";
   return null;
+}
+
+/** Modal overlays (the app's own open-state list: a hidden, always-mounted palette does not match) and context / New panel menus: while one is open the keys are theirs. */
+export const OVERLAY_SELECTOR = `${OPEN_SELECTORS}, .context-menu`;
+
+/** A text-entry element outside `root` (the canvas): it needs every key, so the mode must step aside. */
+export function editableOutside(target: Element | null, root: Element): boolean {
+  if (!target || root.contains(target)) return false;
+  if (target.closest("input, textarea, select")) return true;
+  const ce = target.closest("[contenteditable]");
+  return ce !== null && ce.getAttribute("contenteditable") !== "false";
 }

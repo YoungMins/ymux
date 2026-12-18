@@ -10,6 +10,7 @@ vi.mock("../ipc/bridge", () => ({
 vi.mock("../browser/popupBlur", () => ({ pushPopup: () => {}, popPopup: () => {} }));
 
 import { mountSettings, openSettingsSection } from "./SettingsOverlay";
+import { OVERLAY_SELECTOR } from "../canvas/arrange";
 
 const manager = {
   accounts: [{ id: "a1", name: "Work", color: "#ff0000", claude_dir: "", codex_dir: "" }],
@@ -100,4 +101,18 @@ describe("settings search", () => {
     await tick();
     expect(document.querySelector(".settings-section")).toBe(section);
     off();
-  });});
+  });
+  it("counts as an open overlay for arrange mode only while it is shown", async () => {
+    document.body.innerHTML = "";
+    expect(document.querySelector(OVERLAY_SELECTOR)).toBeNull();
+    const off = mountSettings(document.body, manager);
+    await tick();
+    expect(document.querySelector(OVERLAY_SELECTOR)).toBeNull(); // mounted, hidden
+    openSettingsSection("accounts");
+    await tick();
+    expect(document.querySelector(OVERLAY_SELECTOR)).not.toBeNull();
+    off();
+    await tick();
+    expect(document.querySelector(OVERLAY_SELECTOR)).toBeNull();
+  });
+});

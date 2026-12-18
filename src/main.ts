@@ -68,7 +68,7 @@ async function main(): Promise<void> {
   body.className = "app-body";
   appMain.appendChild(body);
 
-  // The central area: the workspace host plus the banner stack over it.
+  // The central area: the banner stack (first, in flow) above the workspace host.
   const stage = document.createElement("div");
   stage.className = "workspace-stage";
   body.appendChild(stage);
@@ -78,6 +78,9 @@ async function main(): Promise<void> {
   const bannerStack = mountBannerStack(stage);
 
   const manager = new WorkspaceManager(host, bootstrap.config, bootstrap.shells);
+  if (typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(() => manager.setBannerHeight(bannerStack.offsetHeight)).observe(bannerStack);
+  }
   mountWorkspaceBar(appMain, manager, bootstrap.shells);
   // The bar was appended after the body row; move it to the top of the
   // column. (`host` is no longer a child of appMain, so anchor on `body`.)

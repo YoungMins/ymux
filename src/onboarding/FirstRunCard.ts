@@ -140,8 +140,8 @@ export function mountFirstRunCard(manager: WorkspaceManager): void {
           });
         }
       } else if (s.id === "tracking") {
-        el("div", "first-run__hint", body).textContent = t("onboard.trackingHint");
         el("div", "first-run__hint", body).textContent = t("settings.security.trackingRisk");
+        el("div", "first-run__hint", body).textContent = t("onboard.trackingHint");
         const b = el("button", "btn btn--sm btn--ghost", body);
         b.type = "button";
         b.textContent = t("onboard.turnOn");

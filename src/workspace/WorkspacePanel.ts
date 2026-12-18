@@ -148,6 +148,8 @@ function treeLabels(): TreeLabels {
     git: t("git.title"),
     token_usage: t("usage.title"),
     memo: t("memo.title"),
+    files: t("files.title"),
+    editor: t("launcher.editor"),
   };
 }
 

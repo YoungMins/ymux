@@ -56,6 +56,10 @@ export interface TreeLabels {
   token_usage?: string;
   /// A memo with no text (`memo.title`).
   memo?: string;
+  /// A Files panel with no title and no folder (`files.title`).
+  files?: string;
+  /// An editor panel with no file yet (`launcher.editor`).
+  editor?: string;
 }
 
 /// The backend can't know a process-only agent's status; the pane's own
@@ -99,6 +103,11 @@ export function paneLabel(spec: PaneSpec, labels: TreeLabels): string {
   if (spec.pane_kind === "git") {
     return spec.title || (spec.cwd ? fileName(spec.cwd) : labels.git);
   }
+  // A Files panel is named by its folder, like its own title row.
+  if (spec.pane_kind === "files") {
+    return spec.title || (spec.cwd ? fileName(spec.cwd) : labels.files ?? "Files");
+  }
+  if (spec.pane_kind === "editor") return spec.title || labels.editor || "Editor";
   return spec.title || spec.url || labels.browser;
 }
 

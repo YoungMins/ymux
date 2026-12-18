@@ -25,6 +25,7 @@ import {
   type Edge, type Point, type Rect, type SnapGuide, type Size,
 } from "./geometry";
 import { zoomAction } from "./zoomApply";
+import { NO_SHIFT, syncBannerShift, unshiftedView, type BannerShift } from "./bannerShift";
 import { findPanel, panelList, raisePanel, setPanelRect } from "./panels";
 import {
   buildFromRects, dragRatio, insertLeaf, swapLeaves, layoutSplit as layoutSplitTree, leaves, longerSide, parseSplit,
@@ -444,6 +445,29 @@ export class WorkspaceCanvas {
     for (const cb of [...this.viewCbs]) cb(this.view());
     if (this.host.persistView) this.host.persistView();
     else this.host.persist();
+  }
+
+  private banner: BannerShift = NO_SHIFT;
+
+  /// A banner row above the host changed the canvas height to fit `h`: translate the
+  /// view the other way so panels keep their screen position. A pure translate: no
+  /// panel rect changes, no PTY resize, and nothing is saved by this call.
+  /// The view as a save must store it: without the banner compensation.
+  savedView(): CanvasView {
+    return unshiftedView(this.view(), this.banner);
+  }
+
+  syncBanner(h: number): void {
+    const r = syncBannerShift(this.view(), this.banner, h);
+    this.banner = r.state;
+    if (r.view.pan_y === this.view().pan_y) return;
+    this.ws.view = normalizeView(r.view);
+    this.applyViewVars();
+    if (!this.split && this.fs === null) {
+      this.updateLive();
+      this.updateAlignBar();
+    }
+    for (const cb of [...this.viewCbs]) cb(this.view());
   }
 
   zoomTo(zoom: number, anchor?: Point): void {
