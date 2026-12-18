@@ -28,7 +28,7 @@ function linkButton(label: string, url: string): HTMLButtonElement {
   return b;
 }
 
-export function renderAboutSection(host: HTMLElement): void {
+export function renderAboutSection(host: HTMLElement, showGettingStarted: () => void): void {
   host.appendChild(el("h3", "", t("settings.about.heading")));
   host.appendChild(el("p", "", t("settings.general.aboutText")));
 
@@ -54,6 +54,16 @@ export function renderAboutSection(host: HTMLElement): void {
     line.append(linkButton(t("update.releaseNotes"), update.url), el("div"));
     host.appendChild(line);
   }
+
+  // Reopens the first-run card (dismissed or not): the settings window closes
+  // first so the card is not hidden behind it.
+  const start = el("div", "settings-row");
+  start.appendChild(el("div", "settings-row__label", t("onboard.title")));
+  const startBtn = el("button", "settings-btn", t("onboard.show"));
+  startBtn.type = "button";
+  startBtn.addEventListener("click", showGettingStarted);
+  start.append(startBtn, el("div"));
+  host.appendChild(start);
 
   const links = el("div", "settings-about__links");
   links.append(

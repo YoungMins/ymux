@@ -39,6 +39,11 @@ describe("i18n completeness (rule 7)", () => {
     expect(translationGaps("launcher.")).toEqual([]);
   });
 
+  it("has every first-run and empty-canvas string in all 13 languages", () => {
+    expect(t("onboard.title")).toBe("Getting started");
+    expect(translationGaps("onboard.")).toEqual([]);
+  });
+
   it("has every Activity & notifications string in all 13 languages", () => {
     expect(t("settings.section.activity")).toBe("Activity & notifications");
     expect(translationGaps("settings.activity.")).toEqual([]);

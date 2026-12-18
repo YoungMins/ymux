@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const read = (rel: string): string => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
-const FILES = ["../style.css", "../manager/manager.css", "../sidepanel/sidepanel.css", "../tokenmonitor/tokenmonitor.css"];
+const FILES = ["../style.css", "../manager/manager.css", "../sidepanel/sidepanel.css", "../tokenmonitor/tokenmonitor.css", "../onboarding/onboarding.css"];
 const css = read("../style.css");
 const rootBlock = css.slice(css.indexOf(":root"), css.indexOf("\n}", css.indexOf(":root")));
 const rootVars = new Map([...rootBlock.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));

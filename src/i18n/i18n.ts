@@ -11,6 +11,7 @@ import { a11yStrings } from "./a11yStrings";
 import { iaStrings } from "./iaStrings";
 import { feedbackStrings } from "./feedbackStrings";
 import { arrangeStrings } from "./arrangeStrings";
+import { onboardStrings } from "./onboardStrings";
 export type Lang =
   | "en" | "ko" | "ja" | "zh" | "hi" | "es"
   | "fr" | "ar" | "pt" | "ru" | "tr" | "de" | "vi";
@@ -112,6 +113,7 @@ const strings: Translations = {
   ...iaStrings,
   ...feedbackStrings,
   ...arrangeStrings,
+  ...onboardStrings,
   // ── Settings panel (gear icon) ─────────────────────────────────
   "settings.title": {
     en: "Settings", ko: "설정", ja: "設定",

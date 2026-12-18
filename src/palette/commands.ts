@@ -8,6 +8,7 @@ import { openFanoutCompare } from "../fanout/FanoutCompare";
 import { toggleAutoContinue } from "../autocontinue/control";
 import { ALIGN_ACTIONS } from "../canvas/align";
 import { newPanelCommands } from "../workspace/newPanel";
+import { showFirstRun } from "../onboarding/FirstRunCard";
 
 export interface CommandDef {
   id: string;
@@ -19,6 +20,7 @@ export interface CommandDef {
 export function builtinCommands(manager: WorkspaceManager): CommandDef[] {
   return [
     { id: "usage.add", label: () => t("usage.title"), action: () => openTokenDock() },
+    { id: "onboard.show", label: () => t("onboard.show"), action: () => showFirstRun() },
     {
       id: "pane.splitH",
       label: () => t("shortcut.splitH"),

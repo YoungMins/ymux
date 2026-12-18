@@ -82,7 +82,17 @@ impl ConfigStore {
     ///   aside: a default config at `fallback`, because saving at `path`
     ///   would overwrite the user's file.
     pub fn load_or_recover(path: &Path, fallback: &Path, now_unix: u64) -> (Self, LoadOutcome) {
-        let default_at = |p: &Path| Self::from_config(p.to_path_buf(), Config::default());
+        // A default config after a failure belongs to someone who already had
+        // a profile (or whose folder is unusable): it never shows the
+        // first-run card. Only the Fresh arm below keeps it undismissed.
+        let default_at = |p: &Path| {
+            let config = Config {
+                first_run_dismissed: true,
+                ..Config::default()
+            };
+            Self::from_config(p.to_path_buf(), config)
+        };
+        let fresh_at = |p: &Path| Self::from_config(p.to_path_buf(), Config::default());
         let bytes = match std::fs::read(path) {
             Ok(b) => b,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -91,7 +101,7 @@ impl ConfigStore {
                     None => true,
                 };
                 return if dir_ok {
-                    (default_at(path), LoadOutcome::Fresh)
+                    (fresh_at(path), LoadOutcome::Fresh)
                 } else {
                     (
                         default_at(fallback),
@@ -413,6 +423,8 @@ mod tests {
         assert!(!outcome.from_disk());
         assert_eq!(store.path(), path.as_path());
         assert!(path.parent().unwrap().is_dir());
+        // A new profile is the only one that is offered the first-run card.
+        assert!(!store.snapshot().first_run_dismissed);
     }
 
     #[test]
@@ -440,10 +452,21 @@ mod tests {
             other => panic!("unexpected outcome {other:?}"),
         }
         assert!(!outcome.from_disk());
+        assert!(store.snapshot().first_run_dismissed);
         assert_eq!(std::fs::read(&broken).unwrap(), b"this is [not toml");
         assert_eq!(store.path(), path.as_path());
         store.flush().expect("save at the real path");
         assert!(ConfigStore::load(&path).is_ok());
+    }
+
+    #[test]
+    fn recover_a_file_from_before_the_card_is_an_existing_user() {
+        let dir = tempdir();
+        let path = dir.join("config.toml");
+        std::fs::write(&path, b"version = 7\n").unwrap();
+        let (store, outcome) = ConfigStore::load_or_recover(&path, &dir.join("fb.toml"), 1);
+        assert_eq!(outcome, LoadOutcome::Loaded);
+        assert!(store.snapshot().first_run_dismissed);
     }
 
     #[test]

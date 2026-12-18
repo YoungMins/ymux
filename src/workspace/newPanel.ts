@@ -224,6 +224,38 @@ export async function openNewPanelMenu(
   );
 }
 
+/// The list as the empty canvas and the first-run card render it: the same
+/// items, labels and starts as the menus, so a new agent or panel kind shows
+/// up there without a change.
+export function newPanelItemsFor(manager: WorkspaceManager, agents: readonly DetectedAgent[]): NewPanelItem[] {
+  return itemsFor(manager, agents);
+}
+
+export function newPanelItemLabel(item: NewPanelItem): string {
+  return item.type === "agent" ? agentLabel(item) : item.type === "terminal" ? terminalLabel(item) : t(item.labelKey);
+}
+
+/// The menu's tooltip for an agent (bypass note + the command); empty otherwise.
+export function newPanelItemTitle(item: NewPanelItem): string {
+  if (item.type !== "agent") return "";
+  const bypass = item.agent.bypass_args.length > 0;
+  const tip = bypass
+    ? [t("launcher.bypassTip"), item.agent.note ? t(item.agent.note) : "", item.command]
+    : [item.command];
+  return tip.filter((x) => x).join("\n");
+}
+
+/// Start `item` (a click on it). An agent with accounts asks which login at `at`.
+export function runNewPanelItem(
+  manager: WorkspaceManager,
+  item: NewPanelItem,
+  at: { x: number; y: number },
+  center?: Point,
+): void {
+  runItem(manager, item, center, (agentId, agentName, launch) =>
+    showContextMenu(at.x, at.y, accountEntries(manager, agentId, agentName, launch)),
+  );
+}
 /// The palette's rendering of the same list. The agent part comes from the last
 /// finished detection (the palette cannot wait for one).
 export function newPanelCommands(manager: WorkspaceManager): CommandDef[] {
