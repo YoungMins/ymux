@@ -104,3 +104,12 @@ export function syntaxFor(
   }
   return out;
 }
+
+/// xterm's `minimumContrastRatio`: 4.5 on the light preset, so 256-colour and
+/// truecolor output from TUIs that assume a dark background stays readable; 1
+/// (off, today's value) for dark and for any pane with its own background.
+/// Faint (SGR 2) text is not covered: xterm dims after adjusting (see
+/// contrast.test.ts).
+export function terminalMinContrast(bgColor: string | null | undefined, r: Resolved): number {
+  return r === "light" && !bgColor ? 4.5 : 1;
+}

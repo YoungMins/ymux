@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { DARK_TERMINAL, DARK_TERMINAL_BG, LIGHT_SYNTAX, LIGHT_TERMINAL, LIGHT_TERMINAL_BG } from "../appearance/palette";
 import { canvasSurface } from "../canvas/surface";
-import { blend, contrastRatio } from "./contrast";
+import { blend, contrastRatio, parseColour } from "./contrast";
 
 describe("contrastRatio", () => {
   it("matches the WCAG reference values", () => {
@@ -65,19 +65,26 @@ describe.each(["dark", "light"] as const)("%s appearance contrast", (theme) => {
     }
   });
 
-  it("the label stays readable on the status row tints and selection washes", () => {
-    for (const wash of ["status-running-bg", "status-done-bg", "status-attention-bg", "accent-soft-strong", "accent-soft"]) {
-      for (const under of ["bg", "bg-alt"]) {
-        const bg = blend(v(wash), v(under));
-        expect(contrastRatio(v("fg"), bg), `fg on ${wash} over ${under}`).toBeGreaterThanOrEqual(4.5);
-        // Known, unchanged dark-theme exception: muted text on the status row tints (2.8:1) and the selected-row wash (3.9:1).
-        // Fixing it would change the colours existing users have; the light set has no such gap.
-        if (theme === "dark") continue;
-        expect(contrastRatio(v("fg-muted"), bg), `fg-muted on ${wash} over ${under}`).toBeGreaterThanOrEqual(4.5);
+  it("text on the status row tints and the selected-row wash is 4.5:1", () => {
+    // The fills the rows really draw: the workspace row tints are 18/16% of the
+    // status colour (running/done) and the attention token; the pane row 14%.
+    const over = (c: string, a: number, under: string): string => blend(`rgba(${parseColour(c)!.slice(0, 3).join(",")},${a})`, under);
+    for (const under of ["bg", "bg-alt"]) {
+      const u = v(under);
+      const fills = [
+        over(v("status-running"), 0.18, u),
+        over(v("status-done"), 0.16, u),
+        blend(v("status-attention-bg"), u),
+        over(v("status-attention"), 0.14, u),
+        blend(v("accent-soft"), u),
+        blend(v("accent-soft-strong"), u),
+      ];
+      for (const fill of fills) {
+        expect(contrastRatio(v("fg"), fill), `fg on ${fill}`).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(v("fg-muted-tint"), fill), `fg-muted-tint on ${fill}`).toBeGreaterThanOrEqual(4.5);
       }
     }
   });
-
   it("focus ring and status indicators are 3:1 on every surface and the canvas", () => {
     const ind = ["accent", "status-running", "status-done", "status-attention", "status-warn", "status-critical"];
     for (const c of ind) {
@@ -105,6 +112,13 @@ describe("terminal and syntax palettes", () => {
       if (name === "black") continue;
       expect(contrastRatio(c, DARK_TERMINAL_BG), name).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  it("faint (SGR 2) text on the light preset stays 3:1 (minimumContrastRatio does not cover it)", () => {
+    // xterm applies the faint alpha after its contrast adjustment, so the
+    // foreground drawn at half opacity is the floor: recorded, not fixed.
+    const faint = blend(`rgba(${parseColour(LIGHT_TERMINAL.foreground)!.slice(0, 3).join(",")},0.5)`, LIGHT_TERMINAL_BG);
+    expect(contrastRatio(faint, LIGHT_TERMINAL_BG)).toBeGreaterThanOrEqual(3);
   });
 
   it("the light syntax colours are 4.5:1 on the light editor surfaces", () => {

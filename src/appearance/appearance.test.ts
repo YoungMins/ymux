@@ -9,7 +9,7 @@ import {
   APPEARANCE_STORAGE_KEY,
   THEME_ATTRIBUTE,
 } from "./appearance";
-import { DARK_TERMINAL, LIGHT_SYNTAX, LIGHT_TERMINAL, defaultTerminalBg, syntaxFor, terminalTheme } from "./palette";
+import { DARK_TERMINAL, LIGHT_SYNTAX, LIGHT_TERMINAL, defaultTerminalBg, syntaxFor, terminalMinContrast, terminalTheme } from "./palette";
 import { DEFAULT_SYNTAX } from "../editor/theme";
 
 describe("appearance choice", () => {
@@ -69,5 +69,13 @@ describe("syntax palette", () => {
     expect(mixed.keyword).toBe("#FF0000");
     expect(mixed.string).toBe("#C792EA");
     expect(mixed.comment).toBe(LIGHT_SYNTAX.comment);
+  });
+});
+describe("terminal minimum contrast", () => {
+  it("is 4.5 only on the light preset; 1 for dark and for a pane with its own colour", () => {
+    expect(terminalMinContrast("", "light")).toBe(4.5);
+    expect(terminalMinContrast(null, "light")).toBe(4.5);
+    expect(terminalMinContrast("#102030", "light")).toBe(1);
+    expect(terminalMinContrast("", "dark")).toBe(1);
   });
 });

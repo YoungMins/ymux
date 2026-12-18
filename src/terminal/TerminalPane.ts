@@ -22,7 +22,7 @@ import { HotKeyBar } from "./HotKeyBar";
 import { arrowKeyBytes } from "./arrowKey";
 import { t, onLangChange } from "../i18n/i18n";
 import { onAppearanceChange, resolvedAppearance } from "../appearance/appearance";
-import { terminalTheme } from "../appearance/palette";
+import { terminalMinContrast, terminalTheme } from "../appearance/palette";
 import { PaneStatusMachine, type PaneStatus } from "./paneStatus";
 import {
   restoreScrollGuard,
@@ -371,6 +371,7 @@ export class TerminalPane implements Pane {
       // after a redraw. Requires a non-DOM renderer (Canvas below).
       rescaleOverlappingGlyphs: true,
       theme: terminalTheme(opts.spec.bg_color, resolvedAppearance()),
+      minimumContrastRatio: terminalMinContrast(opts.spec.bg_color, resolvedAppearance()),
     });
 
     this.fit = new FitAddon();
@@ -1543,6 +1544,7 @@ export class TerminalPane implements Pane {
   /// the light preset in a light appearance (appearance/palette.ts).
   private applyPalette(): void {
     this.term.options.theme = terminalTheme(this.spec.bg_color, resolvedAppearance());
+    this.term.options.minimumContrastRatio = terminalMinContrast(this.spec.bg_color, resolvedAppearance());
     this.element.style.background = this.spec.bg_color || "";
   }
 

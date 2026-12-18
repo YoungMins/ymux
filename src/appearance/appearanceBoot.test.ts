@@ -19,3 +19,10 @@ describe("pre-paint appearance script", () => {
     expect(html.indexOf("/appearance-boot.js")).toBeLessThan(html.indexOf("/src/main.ts"));
   });
 });
+describe("window theme permission", () => {
+  it("is granted to the main window's capability only", () => {
+    const cap = JSON.parse(read("../../src-tauri/capabilities/default.json"));
+    expect(cap.windows).toEqual(["main"]);
+    expect(cap.permissions).toContain("core:window:allow-set-theme");
+  });
+});

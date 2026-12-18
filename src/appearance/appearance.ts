@@ -5,6 +5,8 @@
 // set the attribute before the first paint (appearance.test.ts keeps the two
 // in step). Terminals, editors and canvases subscribe with `onAppearanceChange`.
 
+import { setWindowTheme, windowThemeFor } from "./windowTheme";
+
 export type Appearance = "dark" | "light" | "system";
 export type Resolved = "dark" | "light";
 
@@ -24,6 +26,7 @@ export function resolveAppearance(pref: Appearance, systemIsLight: boolean): Res
 let pref: Appearance = "dark";
 let resolved: Resolved = "dark";
 let query: MediaQueryList | null = null;
+let windowGen = 0;
 const listeners = new Set<(r: Resolved) => void>();
 
 function systemIsLight(): boolean {
@@ -59,6 +62,12 @@ export function applyAppearance(value: unknown): void {
     if (pref === "system") query.addEventListener("change", onSystemChange);
   }
   settle();
+  // While the window theme is forced, the OS media query may follow it; handing
+  // the theme back to the OS (null) and reading again finds the real setting.
+  const mine = ++windowGen;
+  void setWindowTheme(windowThemeFor(pref)).then(() => {
+    if (mine === windowGen && pref === "system") settle();
+  });
 }
 
 export function currentAppearance(): Appearance {

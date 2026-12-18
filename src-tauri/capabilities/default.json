@@ -16,6 +16,7 @@
     "core:tray:deny-set-temp-dir-path",
     "core:tray:deny-set-icon-as-template",
     "core:tray:deny-set-show-menu-on-left-click",
+    "core:window:allow-set-theme",
     "notification:default"
   ]
 }
