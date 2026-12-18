@@ -55,6 +55,8 @@ export type StartResult =
   | { ok: false; reason: "need-tracking" }
   /// One is running or starting already (a second start never makes another).
   | { ok: false; reason: "already" }
+  /// No work folder is set (the same refusal for the PC and a phone).
+  | { ok: false; reason: "no-root" }
   /// A Stop came in while this start ran: everything it made was undone.
   | { ok: false; reason: "cancelled" }
   /// `kind` is the backend's error kind (`agent_missing`, ...) or a local one
@@ -143,8 +145,9 @@ function terminalIds(manager: WorkspaceManager, wsId: number): Uuid[] {
 export type StartBegin =
   | { status: "already" }
   | { status: "need-tracking" }
-  /// Asked: `done` settles when the run is up, failed or cancelled.
-  | { status: "starting"; done: Promise<StartResult> };
+  /// Asked: `done` settles when the run is up, failed or cancelled; `ready`
+  /// settles once the work folder was checked (`no_root`: nothing started).
+  | { status: "starting"; done: Promise<StartResult>; ready: Promise<"ok" | "no_root"> };
 
 /// Ask for a start. The answer to "is one running or starting" is made
 /// synchronously, here, so concurrent callers cannot both begin. Nothing
@@ -158,7 +161,11 @@ export function beginStart(manager: WorkspaceManager, opts: { resume: boolean })
   }
   const gen = ++generation;
   setPhase("starting");
-  return { status: "starting", done: enqueue(() => runStart(manager, opts, gen)) };
+  let settle: (v: "ok" | "no_root") => void = () => {};
+  const ready = new Promise<"ok" | "no_root">((r) => (settle = r));
+  const done = enqueue(() => runStart(manager, opts, gen, settle));
+  void done.finally(() => settle("ok"));
+  return { status: "starting", done, ready };
 }
 
 /// Start (or restart) the manager: its own workspace, one pane, the agent CLI
@@ -178,6 +185,7 @@ async function runStart(
   manager: WorkspaceManager,
   opts: { resume: boolean },
   gen: number,
+  rootChecked: (v: "ok" | "no_root") => void,
 ): Promise<StartResult> {
   const cancelled = (): boolean => gen !== generation;
   let backendUp = false;
@@ -198,6 +206,15 @@ async function runStart(
   };
 
   try {
+    if (cancelled()) return await undo();
+    // The PC's Start has always refused without a work folder; so does a phone.
+    const root = await managerApi.getRoot().catch(() => "");
+    if (root.trim() === "") {
+      rootChecked("no_root");
+      if (!cancelled()) setPhase("off");
+      return { ok: false, reason: "no-root" };
+    }
+    rootChecked("ok");
     if (cancelled()) return await undo();
     const known = manager.managerWorkspaceId();
     const exists = known > 0 && manager.workspaces.some((w) => w.id === known);

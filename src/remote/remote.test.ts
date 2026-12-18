@@ -454,7 +454,7 @@ function fakeHost(opts: {
   kind?: string | null;
   linkStart?: "started" | "none" | "busy" | "failed";
   linkStop?: "stopped" | "none";
-  managerStart?: "starting" | "already" | "tracking";
+  managerStart?: "starting" | "already" | "tracking" | "no_root";
   managerStop?: "stopped" | "none";
 }): RemoteHost & { sent: string[]; enqueued: string[]; acked: string[]; linkCalls: string[] } {
   const linkCalls: string[] = [];
@@ -476,7 +476,7 @@ function fakeHost(opts: {
       return opts.linkStop ?? "stopped";
     },
     managerState: () => ({ state: "off", pane: "", agent: "claude", error: "" }),
-    managerStart: (resume) => {
+    managerStart: async (resume) => {
       linkCalls.push(`manager-start:${resume}`);
       return opts.managerStart ?? "starting";
     },
@@ -1237,7 +1237,7 @@ describe("manager", () => {
   const M = (host: RemoteHost, r: Record<string, unknown>) => handleRequest(host, req({ op: "manager", ...r }));
 
   it("starts through the host with the resume flag and passes its answer on", async () => {
-    for (const ans of ["starting", "already", "tracking"] as const) {
+    for (const ans of ["starting", "already", "tracking", "no_root"] as const) {
       const host = fakeHost({ managerStart: ans });
       expect(await M(host, { action: "start", resume: ans === "starting" })).toEqual({ result: ans });
       expect(host.linkCalls).toEqual([`manager-start:${ans === "starting"}`]);

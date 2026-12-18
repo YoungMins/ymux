@@ -713,7 +713,7 @@ pub fn reply_data(op: Op, data: &Value) -> Option<Value> {
         // the action. `off` is Rust's own answer (the switch), never the page's.
         Op::Manager => result(
             data,
-            &["starting", "already", "tracking", "stopped", "none"],
+            &["starting", "already", "tracking", "no_root", "stopped", "none"],
         ),
     }
 }
@@ -723,7 +723,7 @@ pub fn reply_data(op: Op, data: &Value) -> Option<Value> {
 /// `none`. `off` is never accepted from the page.
 pub fn manager_reply(action: ManagerAction, data: &Value) -> Option<Value> {
     match action {
-        ManagerAction::Start { .. } => result(data, &["starting", "already", "tracking"]),
+        ManagerAction::Start { .. } => result(data, &["starting", "already", "tracking", "no_root"]),
         ManagerAction::Stop | ManagerAction::StopAll => result(data, &["stopped", "none"]),
     }
 }
@@ -880,7 +880,7 @@ mod tests {
     fn manager_replies_are_checked_by_action() {
         let ok = |a, r: &str| manager_reply(a, &json!({"result": r, "x": 1}));
         let start = ManagerAction::Start { resume: true };
-        for r in ["starting", "already", "tracking"] {
+        for r in ["starting", "already", "tracking", "no_root"] {
             assert_eq!(ok(start, r), Some(json!({"result": r})), "start {r}");
         }
         for a in [ManagerAction::Stop, ManagerAction::StopAll] {
@@ -896,7 +896,7 @@ mod tests {
             assert_eq!(ok(start, r), None, "start {r}");
         }
         for a in [ManagerAction::Stop, ManagerAction::StopAll] {
-            for r in ["off", "starting", "already", "tracking", "failed", "gone"] {
+            for r in ["off", "starting", "already", "tracking", "no_root", "failed", "gone"] {
                 assert_eq!(ok(a, r), None, "{a:?} {r}");
             }
         }

@@ -8,6 +8,7 @@ let startGate: Promise<void> = Promise.resolve();
 let startFails: { kind: string } | null = null;
 let spawnGate: Promise<void> = Promise.resolve();
 let spawnFails = false;
+let savedRoot = "/work";
 
 vi.mock("../canvas/panels", () => ({ panelSpecs: () => [] }));
 
@@ -25,6 +26,7 @@ vi.mock("../ipc/bridge", () => ({
       calls.push("api.stop");
     },
     reply: async () => {},
+    getRoot: async () => savedRoot,
   },
 }));
 
@@ -86,6 +88,7 @@ beforeEach(async () => {
   calls.length = 0;
   startFails = null;
   spawnFails = false;
+  savedRoot = "/work";
   startGate = Promise.resolve();
   spawnGate = Promise.resolve();
   vi.resetModules();
@@ -190,6 +193,37 @@ describe("one start path, one state", () => {
     const m = fakeManager({ createWorkspaceNamed: async () => null });
     await mod.startManager(asM(m), { resume: true });
     expect(mod.managerRunState()).toEqual({ state: "failed", error: "workspace_limit" });
+  });
+});
+
+describe("work folder", () => {
+  it("without a saved work folder nothing starts (the PC's refusal, for a phone too)", async () => {
+    savedRoot = "";
+    const m = fakeManager();
+    const b = mod.beginStart(asM(m), { resume: true });
+    expect(b.status).toBe("starting");
+    if (b.status !== "starting") throw new Error("expected starting");
+    expect(await b.ready).toBe("no_root");
+    expect(await b.done).toEqual({ ok: false, reason: "no-root" });
+    expect(mod.managerRunState()).toEqual({ state: "off", error: "" });
+    expect(calls).not.toContain("api.start:true");
+    expect(calls).not.toContain("spawn");
+    savedRoot = "   ";
+    expect(await mod.startManager(asM(m), { resume: false })).toEqual({ ok: false, reason: "no-root" });
+  });
+
+  it("with a work folder the check passes and the start goes on", async () => {
+    const m = fakeManager();
+    const b = mod.beginStart(asM(m), { resume: true });
+    if (b.status === "starting") {
+      expect(await b.ready).toBe("ok");
+      expect(await b.done).toMatchObject({ ok: true });
+    }
+  });
+
+  it("tracking and already are answered before the folder is looked at", async () => {
+    savedRoot = "";
+    expect(mod.beginStart(asM(fakeManager({ tracking: false })), { resume: true })).toEqual({ status: "need-tracking" });
   });
 });
 

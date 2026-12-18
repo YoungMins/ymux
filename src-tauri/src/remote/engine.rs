@@ -4071,6 +4071,7 @@ mod tests {
             (mgr_start(true), "off", "starting"),
             (mgr_start(true), "stopped", "already"),
             (mgr_start(false), "none", "tracking"),
+            (mgr_start(true), "none", "no_root"),
             (stop.clone(), "off", "stopped"),
             (stop.clone(), "starting", "none"),
             (

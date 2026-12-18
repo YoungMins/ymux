@@ -148,7 +148,7 @@ export function buildPaneList(input: RemoteListInput): RemotePane[] {
 
 export type LinkResult = "started" | "stopped" | "none" | "busy" | "gone" | "failed";
 
-export type ManagerStartResult = "starting" | "already" | "tracking";
+export type ManagerStartResult = "starting" | "already" | "tracking" | "no_root";
 export type ManagerStopResult = "stopped" | "none";
 
 export type PromptResult = "sent" | "queued" | "waiting" | "blocked" | "gone" | "failed";

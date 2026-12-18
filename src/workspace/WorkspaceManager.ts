@@ -2956,12 +2956,12 @@ export class WorkspaceManager {
           error: run.error,
         };
       },
-      managerStart: (resume) => {
+      managerStart: async (resume) => {
         const b = beginStart(this, { resume });
         if (b.status === "starting") {
           // The outcome is the state's to report; never an unhandled rejection.
           b.done.catch((e) => console.warn("manager start failed:", e));
-          return "starting";
+          return (await b.ready) === "no_root" ? "no_root" : "starting";
         }
         return b.status === "already" ? "already" : "tracking";
       },

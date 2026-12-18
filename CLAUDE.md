@@ -854,7 +854,11 @@ conversation names, see the Pictures bullet), and an unknown op is
   `accept_images`: set only by `remote_configure`, never in
   `merge_layouts_from`); off, the ENGINE answers `off` before the page is asked
   and the page can never answer it (`clip::manager_reply`: start ->
-  `starting|already|tracking`, stop and stop_all -> `stopped|none`). Stopping
+  `starting|already|tracking|no_root`, stop and stop_all ->
+  `stopped|none`). `no_root` = no manager work folder is saved: the shared start
+  path (`managerWiring.beginStart`, also the PC Start button) checks it after
+  `already` and `tracking`, so the phone is no laxer than the PC (only an empty
+  folder counts; a saved one that went bad fails at use, as for the PC). Stopping
   works with the switch off. The page answers `starting` at once (a start
   outlasts the 5 s deadline) and the outcome arrives as the `manager` object
   that `list` and every `panes` push carry beside `panes`:

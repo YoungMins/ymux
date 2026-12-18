@@ -100,7 +100,7 @@ export interface RemoteHost {
   managerState(): RemoteManagerState;
   /// Ask for a start and answer at once; the outcome arrives as the state.
   /// Nothing is switched or focused.
-  managerStart(resume: boolean): ManagerStartResult;
+  managerStart(resume: boolean): Promise<ManagerStartResult>;
   /// Stop it (also a start still running); stopped when one was up or starting.
   managerStop(): ManagerStopResult;
   /// The PC's "Stop everything": every link chain, Escape to the manager.
@@ -467,12 +467,12 @@ export function link(
 /// longer than the backend's 5 s): starting and the result arrives as the
 /// manager state. The backend has already decided the owner's switch (off),
 /// which the page can never answer; a stop needs no switch.
-export function manager(
+export async function manager(
   host: RemoteHost,
   action: unknown,
   resume: unknown,
-): { result: ManagerStartResult | ManagerStopResult | "failed" } {
-  if (action === "start" && typeof resume === "boolean") return { result: host.managerStart(resume) };
+): Promise<{ result: ManagerStartResult | ManagerStopResult | "failed" }> {
+  if (action === "start" && typeof resume === "boolean") return { result: await host.managerStart(resume) };
   if (action === "stop") return { result: host.managerStop() };
   if (action === "stop_all") return { result: host.managerStopAll() };
   return { result: "failed" };
@@ -539,7 +539,7 @@ export async function handleRequest(host: RemoteHost, req: RemoteRequest): Promi
           ),
         };
       case "manager":
-        return manager(host, req.action, req.resume);
+        return await manager(host, req.action, req.resume);
       default:
         return { result: "failed" };
     }
