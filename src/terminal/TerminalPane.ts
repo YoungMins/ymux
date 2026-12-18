@@ -30,7 +30,7 @@ import {
   restoreRevealLines,
   shouldDeferRestoreReveal,
 } from "./restoreGuard";
-import { fitPlan, hostBoxChanged, resyncNudge, scrollRangeShort, SETTLE_MAX_RETRIES, settleAction } from "./viewportSync";
+import { fitPlan, guardClampScroll, hostBoxChanged, resyncNudge, scrollRangeShort, SETTLE_MAX_RETRIES, settleAction } from "./viewportSync";
 import { anchorTransform, bufferAnchorOffset } from "./bottomAnchor";
 import { shouldSaveScrollback, isUserActivity, scrollbackSaveDelay } from "./scrollbackPersist";
 import { registerScrollbackFlusher } from "./scrollbackRegistry";
@@ -488,6 +488,7 @@ export class TerminalPane implements Pane {
     });
     this.pathLinks.install();
     this.term.open(this.termHost);
+    guardClampScroll(this.term, this.termHost);
     this.observeHostBox();
     // IME input is ours now — see `ime.ts` for why xterm cannot keep a Hangul
     // syllable intact on macOS. Installed here because the helper textarea and
