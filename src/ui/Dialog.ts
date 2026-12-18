@@ -34,6 +34,12 @@ function close(value: string | null, restore: Element | null): void {
   resolve(value);
 }
 
+/// Cancel the open dialog, if any (it resolves as cancelled). For a caller
+/// that must end what the dialog was asking about without the user.
+export function dismissDialog(): void {
+  if (active) close(null, null);
+}
+
 /// Shared shell: backdrop + centred card, Esc to cancel, click-outside to
 /// cancel. `build` fills the card and returns the element to focus on open.
 export function open(

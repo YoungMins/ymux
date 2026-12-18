@@ -630,6 +630,12 @@ export class TerminalPane implements Pane {
     }
   }
 
+  /// The shell is running now (a failed spawn leaves the pane showing its
+  /// error, not up).
+  ptyUp(): boolean {
+    return this.spawned && !this.disposed;
+  }
+
   spawn(): Promise<void> {
     if (this.spawned || this.disposed) return Promise.resolve();
     if (this.spawnInFlight) return this.spawnInFlight;

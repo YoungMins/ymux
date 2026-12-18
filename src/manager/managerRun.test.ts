@@ -37,6 +37,7 @@ interface FakeManager {
   panes: string[];
   managerPane: string | null;
   workspace: number;
+  stuck?: boolean;
   [k: string]: unknown;
 }
 
@@ -66,13 +67,22 @@ function fakeManager(over: Partial<FakeManager> = {}): FakeManager & Record<stri
     closePanelById: async (id: string) => {
       calls.push(`close:${id === m.managerPane ? "manager" : "other"}`);
       m.panes = m.panes.filter((p) => p !== id);
+      return true;
     },
+    closeManagerPane: async (id: string) => {
+      calls.push(`close:${id === m.managerPane ? "manager" : "other"}`);
+      if (m.stuck) return false;
+      m.panes = m.panes.filter((p) => p !== id);
+      return true;
+    },
+    panelIsOpen: (id: string) => m.panes.includes(id),
     defaultShellFamily: () => "posix",
     spawnPanelIn: async (_ws: number, spec: { id: string }) => {
       calls.push("spawn");
       await spawnGate;
-      if (spawnFails) return null;
       m.panes.push(spec.id);
+      // Strict: a shell that did not come up leaves its pane for the caller.
+      if (spawnFails) return null;
       return spec.id;
     },
     forgetStartupCommand: () => {},
@@ -227,6 +237,63 @@ describe("work folder", () => {
   });
 });
 
+describe("a stop that cannot end the agent", () => {
+  it("stays on and says so; the server is stopped; a later stop finishes it", async () => {
+    const m = fakeManager();
+    await mod.startManager(asM(m), { resume: true });
+    m.stuck = true;
+    const s = mod.beginStop(asM(m));
+    expect(await s.done).toBe(false);
+    expect(mod.managerRunState().state).toBe("on");
+    expect(calls).toContain("api.stop");
+    expect(m.panes).toHaveLength(1);
+    expect(m.managerPane).toBe(m.panes[0]);
+    m.stuck = false;
+    const again = mod.beginStop(asM(m));
+    expect(again.had).toBe(true);
+    expect(await again.done).toBe(true);
+    expect(mod.managerRunState().state).toBe("off");
+    expect(m.panes).toEqual([]);
+  });
+
+  it("a start that cannot take its pane back reports on, not failed", async () => {
+    const m = fakeManager({ stuck: true });
+    spawnFails = true;
+    const r = await mod.startManager(asM(m), { resume: true });
+    expect(r).toMatchObject({ ok: false, reason: "failed", kind: "spawn" });
+    expect(mod.managerRunState().state).toBe("on");
+    expect(calls).toContain("api.stop");
+  });
+});
+
+describe("the pane must still be open when the run goes on", () => {
+  it("a pane closed while the start finishes undoes the run and fails with spawn", async () => {
+    const m = fakeManager();
+    const real = m.spawnPanelIn as (w: number, s: { id: string }) => Promise<string | null>;
+    // The pane is closed by the user right after it came up.
+    m.spawnPanelIn = async (w: number, s: { id: string }) => {
+      const id = await real(w, s);
+      m.panes = m.panes.filter((p) => p !== id);
+      return id;
+    };
+    const r = await mod.startManager(asM(m), { resume: true });
+    expect(r).toMatchObject({ ok: false, reason: "failed", kind: "spawn" });
+    expect(mod.managerRunState()).toEqual({ state: "failed", error: "other" });
+    expect(calls).toContain("api.stop");
+    expect(m.managerPane).toBeNull();
+  });
+
+  it("a shell that did not come up leaves nothing running and no live server", async () => {
+    spawnFails = true;
+    const m = fakeManager();
+    const r = await mod.startManager(asM(m), { resume: true });
+    expect(r).toMatchObject({ ok: false, reason: "failed", kind: "spawn" });
+    expect(m.panes).toEqual([]);
+    expect(calls).toContain("api.stop");
+    expect(mod.managerRunState().state).toBe("failed");
+  });
+});
+
 describe("stop", () => {
   it("stops a running manager: the server and the pane", async () => {
     const m = fakeManager();
@@ -234,7 +301,7 @@ describe("stop", () => {
     calls.length = 0;
     expect(await mod.stopManager(asM(m))).toBe(true);
     expect(mod.managerRunState().state).toBe("off");
-    expect(calls).toEqual(["api.stop", "close:other"]);
+    expect(calls).toEqual(["api.stop", "close:manager"]);
     expect(m.panes).toEqual([]);
     expect(m.managerPane).toBeNull();
     expect(await mod.stopManager(asM(m))).toBe(false);

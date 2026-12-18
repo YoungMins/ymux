@@ -190,13 +190,33 @@ async function runStart(
   const cancelled = (): boolean => gen !== generation;
   let backendUp = false;
   let made: Uuid | null = null;
-  /// Take back whatever this start made (a Stop came in meanwhile).
+  /// Take back whatever this start made. When its pane cannot be removed
+  /// (`stuck`), the run is kept as `running` so a Stop retries it, and the
+  /// state stays truthful.
+  let stuck = false;
   const undo = async (): Promise<StartResult> => {
     running = null;
     manager.setManagerPane(null);
     if (backendUp) await managerApi.stop().catch((e) => console.warn("manager_stop failed:", e));
-    if (made) await manager.closePanelById(made).catch((e) => console.warn("manager pane close failed:", e));
+    if (made) {
+      const gone = await manager.closeManagerPane(made).catch(() => false);
+      if (!gone) {
+        stuck = true;
+        running = made;
+        manager.setManagerPane(made);
+      }
+    }
     return { ok: false, reason: "cancelled" };
+  };
+  /// Undo, then report `kind` as the failure. A pane that would not go away
+  /// is a live agent: the state is `on`, not `failed`.
+  const undoThenFail = async (kind: string): Promise<StartResult> => {
+    await undo();
+    if (stuck && !cancelled()) {
+      setPhase("on");
+      return { ok: false, reason: "failed", kind };
+    }
+    return fail(kind);
   };
   const fail = (kind: string): StartResult => {
     // A Stop already ended this run: it is off, not ailed.
@@ -255,20 +275,14 @@ async function runStart(
     }
     if (cancelled()) return await undo();
     const line = quoteArgv(started.argv, manager.defaultShellFamily());
-    if (line === null) {
-      await undo();
-      return fail("quote");
-    }
+    if (line === null) return await undoThenFail("quote");
     spec.cwd = started.cwd;
     spec.startup_cmd = line;
     manager.setManagerPane(spec.id);
     made = spec.id;
-    const id = await manager.spawnPanelIn(wsId, spec);
-    if (id === null) {
-      made = null;
-      await undo();
-      return fail("spawn");
-    }
+    // Strict: a shell that did not come up is a failed start, not a panel.
+    const id = await manager.spawnPanelIn(wsId, spec, undefined, true);
+    if (id === null) return await undoThenFail("spawn");
     if (cancelled()) return await undo();
     running = id;
     // Typed already: a restored workspace must not run it again.
@@ -276,29 +290,45 @@ async function runStart(
     // Anything else terminal left here is a default shell the workspace made.
     for (const other of terminalIds(manager, wsId)) if (other !== id) await manager.closePanelById(other);
     if (cancelled()) return await undo();
+    // The pane may have been closed meanwhile (the watch cleared `running`).
+    if (running !== id || !manager.panelIsOpen(id)) return await undoThenFail("spawn");
     setPhase("on");
     return { ok: true, pane: id, workspace: wsId };
   } catch (e) {
     // Never leave a half-made run behind a thrown error.
     console.warn("manager start failed:", e);
-    await undo();
-    return fail("other");
+    return await undoThenFail("other");
   }
 }
 
-/// Ask for a stop. The state is `off` at once (and a start still running will
-/// undo itself); `done` settles when the server is stopped and the pane
-/// closed. `had` is whether a manager was running or starting.
-export function beginStop(manager: WorkspaceManager): { had: boolean; done: Promise<void> } {
+/// Ask for a stop. A start still running is cancelled and undoes itself.
+/// `done` settles `true` when the server is stopped AND the pane and its PTY
+/// are gone (the state is then `off`), `false` when the pane would not go
+/// (the state stays `on`: the agent may still run). `had` is whether a
+/// manager was running or starting.
+export function beginStop(manager: WorkspaceManager): { had: boolean; done: Promise<boolean> } {
   const had = phase === "starting" || phase === "on";
-  generation++;
-  setPhase("off");
+  const gen = ++generation;
+  // A start in flight is off at once (it undoes itself); a running manager
+  // stays `on` until its pane is really gone.
+  if (phase === "starting") setPhase("off");
   const done = enqueue(async () => {
+    // The server is stopped either way.
+    await managerApi.stop().catch((e) => console.warn("manager_stop failed:", e));
     const pane = running;
+    if (pane) {
+      const gone = await manager.closeManagerPane(pane).catch(() => false);
+      if (!gone) {
+        running = pane;
+        manager.setManagerPane(pane);
+        if (gen === generation) setPhase("on");
+        return false;
+      }
+    }
     running = null;
     manager.setManagerPane(null);
-    await managerApi.stop().catch((e) => console.warn("manager_stop failed:", e));
-    if (pane) await manager.closePanelById(pane).catch((e) => console.warn("manager pane close failed:", e));
+    if (gen === generation) setPhase("off");
+    return true;
   });
   return { had, done };
 }

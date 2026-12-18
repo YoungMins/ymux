@@ -89,7 +89,7 @@ import {
 } from "../accounts/accountModel";
 import { onAutoContinueChange } from "../autocontinue/model";
 import { promptWorktreeBranch, removeWorktreeFlow, type LivePane } from "../git/worktreeFlow";
-import { askChoice, askConfirm, askText } from "../ui/Dialog";
+import { askChoice, askConfirm, askText, dismissDialog } from "../ui/Dialog";
 import { askFanout, type FanoutRequest } from "../fanout/FanoutDialog";
 import { openFanoutCompare, showFanoutNotice } from "../fanout/FanoutCompare";
 import { reviewChangesAt } from "../diff/reviewFocused";
@@ -1866,6 +1866,9 @@ export class WorkspaceManager {
     at?: { size?: Size; center?: Point },
     /// Opened for the manager: no scroll into view, no focus.
     background = false,
+    /// A terminal whose shell did not come up is a failure (the pane stays
+    /// in the tree for the caller to close). Others keep the old behaviour.
+    strictSpawn = false,
   ): Promise<boolean> {
     const canvas = this.canvases.get(ws.id);
     if (!canvas) return false;
@@ -1906,6 +1909,7 @@ export class WorkspaceManager {
       console.error(failure, e);
     }
     this.persistDebounced();
+    if (strictSpawn && pane instanceof TerminalPane && !pane.ptyUp()) return false;
     return true;
   }
 
@@ -2985,15 +2989,18 @@ export class WorkspaceManager {
         }
         return b.status === "already" ? "already" : "tracking";
       },
-      managerStop: () => {
+      managerStop: async () => {
         const s = beginStop(this);
-        s.done.catch((e) => console.warn("manager stop failed:", e));
-        return s.had ? "stopped" : "none";
+        // `off` only once the pane and its PTY are gone.
+        const ended = await s.done.catch(() => false);
+        return !ended ? "failed" : s.had ? "stopped" : "none";
       },
       managerStopAll: () => {
-        const up = managerRunState().state === "on";
-        this.interruptManager();
-        return up ? "stopped" : "none";
+        const state = managerRunState().state;
+        // A start still pending is cancelled (a stop undoes it).
+        if (state === "starting") beginStop(this).done.catch((e) => console.warn("manager stop failed:", e));
+        const chains = this.interruptManager();
+        return state === "starting" || state === "on" || chains ? "stopped" : "none";
       },
     };
   }
@@ -3035,9 +3042,10 @@ export class WorkspaceManager {
   }
 
   /// "Stop everything": Escape to the manager's own pane, and every link chain.
-  interruptManager(): void {
+  /// True when a link chain was ended.
+  interruptManager(): boolean {
     escapeManagerPane(this.managerHost());
-    this.stopAllLinks();
+    return this.linkCtl.stopAll();
   }
 
   /// `Config.manager.workspace_id` (0 = none yet).
@@ -3103,7 +3111,7 @@ export class WorkspaceManager {
   /// hydrated first, still hidden (its saved panes spawn; the first show
   /// refits them: rule 14), so the new pane is live either way. Null for an
   /// unknown workspace.
-  async spawnPanelIn(wsId: number, spec: PaneSpec, rect?: Rect): Promise<Uuid | null> {
+  async spawnPanelIn(wsId: number, spec: PaneSpec, rect?: Rect, strictSpawn = false): Promise<Uuid | null> {
     const ws = this.config.workspaces.find((w) => w.id === wsId);
     if (!ws || !this.canvases.has(wsId)) return null;
     // A workspace never shown this run is built hidden: its saved panes open
@@ -3125,7 +3133,7 @@ export class WorkspaceManager {
         ? placeBeside(last, "right", others)
         : placeAtCenter({ x: DEFAULT_PANEL.w / 2, y: DEFAULT_PANEL.h / 2 }, DEFAULT_PANEL, others));
     const at = { size: { w: want.w, h: want.h }, center: { x: want.x + want.w / 2, y: want.y + want.h / 2 } };
-    if (!(await this.insertPanel(ws, null, "center", spec, "manager panel spawn failed", at, true))) return null;
+    if (!(await this.insertPanel(ws, null, "center", spec, "manager panel spawn failed", at, true, strictSpawn))) return null;
     if (rect) this.movePanel(spec.id, rect);
     return spec.id;
   }
@@ -3169,6 +3177,30 @@ export class WorkspaceManager {
     canvas?.sync();
     this.persistDebounced();
     return "ok";
+  }
+
+  /// Whether panel `id` is in a workspace now.
+  panelIsOpen(id: Uuid): boolean {
+    return this.panelWorkspace(id) !== null;
+  }
+
+  /// End the manager's pane without depending on anything the user sees: a
+  /// "close running agent?" dialog open on it is dismissed, the pane is
+  /// removed and its PTY killed. True only when both are gone.
+  async closeManagerPane(id: Uuid): Promise<boolean> {
+    if (this.closing.has(id)) {
+      dismissDialog();
+      // The waiting close sees the cancel and leaves `closing` a few ticks on.
+      for (let i = 0; i < 50 && this.closing.has(id); i++) await new Promise((r) => setTimeout(r, 0));
+    }
+    if (this.panelWorkspace(id) !== null) await this.closePane(id, true);
+    if (this.panelWorkspace(id) !== null) return false;
+    try {
+      await api.killPaneChecked(id);
+    } catch {
+      return false;
+    }
+    return true;
   }
 
   /// Close panel `id` wherever its workspace is, without the agent confirm

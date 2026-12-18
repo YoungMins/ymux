@@ -714,7 +714,7 @@ pub fn reply_data(op: Op, data: &Value) -> Option<Value> {
         Op::Manager => result(
             data,
             &[
-                "starting", "already", "tracking", "no_root", "stopped", "none",
+                "starting", "already", "tracking", "no_root", "stopped", "none", "failed",
             ],
         ),
     }
@@ -728,7 +728,9 @@ pub fn manager_reply(action: ManagerAction, data: &Value) -> Option<Value> {
         ManagerAction::Start { .. } => {
             result(data, &["starting", "already", "tracking", "no_root"])
         }
-        ManagerAction::Stop | ManagerAction::StopAll => result(data, &["stopped", "none"]),
+        // `failed`: the pane could not be closed (the agent may still run).
+        ManagerAction::Stop => result(data, &["stopped", "none", "failed"]),
+        ManagerAction::StopAll => result(data, &["stopped", "none"]),
     }
 }
 
@@ -892,6 +894,12 @@ mod tests {
                 assert_eq!(ok(a, r), Some(json!({"result": r})), "{a:?} {r}");
             }
         }
+        // A stop can fail (the pane would not close); stop_all cannot.
+        assert_eq!(
+            ok(ManagerAction::Stop, "failed"),
+            Some(json!({"result": "failed"}))
+        );
+        assert_eq!(ok(ManagerAction::StopAll, "failed"), None);
         // `off` is the engine's alone; a result of the other action, or any
         // word from another op, is not an answer.
         for r in [
@@ -900,9 +908,7 @@ mod tests {
             assert_eq!(ok(start, r), None, "start {r}");
         }
         for a in [ManagerAction::Stop, ManagerAction::StopAll] {
-            for r in [
-                "off", "starting", "already", "tracking", "no_root", "failed", "gone",
-            ] {
+            for r in ["off", "starting", "already", "tracking", "no_root", "gone"] {
                 assert_eq!(ok(a, r), None, "{a:?} {r}");
             }
         }

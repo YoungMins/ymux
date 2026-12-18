@@ -486,6 +486,15 @@ export const api = {
   resizePane: (args: ResizeArgs): Promise<void> =>
     call("resize_pane", { args }),
 
+  /// Kill and say whether it worked: a pane the backend no longer knows is
+  /// already gone (fine); any other failure rejects.
+  killPaneChecked: (id: Uuid): Promise<void> =>
+    callKind<void>("kill_pane", { id })
+      .catch((e) => {
+        if (errorKind(e) !== "unknown_pane") throw e;
+      })
+      .finally(() => forgetPane(id)),
+
   killPane: (id: Uuid): Promise<void> =>
     call<void>("kill_pane", { id }).finally(() => forgetPane(id)),
 

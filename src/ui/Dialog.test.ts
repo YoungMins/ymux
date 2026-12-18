@@ -1,9 +1,20 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import { askText } from "./Dialog";
+import { askConfirm, askText, dismissDialog } from "./Dialog";
 
 const key = (key: string): KeyboardEvent =>
   new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+
+describe("dismissDialog", () => {
+  it("cancels an open confirm without the user, and does nothing when none is open", async () => {
+    dismissDialog();
+    const answer = askConfirm("Close the running agent?");
+    expect(document.querySelector(".dialog")).not.toBeNull();
+    dismissDialog();
+    expect(await answer).toBe(false);
+    expect(document.querySelector(".dialog")).toBeNull();
+  });
+});
 
 describe("askText keys", () => {
   it("Enter submits, and no key reaches the window's shortcut handler", async () => {

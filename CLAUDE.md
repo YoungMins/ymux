@@ -868,8 +868,20 @@ conversation names, see the Pictures bullet), and an unknown op is
   `allowed` is the engine's own switch, whatever the page sends). A change of
   it, or of the switch, is a `panes` push. Audit: one individual line per
   accepted write with the fixed op `manager_start|manager_stop|manager_stop_all`;
-  an `off` start is only counted. `stop_all` answers `stopped` when a manager
-  runs, `none` otherwise (it also ends link chains either way).- **The relay is not trusted, even to read.** Every body between a paired
+  an `off` start is only counted. `stop` answers `stopped` / `none` / `failed`:
+  it stops the MCP server, dismisses any "close running agent?" dialog open on
+  the pane, removes the pane and kills its PTY (`closeManagerPane`), and the
+  state turns `off` only once both are gone; if not, `failed` and the state
+  stays `on` (retry). `stop_all` also cancels a start still pending, and
+  answers `stopped` when a running or starting manager or any link chain was
+  ended, `none` only when there was nothing (the running manager itself keeps
+  running). A start is `strict`: a shell that did not come up, or a pane closed
+  before the run goes `on`, undoes everything (server, pane) and fails with
+  `other`. Known limit: a start already handed to the page is NOT cancelled
+  when the switch goes off, the capability drops or the device is removed
+  (the engine cannot reach the page for that); it finishes, and the owner can
+  stop it. App quit stops the MCP server and kills every PTY (`final_flush`).
+- **The relay is not trusted, even to read.** Every body between a paired
   device and this desktop is sealed with that device's *link key* (AES-256-GCM,
   fresh random 96-bit nonce per message, the §1 additional-data strings,
   `keys::LinkKey`), so the server can neither read nor forge it. A plaintext

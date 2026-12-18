@@ -178,6 +178,13 @@ describe("LinkRouter", () => {
     expect(r.view("L1").state).toBe("waiting-session");
     expect(r.inChain("A")).toBe(true);
   });
+  it("has_chains_is_true_only_while_a_chain_runs", () => {
+    expect(r.hasChains()).toBe(false);
+    r.start("A", "Go", links);
+    expect(r.hasChains()).toBe(true);
+    r.stopAll();
+    expect(r.hasChains()).toBe(false);
+  });
   it("stop_all_ends_every_chain_and_ignores_late_deliveries", () => {
     const s = r.start("A", "Go", links);
     r.delivered(s.tag, true, 100);

@@ -362,6 +362,11 @@ export class LinkRouter {
     return dropped;
   }
 
+  /** Whether any chain is running. */
+  hasChains(): boolean {
+    return this.chains.size > 0;
+  }
+
   /** Ends every chain. Returns the undelivered hops, for the caller to drop. */
   stopAll(): string[] {
     const dropped: string[] = [];

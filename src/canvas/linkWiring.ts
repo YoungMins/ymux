@@ -80,7 +80,8 @@ export interface LinkControl {
   stopChainsOf(paneId: Uuid): boolean;
   /** In a chain, or a hop of a live chain is queued to it. */
   busy(paneId: Uuid): boolean;
-  stopAll(): void;
+  /// True when a chain was running.
+  stopAll(): boolean;
   endChainOf(paneId: Uuid, state?: LinkState): void;
   dispose(): void;
 }
@@ -212,8 +213,10 @@ export function wireLinks(
       return was;
     },
     stopAll() {
+      const had = router.hasChains();
       router.stopAll();
       host.dropTaggedPrompts(LinkRouter.isLinkTag);
+      return had;
     },
     endChainOf(paneId, state) {
       sweep(router.endChainOf(paneId, state));

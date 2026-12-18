@@ -455,7 +455,7 @@ function fakeHost(opts: {
   linkStart?: "started" | "none" | "busy" | "failed";
   linkStop?: "stopped" | "none";
   managerStart?: "starting" | "already" | "tracking" | "no_root";
-  managerStop?: "stopped" | "none";
+  managerStop?: "stopped" | "none" | "failed";
 }): RemoteHost & { sent: string[]; enqueued: string[]; acked: string[]; linkCalls: string[] } {
   const linkCalls: string[] = [];
   const sent: string[] = [];
@@ -480,7 +480,7 @@ function fakeHost(opts: {
       linkCalls.push(`manager-start:${resume}`);
       return opts.managerStart ?? "starting";
     },
-    managerStop: () => {
+    managerStop: async () => {
       linkCalls.push("manager-stop");
       return opts.managerStop ?? "stopped";
     },
@@ -1263,6 +1263,11 @@ describe("manager", () => {
     expect(await M(host, { action: "stop" })).toEqual({ result: "none" });
     expect(await M(host, { action: "stop_all" })).toEqual({ result: "stopped" });
     expect(host.linkCalls).toEqual(["manager-stop", "manager-stop-all"]);
+  });
+
+  it("a stop that could not end the agent says failed", async () => {
+    const host = fakeHost({ managerStop: "failed" });
+    expect(await M(host, { action: "stop" })).toEqual({ result: "failed" });
   });
 
   it("answers failed when the host throws", async () => {

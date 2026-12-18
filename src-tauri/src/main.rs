@@ -39,6 +39,11 @@ fn final_flush(app_handle: &AppHandle) {
     let state = app_handle.state::<AppState>();
     let cwds = state.pty.cwds_snapshot();
     state.config.update(|c| c.patch_cwds(&cwds));
+    // The manager's MCP server first (its token and port go with it), then
+    // every PTY: the manager agent is a child of its pane's shell.
+    if let Some(rt) = app_handle.try_state::<ymux_lib::manager::runtime::ManagerRuntime>() {
+        rt.stop();
+    }
     state.pty.shutdown_all();
     if let Err(e) = state.config.flush() {
         tracing::warn!(error = %e, "final config flush failed");

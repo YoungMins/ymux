@@ -102,7 +102,7 @@ export interface RemoteHost {
   /// Nothing is switched or focused.
   managerStart(resume: boolean): Promise<ManagerStartResult>;
   /// Stop it (also a start still running); stopped when one was up or starting.
-  managerStop(): ManagerStopResult;
+  managerStop(): Promise<ManagerStopResult>;
   /// The PC's "Stop everything": every link chain, Escape to the manager.
   managerStopAll(): ManagerStopResult;
 }
@@ -473,7 +473,7 @@ export async function manager(
   resume: unknown,
 ): Promise<{ result: ManagerStartResult | ManagerStopResult | "failed" }> {
   if (action === "start" && typeof resume === "boolean") return { result: await host.managerStart(resume) };
-  if (action === "stop") return { result: host.managerStop() };
+  if (action === "stop") return { result: await host.managerStop() };
   if (action === "stop_all") return { result: host.managerStopAll() };
   return { result: "failed" };
 }
