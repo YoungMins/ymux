@@ -166,6 +166,13 @@ pub struct Config {
     /// Additive with a serde default, no `CONFIG_VERSION` bump.
     #[serde(default)]
     pub manager: ManagerConfig,
+    /// The first-run card was dismissed (or never applies). A user setting,
+    /// copied in merge_layouts_from; no CONFIG_VERSION bump. The serde
+    /// default is `true` on purpose: a config file written before this field
+    /// existed belongs to an existing user, who must never see the card. Only
+    /// `Config::default()` (no file at all: a new profile) says `false`.
+    #[serde(default = "default_true")]
+    pub first_run_dismissed: bool,
 }
 
 /// Manager agent settings. Plain strings and numbers only (rule 3).
@@ -428,6 +435,7 @@ impl Default for Config {
             webhooks: Vec::new(),
             remote: RemoteConfig::default(),
             manager: ManagerConfig::default(),
+            first_run_dismissed: false,
         }
     }
 }
@@ -544,6 +552,7 @@ impl Config {
         self.manager.agent = incoming.manager.agent;
         self.manager.flags = incoming.manager.flags;
         self.manager.workspace_id = incoming.manager.workspace_id;
+        self.first_run_dismissed = incoming.first_run_dismissed;
         // Sanitized: invalid/duplicate ids dropped, and `url_hint` is never
         // taken from the frontend (the backend derives it from the secret URL).
         self.webhooks = crate::webhooks::sanitize_destinations(incoming.webhooks, &self.webhooks);
@@ -1357,6 +1366,30 @@ mod tests {
     }
 
     #[test]
+    fn first_run_dismissed_absent_means_existing_user() {
+        // A file written before the field existed: an existing user.
+        let parsed: Config = toml::from_str("version = 7\n").expect("parse");
+        assert!(parsed.first_run_dismissed);
+        // A new profile (no file) starts undismissed.
+        assert!(!Config::default().first_run_dismissed);
+    }
+
+    #[test]
+    fn first_run_dismissed_roundtrips_and_merges() {
+        let fresh = Config::default();
+        let text = toml::to_string_pretty(&fresh).expect("serialize");
+        let loaded: Config = toml::from_str(&text).expect("deserialize");
+        assert!(!loaded.first_run_dismissed);
+
+        let mut backend = Config::default();
+        backend.merge_layouts_from(Config {
+            first_run_dismissed: true,
+            ..Config::default()
+        });
+        assert!(backend.first_run_dismissed);
+    }
+
+    #[test]
     fn canvas_minimap_defaults_true_when_absent() {
         let parsed: Config = toml::from_str("version = 7\n").expect("parse");
         assert!(parsed.canvas_minimap);
@@ -1952,6 +1985,7 @@ mod tests {
             webhooks: Vec::new(),
             remote: RemoteConfig::default(),
             manager: ManagerConfig::default(),
+            first_run_dismissed: false,
         };
         let frontend_save = Config {
             version: CONFIG_VERSION,
@@ -1980,6 +2014,7 @@ mod tests {
             webhooks: Vec::new(),
             remote: RemoteConfig::default(),
             manager: ManagerConfig::default(),
+            first_run_dismissed: false,
         };
         backend.merge_layouts_from(frontend_save);
         assert_eq!(backend.active_workspace, 2);
@@ -2074,6 +2109,7 @@ mod tests {
             webhooks: Vec::new(),
             remote: RemoteConfig::default(),
             manager: ManagerConfig::default(),
+            first_run_dismissed: false,
         };
         let mut cwds = std::collections::HashMap::new();
         cwds.insert(a, "C:\\Users\\alice\\dev".to_string());
@@ -2122,6 +2158,7 @@ mod tests {
             webhooks: Vec::new(),
             remote: RemoteConfig::default(),
             manager: ManagerConfig::default(),
+            first_run_dismissed: false,
         };
         cfg.migrate();
         assert_eq!(cfg.version, CONFIG_VERSION);
@@ -2273,6 +2310,7 @@ shell = "PowerShell 7"
             webhooks: Vec::new(),
             remote: RemoteConfig::default(),
             manager: ManagerConfig::default(),
+            first_run_dismissed: false,
         };
         let frontend_save = Config {
             version: CONFIG_VERSION,
@@ -2318,6 +2356,7 @@ shell = "PowerShell 7"
             webhooks: Vec::new(),
             remote: RemoteConfig::default(),
             manager: ManagerConfig::default(),
+            first_run_dismissed: false,
         };
         backend.merge_layouts_from(frontend_save);
         // Backend-owned: a stale frontend copy must not clobber it.
@@ -2411,6 +2450,7 @@ shell = "PowerShell 7"
             webhooks: Vec::new(),
             remote: RemoteConfig::default(),
             manager: ManagerConfig::default(),
+            first_run_dismissed: false,
         };
         let toml_str = toml::to_string_pretty(&config).expect("serialize");
         let loaded: Config = toml::from_str(&toml_str).expect("deserialize");
@@ -2888,6 +2928,7 @@ shell = "PowerShell 7"
             webhooks: Vec::new(),
             remote: RemoteConfig::default(),
             manager: ManagerConfig::default(),
+            first_run_dismissed: false,
         };
         let toml_str = toml::to_string_pretty(&config).expect("serialize");
         let loaded: Config = toml::from_str(&toml_str).expect("deserialize");

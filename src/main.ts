@@ -18,6 +18,8 @@ import { mountUpdateBanner } from "./update/UpdateBanner";
 import { mountStatusBar } from "./statusbar/StatusBar";
 import { getLang, initLang, onLangChange, t } from "./i18n/i18n";
 import { mountCommandPalette, toggle as togglePalette } from "./palette/CommandPalette";
+import { mountEmptyStates } from "./onboarding/EmptyState";
+import { mountFirstRunCard } from "./onboarding/FirstRunCard";
 import { builtinCommands } from "./palette/commands";
 import { listenAutoAnswers } from "./autocontinue/control";
 import { startManagerWiring } from "./manager/managerWiring";
@@ -75,6 +77,8 @@ async function main(): Promise<void> {
   mountWorkspacePanel(panelEl, manager);
 
   await manager.start();
+  mountEmptyStates(manager);
+  mountFirstRunCard(manager);
   mountSidePanel(body, manager);
   // Agent tree: subscribe first, then seed, so no change slips between.
   void onAgentsChanged((s) => manager.applyAgents(s))

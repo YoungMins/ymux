@@ -170,6 +170,8 @@ export interface Config {
   bottom_anchor: boolean;
   /// Show the canvas minimap. Absent means true (Rust serde default).
   canvas_minimap?: boolean;
+  /// The first-run card was dismissed. Absent means dismissed: a config from before the field existed is an existing user's (Rust serde default `true`; only a new profile starts `false`).
+  first_run_dismissed?: boolean;
   /// Canvas surface colour `#rrggbb`; empty or absent = derived from the theme.
   canvas_bg?: string;
   /// Draw the canvas dot grid. Absent means true.

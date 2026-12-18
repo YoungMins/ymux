@@ -1,0 +1,144 @@
+/* First-run card and empty-canvas actions. Tokens only: no literal colours. */
+
+.first-run {
+  position: fixed;
+  right: var(--sp-4);
+  bottom: 40px;
+  z-index: var(--z-banner);
+  width: 320px;
+  max-width: calc(100vw - 2 * var(--sp-4));
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--bg-alt);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-pop);
+  font-size: var(--fs-md);
+}
+
+.first-run__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.first-run__title {
+  font-size: var(--fs-xl);
+  font-weight: 600;
+}
+
+.first-run__intro,
+.first-run__hint {
+  color: var(--fg-muted);
+  line-height: 1.4;
+}
+
+.first-run__intro {
+  margin: var(--sp-1) 0 var(--sp-3);
+}
+
+.first-run__steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.first-run__step {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: flex-start;
+}
+
+.first-run__mark {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  color: var(--bg);
+}
+
+.first-run__step--done .first-run__mark {
+  background: var(--status-ok);
+  border-color: var(--status-ok);
+}
+
+.first-run__step--done .first-run__step-title {
+  color: var(--fg-muted);
+}
+
+.first-run__body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+
+.first-run__step-title {
+  font-weight: 600;
+}
+
+.first-run__error {
+  color: var(--danger);
+}
+
+/* The empty canvas. The layer ignores the pointer so a right-click or a drag
+   on the bare canvas still reaches it; only the box takes clicks. */
+.empty-state {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-lifted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.empty-state[hidden] {
+  display: none;
+}
+
+.empty-state__box {
+  pointer-events: auto;
+  max-width: min(520px, 90%);
+  padding: var(--sp-5) var(--sp-6);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-3);
+  text-align: center;
+  background: var(--bg-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-pop);
+}
+
+.empty-state__title {
+  font-size: var(--fs-xl);
+  font-weight: 600;
+}
+
+.empty-state__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-2);
+}
+
+.empty-state__hint {
+  color: var(--fg-muted);
+  font-size: var(--fs-md);
+  line-height: 1.4;
+}

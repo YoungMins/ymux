@@ -4408,6 +4408,16 @@ export class WorkspaceManager {
     return this.config.agent_tracking ?? false;
   }
 
+  /// The first-run card (src/onboarding): a missing value reads as dismissed.
+  get firstRunDismissed(): boolean {
+    return this.config.first_run_dismissed !== false;
+  }
+
+  setFirstRunDismissed(dismissed: boolean): void {
+    this.config.first_run_dismissed = dismissed;
+    this.persistDebounced();
+  }
+
   /// Install/remove the Claude Code hooks, then record the choice. Rejects
   /// (setting unchanged) if the backend couldn't write settings.json.
   async setAgentTracking(enabled: boolean): Promise<HookDirIssue[]> {

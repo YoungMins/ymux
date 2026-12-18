@@ -19,6 +19,7 @@ import { renderActivitySection } from "./ActivitySection";
 import { renderRemoteSection } from "./RemoteSection";
 import { renderSecuritySection } from "./SecuritySection";
 import { renderAboutSection } from "./AboutSection";
+import { showFirstRun } from "../onboarding/FirstRunCard";
 import { buildIndex, matchingSections, rowVisible, textMatches, type SectionIndexEntry } from "./settingsSearch";
 import { trapTab } from "../ui/trapTab";
 import { iconSvg, type IconName } from "../ui/icons";
@@ -259,7 +260,10 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
         });
         break;
       case "about":
-        renderAboutSection(section);
+        renderAboutSection(section, () => {
+          hide();
+          showFirstRun();
+        });
         break;
       case "remote":
         disposeSection = renderRemoteSection(section);
