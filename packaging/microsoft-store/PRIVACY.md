@@ -68,8 +68,10 @@ removes it.
    run as you, and their network activity is governed by those programs,
    not by yMux.
 
-5. **Links.** The GitHub and Ko-fi buttons open those websites only when
-   you click them.
+5. **Links.** The GitHub and Ko-fi buttons, and the optional invitation to
+   rate yMux in the Microsoft Store or star it on GitHub, open those pages
+   only when you click them. yMux sends nothing itself; it keeps only a small
+   local file with how many days you used the app and whether you answered.
 
 6. **Destinations you configure (optional, off by default).** If you turn on
    the activity log, you may also add:
@@ -183,7 +185,7 @@ yMux는 작업 상태를 복원하기 위해 다음 정보를 사용자 프로�
    사용자 권한으로 실행되며, 그 프로그램의 네트워크 활동은 yMux가 아니라 해당
    프로그램의 정책을 따릅니다.
 
-5. **링크.** GitHub, Ko-fi 버튼은 사용자가 누를 때만 해당 웹사이트를 엽니다.
+5. **링크.** GitHub, Ko-fi 버튼과 Microsoft Store 평가·GitHub Star 안내 배너는 사용자가 누를 때만 해당 페이지를 엽니다. yMux가 직접 전송하는 것은 없으며, 앱을 사용한 일수와 응답 여부만 로컬 파일에 저장합니다.
 
 6. **사용자가 설정하는 목적지(선택 기능, 기본값 꺼짐).** 활동 로그를 켠 경우
    다음을 추가할 수 있습니다.

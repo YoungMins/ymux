@@ -200,6 +200,10 @@ export class EmbeddedBrowserPane implements Pane {
     // resizing (a row above it grows, a strip appears) would leave the
     // webview behind, over this pane's address bar. A cheap position check
     // catches that.
+    // A banner above the workspace host moves this pane without resizing
+    // its placeholder: the host shrinking is the signal.
+    const stageHost = this.placeholder.closest(".workspace-host");
+    if (stageHost) this.resizeObserver.observe(stageHost);
     this.positionTimer = setInterval(() => this.syncBounds(false), 400);
     window.addEventListener("resize", this.onWindowResize);
   }

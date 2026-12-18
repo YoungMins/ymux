@@ -33,6 +33,7 @@ ymux/
 │       ├── drafts.rs           # Editor pane crash-safety drafts, debounced by pane id (pure)
 │       ├── durable.rs          # Atomic, fsynced replace of small state files (unique sibling temp + rename; config, sessions, scrollback, drafts, settings.json) (pure std + uuid)
 │       ├── error.rs            # Crate-wide YmuxError / YmuxResult
+│       ├── feedback_prompt.rs  # Rate/star banner backend (rule 18): decision (5 distinct local days, 5 min after launch, Later = 30 days, 2 asks max, done = never), state file `<config>/ymux/feedback_prompt.json` via durable (unreadable = don't ask), `STORE_REVIEW_URI` constant, `YMUX_DEV_FEEDBACK_PROMPT=store|github` debug override (pure; commands in commands.rs)
 │       ├── fspath.rs           # Resolve + open a path lifted from terminal output; reveal-vs-run policy; real_path/real_dir/is_packaged for the Store build (rule 18) (pure)
 │       ├── fsops.rs            # Filesystem #[tauri::command]s: list/create/rename/copy/move/delete (desktop)
 │       ├── fsx.rs              # Pure decisions behind the Files pane: listing, sort, binary sniff, same-file, `canon_with_tail` (canonical path with a missing tail; walks up only past `NotFound`) (pure)
@@ -94,7 +95,8 @@ ymux/
 │   ├── autocontinue/       # Auto-continue mirror of the backend's per-pane state (model: panes + answer log; control: setAutoContinue)
 │   ├── tray/               # quitGuard: frontend half of a real quit (flush drafts, ask about unsaved editors; any failure answers "go ahead")
 │   ├── ui/                 # Small shared UI primitives (Dialog.ts, fonts.ts: the one monospace font stack, trapTab.ts: modal Tab trap, pointerDrag.ts: window-wide pointer drags that end on release/cancel/blur/dispose)
-│   ├── util/               # Small shared utilities (beep.ts)
+│   ├── feedback/           # Rate/star banner (FeedbackBanner), Settings > About Store rate row (storeRateRow); backend feedback_prompt.rs
+│   ├── util/               # Small shared utilities (beep.ts; ui/bannerStack.ts stacks the update + feedback banners)
 │   └── update/             # Update banner; updateState.ts shares the waiting update with the status bar
 ├── crates/
 │   ├── ytheme/             # Shared theme library
@@ -748,6 +750,7 @@ CLIs, Explorer, default programs) sees the real AppData. So:
   frontend's `isManagedAccount` matches the `/accounts/<id>/<leaf>` suffix, so
   both layouts count. `remove_account_dirs` moves to the trash, only under those
   two bases, and refuses while a live pane's `AgentDirs` point there.
+- **Feedback banner.** Every build may show a one-off banner (`src/feedback/`, state in `feedback_prompt.rs`, backend-owned, not in `merge_layouts_from`): GitHub/macOS builds offer `Star on GitHub` only; the Store build adds `Rate in the Store`, which calls `open_store_review`: no argument, the `ms-windows-store://review/?ProductId=...` URI is a Rust constant, refused unless `is_packaged()`. Never widen `open_url` to other schemes. Settings > About has a Store-only Rate button.
 - **The Store build skips the GitHub update checker** (`fspath::is_packaged()`,
   `GetCurrentPackageFullName`, cached): the Store updates it.
 - Do not add a manifest opt-out; fix the path instead.

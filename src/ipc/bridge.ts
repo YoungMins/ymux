@@ -509,6 +509,17 @@ export const api = {
   /// Open a URL in the system default browser. Only http/https are allowed.
   openUrl: (url: string): Promise<void> => call("open_url", { url }),
 
+  /// Feedback banner: counts today (when isible) and answers "store" / "github" / null
+  /// (the backend decides and records the ask itself).
+  feedbackPromptCheck: (visible: boolean): Promise<string | null> =>
+    call("feedback_prompt_check", { visible }),
+  /// Rate or star clicked, or "Don't ask again": never ask again.
+  feedbackPromptDone: (): Promise<void> => call("feedback_prompt_done"),
+  /// Whether this is the Microsoft Store build.
+  isStoreBuild: (): Promise<boolean> => call("is_store_build"),
+  /// Open yMux's Store review page (no argument; refused outside the Store build).
+  openStoreReview: (): Promise<void> => call("open_store_review"),
+
   /// Which of these terminal-output path candidates actually exist,
   /// resolved against `cwd`. Answers align with `paths` by index; `null`
   /// means "not a path we will link". One call per hovered row — see

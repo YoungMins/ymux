@@ -1119,6 +1119,94 @@ pub fn open_url(webview: Webview, request: Request<'_>, url: String) -> YmuxResu
     Ok(())
 }
 
+/// Process start, for the feedback prompt's "not in the first minutes". Set on
+/// the first call, which the page makes right after boot.
+static FEEDBACK_START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+/// Serialises the feedback prompt's read-modify-write of its state file.
+static FEEDBACK_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// One check of the feedback banner: counts today (the backend's own local
+/// day) as a day of use when the window is `visible`, and says whether to
+/// show the banner: `"store"`, `"github"` or `None`. Showing is recorded here,
+/// before the answer, and an unreadable or unwritable state file answers
+/// `None` (never ask on doubt).
+#[tauri::command]
+pub fn feedback_prompt_check(
+    webview: Webview,
+    request: Request<'_>,
+    visible: bool,
+) -> YmuxResult<Option<String>> {
+    guard_local(&webview, &request, "feedback_prompt_check")?;
+    use crate::feedback_prompt as fp;
+    let started = *FEEDBACK_START.get_or_init(std::time::Instant::now);
+    if cfg!(debug_assertions) {
+        if let Some(v) = std::env::var("YMUX_DEV_FEEDBACK_PROMPT")
+            .ok()
+            .and_then(|s| fp::dev_override(&s))
+        {
+            return Ok(visible.then(|| v.as_str().to_string()));
+        }
+    }
+    let Some(path) = fp::state_path() else {
+        return Ok(None);
+    };
+    let _g = FEEDBACK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(mut state) = fp::load(&path) else {
+        return Ok(None);
+    };
+    let before = state.clone();
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64);
+    let day = crate::webhooks::digest::local_day(
+        now_ms,
+        crate::webhooks::digest::local_offset_minutes(now_ms),
+    );
+    let uptime_ms = started.elapsed().as_millis() as i64;
+    let ask = state.tick(visible, day, now_ms, uptime_ms);
+    if state != before && fp::save(&path, &state).is_err() {
+        return Ok(None);
+    }
+    Ok(ask.then(|| {
+        fp::variant_for(crate::fspath::is_packaged())
+            .as_str()
+            .to_string()
+    }))
+}
+/// Rate or star clicked, or "Don't ask again": never show the banner again.
+#[tauri::command]
+pub fn feedback_prompt_done(webview: Webview, request: Request<'_>) -> YmuxResult<()> {
+    guard_local(&webview, &request, "feedback_prompt_done")?;
+    use crate::feedback_prompt as fp;
+    if cfg!(debug_assertions) && std::env::var_os("YMUX_DEV_FEEDBACK_PROMPT").is_some() {
+        return Ok(());
+    }
+    let Some(path) = fp::state_path() else {
+        return Ok(());
+    };
+    let _g = FEEDBACK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut state = fp::load(&path)?;
+    state.done = true;
+    fp::save(&path, &state)
+}
+
+/// Whether this is the Microsoft Store (packaged) build.
+#[tauri::command]
+pub fn is_store_build(webview: Webview, request: Request<'_>) -> YmuxResult<bool> {
+    guard_local(&webview, &request, "is_store_build")?;
+    Ok(crate::fspath::is_packaged())
+}
+
+/// Opens yMux's Store review page. Takes no argument (the URI is a constant)
+/// and refuses outside the packaged build.
+#[tauri::command(async)]
+pub fn open_store_review(webview: Webview, request: Request<'_>) -> YmuxResult<()> {
+    guard_local(&webview, &request, "open_store_review")?;
+    let uri = crate::feedback_prompt::store_review_target(crate::fspath::is_packaged())?;
+    opener::open_browser(uri).map_err(|e| YmuxError::Other(format!("open_store_review: {e}")))?;
+    Ok(())
+}
+
 /// The http(s) URL `open_url` may hand to the OS, re-serialised by the URL
 /// parser so what reaches the launcher is a canonical URL, not the raw
 /// string a page supplied.

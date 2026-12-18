@@ -23,6 +23,7 @@ export const SECTION_SOURCES: Record<SettingsSection, SectionSource> = {
       "settings.general.about",
       "settings.general.aboutText",
       "settings.general.version",
+      "settings.general.rateStore",
     ],
   },
   accounts: { prefixes: ["settings.accounts."] },
@@ -43,7 +44,7 @@ export const SECTION_SOURCES: Record<SettingsSection, SectionSource> = {
   config: { prefixes: ["settings.config."] },
   about: {
     prefixes: ["settings.about."],
-    keys: ["settings.general.about", "settings.general.aboutText", "settings.general.version"],
+    keys: ["settings.general.about", "settings.general.aboutText", "settings.general.version", "settings.general.rateStore"],
   },
 };
 

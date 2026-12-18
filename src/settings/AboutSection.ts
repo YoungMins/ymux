@@ -6,6 +6,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { t } from "../i18n/i18n";
 import { api } from "../ipc/bridge";
 import { STAR_URL } from "../workspace/starLink";
+import { createStoreRateRow } from "../feedback/storeRateRow";
 import { latestUpdate } from "../update/updateState";
 
 const SUPPORT_URL = "https://ko-fi.com/youngminkim";
@@ -61,4 +62,5 @@ export function renderAboutSection(host: HTMLElement): void {
     linkButton(`★ ${t("workspace.star")}`, STAR_URL),
   );
   host.appendChild(links);
+  host.appendChild(createStoreRateRow());
 }
