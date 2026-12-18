@@ -156,23 +156,17 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
     );
   }
 
-  /// Sidebar buttons that survive the query; the open section switches to the
-  /// first survivor when it does not.
+  /// Sidebar buttons that match the query. The open section's button stays
+  /// (dimmed when it does not match): typing never changes the open section.
   function applySearchToSidebar(): void {
     const keep = new Set(matchingSections(index, query));
     for (const sec of SECTIONS) {
       const b = sectionButtons.get(sec.id);
-      if (b) b.hidden = !keep.has(sec.id);
-    }
-    if (keep.size > 0 && !keep.has(currentSection)) {
-      const first = SECTIONS.find((s) => keep.has(s.id));
-      if (first) {
-        currentSection = first.id;
-        refreshChrome();
-      }
+      if (!b) continue;
+      b.hidden = !keep.has(sec.id) && sec.id !== currentSection;
+      b.classList.toggle("settings-modal__section-btn--nomatch", !keep.has(sec.id));
     }
   }
-
   /// Hide the rows of the live section that do not match. Idempotent: it only
   /// touches rows it hid itself (`data-search-hidden`), so it can run again after
   /// any async fill without disturbing the section's own `hidden` use.
@@ -206,7 +200,7 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
       );
     }
     const none = section.querySelector(".settings-noresults");
-    const wantNone = active && matchingSections(index, query).length === 0;
+    const wantNone = active && !matchingSections(index, query).includes(currentSection);
     if (wantNone && !none) {
       const p = document.createElement("p");
       p.className = "settings-noresults";
@@ -237,12 +231,18 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
 
   search.addEventListener("input", () => {
     query = search.value;
-    const before = currentSection;
     applySearchToSidebar();
-    if (currentSection !== before) renderCurrentSection();
-    else {
-      const live = content.querySelector<HTMLElement>(".settings-section");
-      if (live) applySearchToRows(live);
+    const live = content.querySelector<HTMLElement>(".settings-section");
+    if (live) applySearchToRows(live);
+  });
+  // Enter goes to the first matching section; typing alone never does.
+  search.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Enter") return;
+    const keep = new Set(matchingSections(index, query));
+    const first = SECTIONS.find((s) => keep.has(s.id));
+    if (first && !keep.has(currentSection)) {
+      ev.preventDefault();
+      switchSection(first.id);
     }
   });
 

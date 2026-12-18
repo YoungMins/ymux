@@ -55,4 +55,32 @@ describe("settings search", () => {
     expect(late.hidden).toBe(false);
     off();
   });
+
+  it("never switches or rebuilds the open section while typing; Enter goes to the first match", async () => {
+    document.body.innerHTML = "";
+    const off = mountSettings(document.body, manager);
+    openSettingsSection("accounts");
+    await tick();
+    const section = document.querySelector<HTMLElement>(".settings-section")!;
+    const field = section.querySelector<HTMLInputElement>("input[type=text]")!;
+    field.value = "typed but not saved";
+
+    const search = document.querySelector<HTMLInputElement>(".settings-modal__search")!;
+    search.value = "version"; // matches About only
+    search.dispatchEvent(new Event("input"));
+    await tick();
+
+    expect(document.querySelector(".settings-section")).toBe(section);
+    expect(field.isConnected).toBe(true);
+    expect(field.value).toBe("typed but not saved");
+    expect(section.querySelector(".settings-noresults")).not.toBeNull();
+    expect(document.querySelector<HTMLElement>('[data-section="accounts"]')!.hidden).toBe(false);
+    expect(document.querySelector<HTMLElement>('[data-section="about"]')!.hidden).toBe(false);
+
+    search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+    await tick();
+    expect(document.querySelector(".settings-section")).not.toBe(section);
+    expect(field.isConnected).toBe(false);
+    off();
+  });
 });

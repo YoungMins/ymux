@@ -5345,3 +5345,6 @@ button.toast:hover { border-color: var(--accent); }
 .settings-risk .settings-row__hint {
   grid-column: 1 / -1;
 }
+
+.settings-modal__section-btn--nomatch { opacity: 0.5; }
+
