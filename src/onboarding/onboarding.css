@@ -3,12 +3,12 @@
 .first-run {
   position: fixed;
   right: var(--sp-4);
-  /* Above the status bar (22px) and the canvas minimap (bottom 40px, 120px tall). */
-  bottom: 176px;
+  /* Above the status bar (22px) and the canvas minimap (bottom 40px, 120px tall: its top is 182px up). */
+  bottom: 196px;
   z-index: var(--z-bar);
   width: 320px;
   max-width: calc(100vw - 2 * var(--sp-4));
-  max-height: calc(100vh - 216px);
+  max-height: calc(100vh - 196px - var(--sp-4));
   overflow-y: auto;
   box-sizing: border-box;
   padding: var(--sp-3) var(--sp-4);
@@ -21,7 +21,7 @@
 }
 
 /* The arrange hint bar sits at the canvas bottom; keep the card out of its way. */
-body:has(.canvas-panel--arranging) .first-run {
+body.arrange-active .first-run {
   display: none;
 }
 

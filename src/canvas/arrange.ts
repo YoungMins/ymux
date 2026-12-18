@@ -124,3 +124,14 @@ export function pickKey(ev: KeyLike): "up" | "down" | "pick" | "back" | null {
   if (ev.key === "Escape") return "back";
   return null;
 }
+
+/** Modal overlays, the palette and context / New panel menus: while one is open the keys are theirs. */
+export const OVERLAY_SELECTOR = '.palette--visible, .dialog-backdrop, .settings-modal, .context-menu, [role="menu"], [aria-modal="true"]';
+
+/** A text-entry element outside `root` (the canvas): it needs every key, so the mode must step aside. */
+export function editableOutside(target: Element | null, root: Element): boolean {
+  if (!target || root.contains(target)) return false;
+  if (target.closest("input, textarea, select")) return true;
+  const ce = target.closest("[contenteditable]");
+  return ce !== null && ce.getAttribute("contenteditable") !== "false";
+}
