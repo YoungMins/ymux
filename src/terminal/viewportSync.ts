@@ -1,3 +1,5 @@
+import type { Terminal } from "@xterm/xterm";
+
 /// Scrollbar/buffer re-sync after a layout rebuild.
 ///
 /// xterm.js drives its viewport from a *real* scrollable `<div>`
@@ -99,4 +101,54 @@ export function hostBoxChanged(
 ): boolean {
   if (!(w > 0) || !(h > 0)) return false;
   return !last || last.w !== w || last.h !== h;
+}
+
+/// Is this `scroll` event one the browser made by clamping, not the user?
+///
+/// When the scroll area shrinks (`CSI 3 J` clears the scrollback, the font gets
+/// smaller) or the viewport box grows, the browser clamps `scrollTop` to the
+/// new maximum and queues a scroll event. xterm 5.5 flags only the events of
+/// its own `scrollTop` writes (`_ignoreNextScrollEvent`), and after a shrink the
+/// clamp already left `scrollTop` at the value it wanted, so it writes nothing
+/// and flags nothing. If output arrives before the event is delivered, xterm
+/// maps the old offset to a row above the new bottom, scrolls the buffer up and
+/// sets `isUserScrolling`: the view stays there while the output runs on.
+///
+/// A clamp always lands on the maximum. A wheel notch or scrollbar drag upward
+/// lands below it, and a user already scrolled up has `viewportY < baseY`, so
+/// neither is ever taken for one.
+export function isClampScroll(
+  viewportY: number,
+  baseY: number,
+  scrollTop: number,
+  scrollH: number,
+  clientH: number,
+): boolean {
+  // 1 px: scrollHeight and clientHeight are rounded, scrollTop is not.
+  return viewportY === baseY && scrollH - clientH - scrollTop <= 1;
+}
+
+/// Make xterm ignore clamp scrolls (`isClampScroll`). Listens on `host`, an
+/// ancestor of `.xterm-viewport`, in the capture phase so it runs before
+/// xterm's own listener. Sets xterm 5.5's private
+/// `_core.viewport._ignoreNextScrollEvent`, which that listener consumes for
+/// this same event; if the field is gone, nothing is changed.
+export function guardClampScroll(term: Terminal, host: HTMLElement): void {
+  host.addEventListener(
+    "scroll",
+    (ev) => {
+      const el = ev.target as HTMLElement;
+      if (!el.classList?.contains("xterm-viewport")) return;
+      // Hidden: xterm returns before consuming the flag, which would then
+      // swallow a later scroll by the user.
+      if (!el.offsetParent) return;
+      const viewport = (term as any)._core?.viewport;
+      if (typeof viewport?._ignoreNextScrollEvent !== "boolean") return;
+      const buf = term.buffer.active;
+      if (isClampScroll(buf.viewportY, buf.baseY, el.scrollTop, el.scrollHeight, el.clientHeight)) {
+        viewport._ignoreNextScrollEvent = true;
+      }
+    },
+    { capture: true },
+  );
 }
