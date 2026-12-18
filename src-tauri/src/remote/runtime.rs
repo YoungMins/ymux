@@ -369,6 +369,7 @@ struct Snapshot {
     share_images: bool,
     accept_images: bool,
     accept_files: bool,
+    allow_manager: bool,
     set: PairedSet,
 }
 
@@ -784,6 +785,7 @@ impl Shared {
             share_chat: cfg.share_chat,
             share_images: cfg.share_images,
             accept_images,
+            allow_manager: cfg.allow_manager,
             set: self.paired(&cfg.devices),
             origin,
             token,
@@ -802,6 +804,7 @@ impl Shared {
             share_images,
             accept_images,
             accept_files,
+            allow_manager,
             set:
                 PairedSet {
                     usable: paired,
@@ -834,6 +837,7 @@ impl Shared {
             e.set_share_images(share_images);
             e.set_accept_images(accept_images);
             e.set_accept_files(accept_files);
+            e.set_allow_manager(allow_manager);
             e.set_devices(paired);
             e.set_unusable(unreadable);
             // A new engine knows no upload: whatever an older run left half
@@ -852,6 +856,7 @@ impl Shared {
             e.set_share_images(share_images);
             e.set_accept_images(accept_images);
             e.set_accept_files(accept_files);
+            e.set_allow_manager(allow_manager);
             e.set_devices(paired);
             e.set_unusable(unreadable);
         }
@@ -1177,6 +1182,7 @@ pub struct RemoteStatus {
     pub share_images: bool,
     pub accept_images: bool,
     pub accept_files: bool,
+    pub allow_manager: bool,
     /// The server's version from its `ready`, for display only; empty when it
     /// sent none, it was not valid, or the link is down. Never persisted.
     pub server_version: String,
@@ -1219,6 +1225,7 @@ fn status_of(sh: &Shared) -> RemoteStatus {
         share_images: cfg.share_images,
         accept_images: RemoteConfig::accepts(cfg.accept_images, cfg.accept_files).0,
         accept_files: cfg.accept_files,
+        allow_manager: cfg.allow_manager,
         server_version,
         devices: cfg
             .devices
@@ -1281,6 +1288,7 @@ pub fn remote_configure(
     share_images: bool,
     accept_images: bool,
     accept_files: bool,
+    allow_manager: bool,
 ) -> YmuxResult<RemoteStatus> {
     guard_local(&webview, &request, "remote_configure")?;
     let sh = &rt.shared;
@@ -1312,6 +1320,7 @@ pub fn remote_configure(
         r.share_images = share_images;
         r.accept_images = accept_images;
         r.accept_files = accept_files;
+        r.allow_manager = allow_manager;
     };
     // Settings changes and the worker's reads of the device set take turns
     // (see `devset.rs`). Pointing the link at another server makes the setup
@@ -1354,6 +1363,7 @@ pub fn remote_configure(
     if !accept_files {
         sh.with_engine(|e| e.set_accept_files(false));
     }
+    sh.with_engine(|e| e.set_allow_manager(allow_manager));
     sh.active.store(sh.allowed && enabled, Ordering::Relaxed);
     sh.wake();
     if server_changed && !server_url.trim().is_empty() {

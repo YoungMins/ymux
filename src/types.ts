@@ -447,6 +447,9 @@ export interface RemoteStatus {
   accept_images: boolean;
   /// ...and any file (`file`, which implies pictures); off by default.
   accept_files: boolean;
+  /// A device with the prompt capability may start the manager agent; off by
+  /// default (it runs with permission prompts off). Stopping always works.
+  allow_manager: boolean;
   /// The server's version from its `ready` (display only, never stored); "" when
   /// the server sent none or the link is down.
   server_version: string;
@@ -471,7 +474,16 @@ export interface RemotePairDecision {
   status: RemoteStatus;
 }
 
-export type RemoteOp = "list" | "peek" | "answer" | "form" | "fill" | "interrupt" | "prompt" | "link";
+export type RemoteOp =
+  | "list"
+  | "peek"
+  | "answer"
+  | "form"
+  | "fill"
+  | "interrupt"
+  | "prompt"
+  | "link"
+  | "manager";
 
 /// `manager://request` payload: one tool call from the manager agent. It is
 /// answered with `manager_reply({ id, data })`; `deadline_ms` is an epoch time.
@@ -495,7 +507,9 @@ export interface RemoteRequest {
   menu_id?: string;
   text?: string;
   /// `link`: start a chain with `text`, or stop the pane's chains.
-  action?: "start" | "stop" | "next" | "back";
+  action?: "start" | "stop" | "stop_all" | "next" | "back";
+  /// `manager` / `start`: resume the saved conversation, or begin a new one.
+  resume?: boolean;
   queue?: boolean;
   /// `prompt`: absolute paths of the pictures the phone attached, saved by the
   /// desktop itself (never a path the phone chose). Typed before the text.
@@ -506,6 +520,17 @@ export interface RemoteRequest {
   /// Epoch ms at which the backend answers the phone `timeout` and ignores a
   /// later reply: a `prompt` must not press Enter after it.
   deadline_ms?: number;
+}
+
+/// The manager agent as the phone sees it. llowed is not here: the backend
+/// adds its own switch, whatever a page says.
+export interface RemoteManagerState {
+  state: "off" | "starting" | "on" | "failed";
+  /// The manager's pane while it runs or starts; "" otherwise.
+  pane: string;
+  agent: "claude" | "codex";
+  /// Why a start failed (fixed words); "" unless ailed.
+  error: "" | "tracking" | "agent_missing" | "workspace_limit" | "other";
 }
 
 /// A pane as the protocol shows it (PROTOCOL.md 5.2).

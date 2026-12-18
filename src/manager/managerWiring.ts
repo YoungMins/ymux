@@ -53,9 +53,79 @@ export type StartResult =
   | { ok: true; pane: Uuid; workspace: number }
   /// Agent tracking is off: the caller offers to turn it on.
   | { ok: false; reason: "need-tracking" }
+  /// One is running or starting already (a second start never makes another).
+  | { ok: false; reason: "already" }
+  /// A Stop came in while this start ran: everything it made was undone.
+  | { ok: false; reason: "cancelled" }
   /// `kind` is the backend's error kind (`agent_missing`, ...) or a local one
   /// (`workspace_limit`, `quote`, `spawn`).
   | { ok: false; reason: "failed"; kind: string };
+
+// ---- the one run state --------------------------------------------------
+//
+// The PC's Manager view and a paired phone start and stop the same manager,
+// so the state lives here, once: `off` -> `starting` -> `on` | `failed`.
+// `phase` changes synchronously the moment a start or stop is asked for, so
+// a second start (the PC and a phone, or two phones) sees `starting` and is
+// answered `already` before anything is spawned. The work itself runs one
+// operation at a time (`lifecycle`), and a Stop bumps `generation`, which a
+// start in flight checks after every await and then undoes what it made.
+
+export type ManagerRunState = "off" | "starting" | "on" | "failed";
+/// The remote protocol's fixed words for why a start failed.
+export type ManagerRunError = "" | "tracking" | "agent_missing" | "workspace_limit" | "other";
+
+let phase: ManagerRunState = "off";
+let failedWith: ManagerRunError = "";
+let generation = 0;
+let lifecycle: Promise<unknown> = Promise.resolve();
+const runListeners = new Set<() => void>();
+
+/// The backend's error kind (or a local one) as the protocol's fixed word.
+export function errorWord(kind: string): ManagerRunError {
+  switch (kind) {
+    case "tracking_off":
+    case "need-tracking":
+      return "tracking";
+    case "agent_missing":
+      return "agent_missing";
+    case "workspace_limit":
+      return "workspace_limit";
+    default:
+      return "other";
+  }
+}
+
+export function managerRunState(): { state: ManagerRunState; error: ManagerRunError } {
+  return { state: phase, error: phase === "failed" ? failedWith : "" };
+}
+
+/// Called after every change of the run state (start asked, finished, failed,
+/// stopped, the pane closed). Returns the function that removes it.
+export function onManagerRunChange(cb: () => void): () => void {
+  runListeners.add(cb);
+  return () => void runListeners.delete(cb);
+}
+
+function setPhase(next: ManagerRunState, error: ManagerRunError = ""): void {
+  if (phase === next && failedWith === error) return;
+  phase = next;
+  failedWith = error;
+  for (const cb of [...runListeners]) {
+    try {
+      cb();
+    } catch (e) {
+      console.warn("manager run listener failed:", e);
+    }
+  }
+}
+
+/// Run `fn` after every earlier start or stop has settled.
+function enqueue<T>(fn: () => Promise<T>): Promise<T> {
+  const r = lifecycle.then(fn, fn);
+  lifecycle = r.catch(() => {});
+  return r;
+}
 
 /// The manager pane that runs now, for the closed-pane watch and Stop.
 let running: Uuid | null = null;
@@ -70,6 +140,27 @@ function terminalIds(manager: WorkspaceManager, wsId: number): Uuid[] {
   return ws ? panelSpecs(ws).filter((s) => s.pane_kind === "terminal").map((s) => s.id) : [];
 }
 
+export type StartBegin =
+  | { status: "already" }
+  | { status: "need-tracking" }
+  /// Asked: `done` settles when the run is up, failed or cancelled.
+  | { status: "starting"; done: Promise<StartResult> };
+
+/// Ask for a start. The answer to "is one running or starting" is made
+/// synchronously, here, so concurrent callers cannot both begin. Nothing
+/// switches the owner's view or takes focus, whoever asks.
+export function beginStart(manager: WorkspaceManager, opts: { resume: boolean }): StartBegin {
+  if (phase === "starting" || phase === "on") return { status: "already" };
+  // A start attempt clears an earlier failure.
+  if (!manager.agentTrackingOn()) {
+    setPhase("off");
+    return { status: "need-tracking" };
+  }
+  const gen = ++generation;
+  setPhase("starting");
+  return { status: "starting", done: enqueue(() => runStart(manager, opts, gen)) };
+}
+
 /// Start (or restart) the manager: its own workspace, one pane, the agent CLI
 /// typed as the pane's startup command. The owner's view is not
 /// switched: the workspace is built hidden (`spawnPanelIn`).
@@ -77,70 +168,130 @@ export async function startManager(
   manager: WorkspaceManager,
   opts: { resume: boolean },
 ): Promise<StartResult> {
-  const known = manager.managerWorkspaceId();
-  const exists = known > 0 && manager.workspaces.some((w) => w.id === known);
-  const plan = planStart({
-    workspaceId: known,
-    workspaceExists: exists,
-    existingPanes: exists ? terminalIds(manager, known) : [],
-    trackingOn: manager.agentTrackingOn(),
-  });
-  if (plan.action === "need-tracking") return { ok: false, reason: "need-tracking" };
+  const b = beginStart(manager, opts);
+  if (b.status === "already") return { ok: false, reason: "already" };
+  if (b.status === "need-tracking") return { ok: false, reason: "need-tracking" };
+  return b.done;
+}
 
-  let wsId = known;
-  if (!plan.reuseWorkspace) {
-    const id = await manager.createWorkspaceNamed(t("manager.title"));
-    if (id === null) return { ok: false, reason: "failed", kind: "workspace_limit" };
-    wsId = id;
-    manager.setManagerWorkspaceId(id);
-  }
-  // The Manager workspace never resumes agents by itself: Start does it.
-  manager.setAutoResume(wsId, false);
-  manager.keepLast(wsId);
-  running = null;
-  caps = new ManagerCaps();
-  manager.setManagerPane(null);
-  for (const id of plan.closePanes) await manager.closePanelById(id);
-
-  const spec = newPane(manager.defaultShell);
-  spec.title = t("manager.title");
-  let started: { argv: string[]; cwd: string };
-  try {
-    started = await managerApi.start(spec.id, opts.resume);
-  } catch (e) {
-    return { ok: false, reason: "failed", kind: errorKind(e) };
-  }
-  const line = quoteArgv(started.argv, manager.defaultShellFamily());
-  if (line === null) {
-    await managerApi.stop().catch(() => {});
-    return { ok: false, reason: "failed", kind: "quote" };
-  }
-  spec.cwd = started.cwd;
-  spec.startup_cmd = line;
-  manager.setManagerPane(spec.id);
-  const id = await manager.spawnPanelIn(wsId, spec);
-  if (id === null) {
+async function runStart(
+  manager: WorkspaceManager,
+  opts: { resume: boolean },
+  gen: number,
+): Promise<StartResult> {
+  const cancelled = (): boolean => gen !== generation;
+  let backendUp = false;
+  let made: Uuid | null = null;
+  /// Take back whatever this start made (a Stop came in meanwhile).
+  const undo = async (): Promise<StartResult> => {
+    running = null;
     manager.setManagerPane(null);
-    await managerApi.stop().catch(() => {});
-    return { ok: false, reason: "failed", kind: "spawn" };
+    if (backendUp) await managerApi.stop().catch((e) => console.warn("manager_stop failed:", e));
+    if (made) await manager.closePanelById(made).catch((e) => console.warn("manager pane close failed:", e));
+    return { ok: false, reason: "cancelled" };
+  };
+  const fail = (kind: string): StartResult => {
+    // A Stop already ended this run: it is off, not ailed.
+    if (cancelled()) return { ok: false, reason: "cancelled" };
+    setPhase("failed", errorWord(kind));
+    return { ok: false, reason: "failed", kind };
+  };
+
+  try {
+    if (cancelled()) return await undo();
+    const known = manager.managerWorkspaceId();
+    const exists = known > 0 && manager.workspaces.some((w) => w.id === known);
+    const plan = planStart({
+      workspaceId: known,
+      workspaceExists: exists,
+      existingPanes: exists ? terminalIds(manager, known) : [],
+      trackingOn: manager.agentTrackingOn(),
+    });
+    if (plan.action === "need-tracking") return fail("need-tracking");
+
+    let wsId = known;
+    if (!plan.reuseWorkspace) {
+      const id = await manager.createWorkspaceNamed(t("manager.title"));
+      if (id === null) return fail("workspace_limit");
+      wsId = id;
+      manager.setManagerWorkspaceId(id);
+    }
+    if (cancelled()) return await undo();
+    // The Manager workspace never resumes agents by itself: Start does it.
+    manager.setAutoResume(wsId, false);
+    manager.keepLast(wsId);
+    running = null;
+    caps = new ManagerCaps();
+    manager.setManagerPane(null);
+    for (const id of plan.closePanes) await manager.closePanelById(id);
+    if (cancelled()) return await undo();
+
+    const spec = newPane(manager.defaultShell);
+    spec.title = t("manager.title");
+    let started: { argv: string[]; cwd: string };
+    try {
+      started = await managerApi.start(spec.id, opts.resume);
+      backendUp = true;
+    } catch (e) {
+      if (cancelled()) return await undo();
+      return fail(errorKind(e));
+    }
+    if (cancelled()) return await undo();
+    const line = quoteArgv(started.argv, manager.defaultShellFamily());
+    if (line === null) {
+      await undo();
+      return fail("quote");
+    }
+    spec.cwd = started.cwd;
+    spec.startup_cmd = line;
+    manager.setManagerPane(spec.id);
+    made = spec.id;
+    const id = await manager.spawnPanelIn(wsId, spec);
+    if (id === null) {
+      made = null;
+      await undo();
+      return fail("spawn");
+    }
+    if (cancelled()) return await undo();
+    running = id;
+    // Typed already: a restored workspace must not run it again.
+    manager.forgetStartupCommand(id);
+    // Anything else terminal left here is a default shell the workspace made.
+    for (const other of terminalIds(manager, wsId)) if (other !== id) await manager.closePanelById(other);
+    if (cancelled()) return await undo();
+    setPhase("on");
+    return { ok: true, pane: id, workspace: wsId };
+  } catch (e) {
+    // Never leave a half-made run behind a thrown error.
+    console.warn("manager start failed:", e);
+    await undo();
+    return fail("other");
   }
-  running = id;
-  // Typed already: a restored workspace must not run it again.
-  manager.forgetStartupCommand(id);
-  // Anything else terminal left here is a default shell the workspace made.
-  for (const other of terminalIds(manager, wsId)) if (other !== id) await manager.closePanelById(other);
-  return { ok: true, pane: id, workspace: wsId };
 }
 
-/// Stop the manager and close its pane.
-export async function stopManager(manager: WorkspaceManager): Promise<void> {
-  const pane = running;
-  running = null;
-  manager.setManagerPane(null);
-  await managerApi.stop().catch((e) => console.warn("manager_stop failed:", e));
-  if (pane) await manager.closePanelById(pane).catch((e) => console.warn("manager pane close failed:", e));
+/// Ask for a stop. The state is `off` at once (and a start still running will
+/// undo itself); `done` settles when the server is stopped and the pane
+/// closed. `had` is whether a manager was running or starting.
+export function beginStop(manager: WorkspaceManager): { had: boolean; done: Promise<void> } {
+  const had = phase === "starting" || phase === "on";
+  generation++;
+  setPhase("off");
+  const done = enqueue(async () => {
+    const pane = running;
+    running = null;
+    manager.setManagerPane(null);
+    await managerApi.stop().catch((e) => console.warn("manager_stop failed:", e));
+    if (pane) await manager.closePanelById(pane).catch((e) => console.warn("manager pane close failed:", e));
+  });
+  return { had, done };
 }
 
+/// Stop the manager and close its pane (also cancels a start in flight).
+export async function stopManager(manager: WorkspaceManager): Promise<boolean> {
+  const s = beginStop(manager);
+  await s.done;
+  return s.had;
+}
 /// Listener for the tools and the watch on the manager's pane. Returns the
 /// function that removes both.
 export function startManagerWiring(manager: WorkspaceManager): () => void {
@@ -164,6 +315,7 @@ export function startManagerWiring(manager: WorkspaceManager): () => void {
       if (pane === null || host.isOpen(pane)) return;
       running = null;
       manager.setManagerPane(null);
+      if (phase === "on") setPhase("off");
       void managerApi.stop().catch((e) => console.warn("manager_stop failed:", e));
     }),
   );

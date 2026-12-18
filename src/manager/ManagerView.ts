@@ -9,7 +9,7 @@ import { onLangChange, t } from "../i18n/i18n";
 import type { WorkspaceManager } from "../workspace/WorkspaceManager";
 import { announce, clipForSpeech } from "../a11y/announcer";
 import { appendPage, emptyChat, newAssistantReplies, parseReply, type ChatReply, type ChatState, type Entry } from "./chatModel";
-import { startManager, stopManager } from "./managerWiring";
+import { managerRunState, onManagerRunChange, startManager, stopManager } from "./managerWiring";
 
 /// Never poll faster than this while visible and running.
 const POLL_MS = 1500;
@@ -69,7 +69,7 @@ export class ManagerView {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private polling = false;
   private loadingOlder = false;
-  private starting = false;
+  private lastRun = managerRunState().state;
   private startError = "";
   private disposed = false;
   private readonly offs: (() => void)[] = [];
@@ -160,6 +160,8 @@ export class ManagerView {
       composer,
     );
     this.offs.push(manager.onTreeChange(() => this.render()));
+    // A start or stop made elsewhere (a paired phone) shows here too.
+    this.offs.push(onManagerRunChange(() => this.onRunChange()));
     this.offs.push(onLangChange(() => this.translate()));
     this.translate();
   }
@@ -264,27 +266,36 @@ export class ManagerView {
   // ---- actions ----------------------------------------------------------
 
   private async start(resume: boolean): Promise<void> {
-    if (this.starting || this.running() || this.root === "") return;
-    this.starting = true;
+    if (managerRunState().state === "starting" || this.running() || this.root === "") return;
     this.startError = "";
     this.render();
     try {
-      const r = await startManager(this.manager, { resume });
-      if (!r.ok && r.reason === "failed") {
-        this.startError = r.kind === "agent_missing" ? t("manager.agentMissing") : t("manager.startFailed");
-        if (r.kind === "workspace_limit") this.startError = t("manager.workspaceFull");
-      }
-      this.state = emptyChat();
-      this.renderEntries();
+      // The outcome (up, or failed with a reason) comes back through
+      // `onRunChange`, the same way a start made from a phone does.
+      await startManager(this.manager, { resume });
     } finally {
-      this.starting = false;
       this.render();
       void this.poll();
     }
   }
 
+  /// The one run state changed (this view, or a paired phone, started or
+  /// stopped the manager).
+  private onRunChange(): void {
+    const now = managerRunState().state;
+    const was = this.lastRun;
+    this.lastRun = now;
+    if (now === "on" && was !== "on") {
+      // A new run: its conversation is not the one shown.
+      this.state = emptyChat();
+      this.renderEntries();
+    }
+    this.render();
+    if (now === "on") void this.poll();
+  }
+
   private async restartFresh(): Promise<void> {
-    if (this.starting) return;
+    if (managerRunState().state === "starting") return;
     await this.stop();
     await this.start(false);
   }
@@ -355,9 +366,18 @@ export class ManagerView {
     this.newBtn.hidden = !running;
     this.stopAllBtn.hidden = !running;
     this.termBtn.hidden = !running;
-    this.startBtn.disabled = this.starting || this.root === "";
+    const run = managerRunState();
+    this.startBtn.disabled = run.state === "starting" || this.root === "";
     this.banner.hidden = this.manager.agentTrackingOn();
-    this.note.textContent = this.root === "" ? t("manager.root.needed") : this.startError;
+    const failedMsg =
+      run.state !== "failed"
+        ? ""
+        : run.error === "agent_missing"
+          ? t("manager.agentMissing")
+          : run.error === "workspace_limit"
+            ? t("manager.workspaceFull")
+            : t("manager.startFailed");
+    this.note.textContent = this.root === "" ? t("manager.root.needed") : this.startError || failedMsg;
     this.note.hidden = this.note.textContent === "";
     this.rootMsg.hidden = this.rootMsg.textContent === "";
     this.sendMsg.hidden = this.sendMsg.textContent === "";

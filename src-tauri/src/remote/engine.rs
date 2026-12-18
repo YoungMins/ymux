@@ -23,8 +23,8 @@ use super::keys::{self, Keypair, LinkKey};
 use super::pairing::{Decided, Pairing, Verdict, MAX_DEVICES, TTL_S};
 use super::panes::{Throttle, Tracker};
 use super::proto::{
-    self, Cap, Code, LinkAction, Op, OpenBody, Request, ServerFrame, MAX_BODY, MAX_BODY_FILE,
-    VERSION,
+    self, Cap, Code, LinkAction, ManagerAction, Op, OpenBody, Pane, Request, ServerFrame, MAX_BODY,
+    MAX_BODY_FILE, VERSION,
 };
 use super::session::{Decision, Incoming, Opened, Sessions};
 use super::upload::{self, Answer as UpAnswer, Blob, Outcome, Part, Step, Uploads};
@@ -181,6 +181,16 @@ struct InFlight {
     files: Vec<String>,
     /// A `link` that asked to stop (its page answers are checked per action).
     link_stop: bool,
+    /// A `manager` command's action (its page answers are checked per action).
+    manager: Option<ManagerAction>,
+}
+
+impl InFlight {
+    /// The op word for the audit log: a manager command names its action.
+    fn audit_op(&self) -> &'static str {
+        self.manager
+            .map_or(self.op.as_str(), ManagerAction::audit_op)
+    }
 }
 
 pub struct Engine {
@@ -218,6 +228,13 @@ pub struct Engine {
     /// May they also see the pictures in them (`image`)? Off until the owner
     /// switches it on: a picture cannot be redacted.
     share_images: bool,
+    /// May a device start the manager agent? Off until the owner switches it
+    /// on; stopping is always allowed. Decided here, never by the page.
+    allow_manager: bool,
+    /// The last pane list and manager state (rebuilt, `allowed` unset) the
+    /// page published: kept so a change of the switch can be pushed.
+    last_panes: Option<Vec<Pane>>,
+    last_manager: Option<Value>,
     /// May a device with the `prompt` capability upload pictures for a prompt?
     /// Off until the owner switches it on.
     accept_images: bool,
@@ -364,6 +381,9 @@ impl Engine {
             notify_done: false,
             share_chat: true,
             share_images: false,
+            allow_manager: false,
+            last_panes: None,
+            last_manager: None,
             accept_images: false,
             uploads: Uploads::default(),
             upload_times: HashMap::new(),
@@ -406,6 +426,16 @@ impl Engine {
     /// off answers `{"result":"gone"}` without reading anything.
     pub fn set_share_images(&mut self, on: bool) {
         self.share_images = on;
+    }
+
+    /// Whether a device may start the manager agent (`manager` / `start`);
+    /// off answers `off` without asking the page. `manager.allowed` in the
+    /// pushes follows it.
+    pub fn set_allow_manager(&mut self, on: bool) {
+        if self.allow_manager != on {
+            self.allow_manager = on;
+            self.set_throttle();
+        }
     }
 
     /// Whether devices may upload pictures for a prompt. Off answers `off`,
@@ -1035,6 +1065,21 @@ impl Engine {
                     } => Some(text),
                     _ => None,
                 };
+                // The owner's switch is decided here, before the page is
+                // asked: the page can never answer `off`. Stopping always
+                // works. Counted like other repeatable rejections.
+                if matches!(
+                    request,
+                    Request::Manager {
+                        action: ManagerAction::Start { .. }
+                    }
+                ) && !self.allow_manager
+                {
+                    self.agg.note_op(now, device_id, "manager_start", "off");
+                    let body = proto::reply_ok(re, json!({"result": "off"}));
+                    self.emit(device_id, &body, Stamp::Session);
+                    return;
+                }
                 if let Some(text) = typed {
                     if clip::starts_with_bang(text) {
                         self.reject_note(now, device_id, "refused");
@@ -1172,6 +1217,10 @@ impl Engine {
                                 ..
                             }
                         ),
+                        manager: match request {
+                            Request::Manager { action } => Some(action),
+                            _ => None,
+                        },
                     },
                 );
                 // A conversation is read by the desktop itself; the page is
@@ -1297,6 +1346,7 @@ impl Engine {
                         images: Vec::new(),
                         files: Vec::new(),
                         link_stop: false,
+                        manager: None,
                     },
                 );
                 self.push(Out::Upload {
@@ -1418,6 +1468,7 @@ impl Engine {
                         images: Vec::new(),
                         files: Vec::new(),
                         link_stop: false,
+                        manager: None,
                     },
                 );
                 self.push(Out::FileFinish {
@@ -1780,6 +1831,10 @@ impl Engine {
         };
         let checked = if f.op == Op::Link {
             clip::link_reply(f.link_stop, data)
+        } else if let Some(action) = f.manager {
+            clip::manager_reply(action, data)
+        } else if f.op == Op::List {
+            clip::list_reply(data, self.allow_manager)
         } else {
             clip::reply_data(f.op, data)
         };
@@ -1813,7 +1868,7 @@ impl Engine {
             // are counted too, not one line each.
             self.agg.note_op(now, &f.device_id, f.op.as_str(), code);
         } else {
-            self.audit(now, &f.device_id, f.op.as_str(), &f.pane, code);
+            self.audit(now, &f.device_id, f.audit_op(), &f.pane, code);
         }
         self.reply_in_session(&f, &body, now);
     }
@@ -1842,7 +1897,7 @@ impl Engine {
                 self.audit(
                     now,
                     &f.device_id,
-                    f.op.as_str(),
+                    f.audit_op(),
                     &f.pane,
                     Code::Timeout.as_str(),
                 );
@@ -1865,10 +1920,13 @@ impl Engine {
         let Some(list) = self.throttle.take(now) else {
             return;
         };
-        let Ok(panes) = serde_json::from_str::<Value>(&list) else {
+        let Ok(mut pushed) = serde_json::from_str::<Value>(&list) else {
             return;
         };
-        let body = json!({"k": "panes", "panes": panes});
+        let mut body = json!({"k": "panes", "panes": pushed["panes"].take()});
+        if let Some(m) = pushed.get_mut("manager") {
+            body["manager"] = m.take();
+        }
         for id in self.sessions.device_ids() {
             self.emit(&id, &body, Stamp::Session);
         }
@@ -1893,10 +1951,27 @@ impl Engine {
         for n in notices {
             self.send(proto::notify_frame(n.kind, &n.title, &n.body, &n.pane));
         }
-        if let Ok(json) = serde_json::to_string(&list) {
-            self.throttle.set(json);
-        }
+        // The manager state rides along; an old page sends none (and an
+        // unusable one is dropped, as the contract says).
+        self.last_manager = v.get("manager").and_then(|m| clip::manager_state(m, false));
+        self.last_panes = Some(list);
+        self.set_throttle();
         self.flush_panes(now);
+    }
+
+    /// Queue the newest pane list and manager state for the next `panes`
+    /// push. `allowed` is always this desktop's own switch.
+    fn set_throttle(&mut self) {
+        let Some(list) = &self.last_panes else {
+            return;
+        };
+        let mut pushed = json!({ "panes": list });
+        if let Some(m) = &self.last_manager {
+            let mut m = m.clone();
+            m["allowed"] = Value::Bool(self.allow_manager);
+            pushed["manager"] = m;
+        }
+        self.throttle.set(pushed.to_string());
     }
 
     // -------------------------------------------------------------- pairing
@@ -3918,6 +3993,193 @@ mod tests {
         r.e.frontend_reply(request_id(&out), &json!({"result":"stopped"}), NOW + 1);
         let a = audits(&r.e.drain());
         assert_eq!((a[0].op, a[0].code, a[0].count), ("link", "ok", 1));
+    }
+
+    fn mgr_start(resume: bool) -> Value {
+        json!({"op":"manager","action":"start","resume":resume})
+    }
+
+    fn mgr_state_json(state: &str) -> Value {
+        json!({"state":state,"pane":"","agent":"claude","error":"","allowed":true})
+    }
+
+    #[test]
+    fn manager_start_needs_prompt_and_stop_needs_respond() {
+        for (cap, cmd, ok) in [
+            ("view", mgr_start(true), false),
+            ("respond", mgr_start(true), false),
+            ("prompt", mgr_start(true), true),
+            ("view", json!({"op":"manager","action":"stop"}), false),
+            ("respond", json!({"op":"manager","action":"stop"}), true),
+            ("view", json!({"op":"manager","action":"stop_all"}), false),
+            ("respond", json!({"op":"manager","action":"stop_all"}), true),
+        ] {
+            let mut r = Rig::new(cap);
+            r.e.set_allow_manager(true);
+            let out = r.cmd(cmd.clone(), NOW);
+            if ok {
+                assert!(has_request(&out), "{cap} {cmd}");
+            } else {
+                assert!(!has_request(&out), "{cap} {cmd}");
+                assert_eq!(r.opened(&out)[0]["code"], "forbidden", "{cap} {cmd}");
+            }
+        }
+    }
+
+    #[test]
+    fn manager_start_is_off_in_rust_without_asking_the_page() {
+        let mut r = Rig::new("prompt");
+        let out = r.cmd(mgr_start(false), NOW);
+        assert!(!has_request(&out));
+        assert_eq!(r.reply(&out)["data"], json!({"result":"off"}));
+        // Counted, not one audit line per try.
+        assert!(audits(&out).is_empty());
+        // Stopping works with the switch off.
+        let out = r.cmd(json!({"op":"manager","action":"stop"}), NOW + 1);
+        assert!(has_request(&out));
+        r.e.frontend_reply(request_id(&out), &json!({"result":"none"}), NOW + 2);
+        let d = r.e.drain();
+        assert_eq!(r.reply(&d)["data"], json!({"result":"none"}));
+        // Switch on: the page is asked, with the resume flag.
+        r.e.set_allow_manager(true);
+        let out = r.cmd(mgr_start(true), NOW + 3);
+        let payload = out
+            .iter()
+            .find_map(|o| match o {
+                Out::Request { payload, .. } => Some(payload.clone()),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(payload["op"], "manager");
+        assert_eq!(payload["action"], "start");
+        assert_eq!(payload["resume"], true);
+        // And off again: refused again.
+        r.e.frontend_reply(request_id(&out), &json!({"result":"starting"}), NOW + 4);
+        r.e.drain();
+        r.e.set_allow_manager(false);
+        let out = r.cmd(mgr_start(true), NOW + 5);
+        assert!(!has_request(&out));
+        assert_eq!(r.reply(&out)["data"], json!({"result":"off"}));
+    }
+
+    #[test]
+    fn the_page_cannot_answer_a_manager_command_wrongly() {
+        let mut r = Rig::new("prompt");
+        r.e.set_allow_manager(true);
+        let stop = json!({"op":"manager","action":"stop"});
+        for (cmd, wrong, right) in [
+            (mgr_start(true), "off", "starting"),
+            (mgr_start(true), "stopped", "already"),
+            (mgr_start(false), "none", "tracking"),
+            (stop.clone(), "off", "stopped"),
+            (stop.clone(), "starting", "none"),
+            (
+                json!({"op":"manager","action":"stop_all"}),
+                "tracking",
+                "stopped",
+            ),
+        ] {
+            let out = r.cmd(cmd.clone(), NOW);
+            r.e.frontend_reply(request_id(&out), &json!({"result": wrong}), NOW);
+            let d = r.e.drain();
+            assert_eq!(r.reply(&d)["code"], "internal", "{cmd} {wrong}");
+            let out = r.cmd(cmd.clone(), NOW);
+            r.e.frontend_reply(request_id(&out), &json!({"result": right}), NOW);
+            let d = r.e.drain();
+            assert_eq!(r.reply(&d)["data"], json!({"result": right}), "{cmd}");
+        }
+    }
+
+    #[test]
+    fn an_accepted_manager_write_has_its_own_audit_line() {
+        let mut r = Rig::new("prompt");
+        r.e.set_allow_manager(true);
+        for (cmd, reply, op) in [
+            (mgr_start(true), "starting", "manager_start"),
+            (
+                json!({"op":"manager","action":"stop"}),
+                "stopped",
+                "manager_stop",
+            ),
+            (
+                json!({"op":"manager","action":"stop_all"}),
+                "none",
+                "manager_stop_all",
+            ),
+        ] {
+            let out = r.cmd(cmd, NOW);
+            r.e.frontend_reply(request_id(&out), &json!({"result": reply}), NOW + 1);
+            let a = audits(&r.e.drain());
+            assert_eq!((a[0].op, a[0].code, a[0].count), (op, "ok", 1));
+            assert!(a[0].pane.is_empty());
+        }
+    }
+
+    #[test]
+    fn manager_command_with_extra_fields_is_a_bad_request() {
+        let mut r = Rig::new("prompt");
+        r.e.set_allow_manager(true);
+        for cmd in [
+            json!({"op":"manager","action":"start","resume":true,"pane":PANE}),
+            json!({"op":"manager","action":"start","resume":true,"agent":"codex"}),
+            json!({"op":"manager","action":"start"}),
+            json!({"op":"manager","action":"restart"}),
+            json!({"op":"manager","action":"stop","resume":false}),
+        ] {
+            let out = r.cmd(cmd.clone(), NOW);
+            assert!(!has_request(&out), "{cmd}");
+            assert_eq!(r.opened(&out)[0]["code"], "bad_request", "{cmd}");
+        }
+    }
+
+    #[test]
+    fn list_and_panes_carry_the_manager_with_the_desktops_own_switch() {
+        let mut r = Rig::new("view");
+        // The list reply: the page claims allowed:true, the switch says false.
+        let out = r.cmd(json!({"op":"list"}), NOW);
+        r.e.frontend_reply(
+            request_id(&out),
+            &json!({"panes":[],"manager": mgr_state_json("off")}),
+            NOW + 1,
+        );
+        let d = r.e.drain();
+        let b = r.reply(&d);
+        assert_eq!(b["data"]["manager"]["allowed"], false);
+        assert_eq!(b["data"]["manager"]["state"], "off");
+        // An old page sends none: none goes out.
+        let out = r.cmd(json!({"op":"list"}), NOW + 2);
+        r.e.frontend_reply(request_id(&out), &json!({"panes":[]}), NOW + 3);
+        let d = r.e.drain();
+        assert!(r.reply(&d)["data"].get("manager").is_none());
+        // The push carries it, and a change of the switch alone pushes again.
+        r.e.publish_panes(
+            &json!({"panes":[pane_json(PANE, "working")],"manager": mgr_state_json("starting")}),
+            NOW + 10_000,
+        );
+        let d = r.e.drain();
+        let b = r.reply(&d);
+        assert_eq!(b["k"], "panes");
+        assert_eq!(b["manager"]["state"], "starting");
+        assert_eq!(b["manager"]["allowed"], false);
+        r.e.set_allow_manager(true);
+        r.e.tick(NOW + 12_000);
+        let d = r.e.drain();
+        let b = r.reply(&d);
+        assert_eq!(b["manager"]["allowed"], true);
+        assert_eq!(b["panes"][0]["pane"], PANE);
+        // A state change alone is a push; a junk object drops it.
+        r.e.publish_panes(
+            &json!({"panes":[pane_json(PANE, "working")],"manager": mgr_state_json("on")}),
+            NOW + 14_000,
+        );
+        let d = r.e.drain();
+        assert_eq!(r.reply(&d)["manager"]["state"], "on");
+        r.e.publish_panes(
+            &json!({"panes":[pane_json(PANE, "working")],"manager": {"state":"weird"}}),
+            NOW + 16_000,
+        );
+        let d = r.e.drain();
+        assert!(r.reply(&d).get("manager").is_none());
     }
 
     #[test]

@@ -145,6 +145,7 @@ import { shouldFocusAfterSend } from "./backgroundSend";
 import { showToast, STICKY_TOAST } from "../ui/Toast";
 import type { RemoteHost } from "../remote/remoteOps";
 import { escapeManagerPane, type HostLink, type ManagerHost } from "../manager/managerOps";
+import { beginStart, beginStop, managerRunState } from "../manager/managerWiring";
 import { DIALOG_ROWS, DialogDebounce, screenShowsDialog } from "../remote/dialogState";
 import { answerNotesSubmit, buildPaneList, queuePhase, remotePhase, type RemoteListInput } from "../remote/remoteModel";
 import { StatusClock } from "../remote/statusClock";
@@ -2945,6 +2946,35 @@ export class WorkspaceManager {
         return r === "full" || r === "empty" ? "failed" : r;
       },
       linkStop: (id) => this.stopLinkChainsOf(id),
+      managerState: () => {
+        const run = managerRunState();
+        const up = run.state === "on" || run.state === "starting";
+        return {
+          state: run.state,
+          pane: up ? (this.managerPane ?? "") : "",
+          agent: this.managerAgentId() === "codex" ? "codex" : "claude",
+          error: run.error,
+        };
+      },
+      managerStart: (resume) => {
+        const b = beginStart(this, { resume });
+        if (b.status === "starting") {
+          // The outcome is the state's to report; never an unhandled rejection.
+          b.done.catch((e) => console.warn("manager start failed:", e));
+          return "starting";
+        }
+        return b.status === "already" ? "already" : "tracking";
+      },
+      managerStop: () => {
+        const s = beginStop(this);
+        s.done.catch((e) => console.warn("manager stop failed:", e));
+        return s.had ? "stopped" : "none";
+      },
+      managerStopAll: () => {
+        const up = managerRunState().state === "on";
+        this.interruptManager();
+        return up ? "stopped" : "none";
+      },
     };
   }
 

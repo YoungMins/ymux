@@ -16,6 +16,7 @@ import { showToast } from "../ui/Toast";
 import type { WorkspaceManager } from "../workspace/WorkspaceManager";
 import { bumpInput } from "./inputGen";
 import { askPairRequest, dismissPairRequest } from "./pairDialog";
+import { onManagerRunChange } from "../manager/managerWiring";
 import { handleRequest } from "./remoteOps";
 import { buildPaneList, shouldPublish } from "./remoteModel";
 import { createPublisher } from "./remotePublisher";
@@ -25,8 +26,8 @@ export function startRemote(manager: WorkspaceManager): () => void {
   let status: RemoteStatus | null = null;
 
   const publisher = createPublisher({
-    compute: () => buildPaneList(host.listInput()),
-    send: (panes) => remoteApi.publishPanes(panes),
+    compute: () => ({ panes: buildPaneList(host.listInput()), manager: host.managerState() }),
+    send: (p) => remoteApi.publishPanes(p.panes, p.manager),
     active: () => shouldPublish(status?.state),
   });
 
@@ -74,6 +75,8 @@ export function startRemote(manager: WorkspaceManager): () => void {
     // A chain started or stopped on the desktop, or a link added, removed or
     // toggled, changes a pane's `links`.
     manager.onLinksChange(onChange),
+    // The manager agent started, failed or stopped (here or from a phone).
+    onManagerRunChange(onChange),
   ];
   let disposed = false;
   const keep = (p: Promise<() => void>, what: string): void => {

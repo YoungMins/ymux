@@ -454,6 +454,8 @@ function fakeHost(opts: {
   kind?: string | null;
   linkStart?: "started" | "none" | "busy" | "failed";
   linkStop?: "stopped" | "none";
+  managerStart?: "starting" | "already" | "tracking";
+  managerStop?: "stopped" | "none";
 }): RemoteHost & { sent: string[]; enqueued: string[]; acked: string[]; linkCalls: string[] } {
   const linkCalls: string[] = [];
   const sent: string[] = [];
@@ -472,6 +474,19 @@ function fakeHost(opts: {
     linkStop: (id) => {
       linkCalls.push(`stop:${id}`);
       return opts.linkStop ?? "stopped";
+    },
+    managerState: () => ({ state: "off", pane: "", agent: "claude", error: "" }),
+    managerStart: (resume) => {
+      linkCalls.push(`manager-start:${resume}`);
+      return opts.managerStart ?? "starting";
+    },
+    managerStop: () => {
+      linkCalls.push("manager-stop");
+      return opts.managerStop ?? "stopped";
+    },
+    managerStopAll: () => {
+      linkCalls.push("manager-stop-all");
+      return "stopped";
     },
     answered: (id) => void acked.push(id),
     menus: opts.menus ?? new MenuIds(mint),
@@ -1054,6 +1069,40 @@ describe("publisher", () => {
     expect(r.sent).toHaveLength(2);
   });
 
+  it("publishes the manager state beside the panes: a change in it alone is sent", () => {
+    let fn: (() => void) | null = null;
+    const value = { panes: [row("idle")], manager: { state: "off" } };
+    const sent: (typeof value)[] = [];
+    const pub = createPublisher({
+      compute: () => value,
+      send: async (v) => void sent.push(JSON.parse(JSON.stringify(v))),
+      active: () => true,
+      setTimer: (f) => {
+        fn = f;
+        return 1;
+      },
+      clearTimer: () => {
+        fn = null;
+      },
+    });
+    const fire = (): void => {
+      const f = fn;
+      fn = null;
+      f?.();
+    };
+    pub.poke();
+    fire();
+    pub.poke();
+    fire();
+    expect(sent).toHaveLength(1);
+    value.manager = { state: "starting" };
+    pub.poke();
+    fire();
+    expect(sent).toHaveLength(2);
+    expect(sent[1].manager).toEqual({ state: "starting" });
+    expect(sent[1].panes).toEqual(sent[0].panes);
+  });
+
   it("sends nothing while inactive, and resends after invalidate", () => {
     const r = rig(false);
     r.set([row("idle")]);
@@ -1179,6 +1228,57 @@ describe("link", () => {
       },
     };
     expect(await L(host, { action: "start", text: "go" })).toEqual({ result: "failed" });
+  });
+});
+
+// ── manager ────────────────────────────────────────────────────────────────
+
+describe("manager", () => {
+  const M = (host: RemoteHost, r: Record<string, unknown>) => handleRequest(host, req({ op: "manager", ...r }));
+
+  it("starts through the host with the resume flag and passes its answer on", async () => {
+    for (const ans of ["starting", "already", "tracking"] as const) {
+      const host = fakeHost({ managerStart: ans });
+      expect(await M(host, { action: "start", resume: ans === "starting" })).toEqual({ result: ans });
+      expect(host.linkCalls).toEqual([`manager-start:${ans === "starting"}`]);
+    }
+  });
+
+  it("never starts without a boolean resume or with an unknown action", async () => {
+    const host = fakeHost({});
+    for (const r of [
+      { action: "start" },
+      { action: "start", resume: "true" },
+      { action: "start", resume: 1 },
+      { action: "restart", resume: true },
+      { action: undefined },
+    ]) {
+      expect(await M(host, r)).toEqual({ result: "failed" });
+    }
+    expect(host.linkCalls).toEqual([]);
+  });
+
+  it("stops and stops everything through the host", async () => {
+    const host = fakeHost({ managerStop: "none" });
+    expect(await M(host, { action: "stop" })).toEqual({ result: "none" });
+    expect(await M(host, { action: "stop_all" })).toEqual({ result: "stopped" });
+    expect(host.linkCalls).toEqual(["manager-stop", "manager-stop-all"]);
+  });
+
+  it("answers failed when the host throws", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const host = {
+      ...fakeHost({}),
+      managerStart: () => {
+        throw new Error("boom");
+      },
+    };
+    expect(await M(host, { action: "start", resume: true })).toEqual({ result: "failed" });
+  });
+
+  it("the list reply carries the manager state beside the panes", async () => {
+    const r = (await handleRequest(fakeHost({}), req({ op: "list" }))) as { manager: unknown };
+    expect(r.manager).toEqual({ state: "off", pane: "", agent: "claude", error: "" });
   });
 });
 

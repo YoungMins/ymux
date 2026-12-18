@@ -21,6 +21,7 @@ import type {
   RemotePairing,
   RemotePairDecision,
   RemotePairRequest,
+  RemoteManagerState,
   RemotePane,
   ManagerRequest,
   RemoteRequest,
@@ -825,6 +826,7 @@ export const remoteApi = {
     shareImages: boolean;
     acceptImages: boolean;
     acceptFiles: boolean;
+    allowManager: boolean;
   }): Promise<RemoteStatus> => call("remote_configure", c),
   /// Empty clears the stored token.
   setToken: (token: string): Promise<RemoteStatus> => call("remote_set_token", { token }),
@@ -842,7 +844,10 @@ export const remoteApi = {
   deviceRemove: (deviceId: string): Promise<RemoteStatus> => call("remote_device_remove", { deviceId }),
   /// Answer a `remote://request`. `data` is the protocol's reply data for the op.
   reply: (id: number, data: unknown): Promise<void> => call("remote_reply", { id, data }),
-  publishPanes: (panes: RemotePane[]): Promise<void> => call("remote_publish_panes", { panes }),
+  /// The pane list, with the manager state beside it (an older backend takes
+  /// the plain list only, so `manager` is left out when there is none).
+  publishPanes: (panes: RemotePane[], manager?: RemoteManagerState): Promise<void> =>
+    call("remote_publish_panes", { panes: manager ? { panes, manager } : panes }),
 };
 
 /// Manager agent (src-tauri manager module). `start` / `setRoot` keep the

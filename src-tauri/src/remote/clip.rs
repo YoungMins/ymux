@@ -8,7 +8,9 @@
 use serde_json::{json, Map, Value};
 
 use super::chat::pics::{self, IMAGE_MAX, PARTS_MAX, PART_BYTES, PER_ITEM};
-use super::proto::{is_menu_id, is_picture_id, is_uuid, Op, Pane, PaneLinks, LINES_MAX};
+use super::proto::{
+    is_menu_id, is_picture_id, is_uuid, ManagerAction, Op, Pane, PaneLinks, LINES_MAX,
+};
 use crate::activity::redact::{clip, redact};
 
 /// Longest screen line or question line sent out.
@@ -685,7 +687,7 @@ fn chat(data: &Value) -> Option<Value> {
 /// the answer does not fit the protocol.
 pub fn reply_data(op: Op, data: &Value) -> Option<Value> {
     match op {
-        Op::List => Some(json!({ "panes": panes(data.get("panes")?)? })),
+        Op::List => list_reply(data, false),
         Op::Peek => peek(data),
         Op::Chat => chat(data),
         Op::Image => image(data),
@@ -707,7 +709,61 @@ pub fn reply_data(op: Op, data: &Value) -> Option<Value> {
             data,
             &["started", "stopped", "none", "busy", "gone", "failed"],
         ),
+        // Both kinds of results; the engine uses `manager_reply`, which knows
+        // the action. `off` is Rust's own answer (the switch), never the page's.
+        Op::Manager => result(
+            data,
+            &["starting", "already", "tracking", "stopped", "none"],
+        ),
     }
+}
+
+/// The reply `data` for a `manager` op, checked against its action: a start
+/// is `starting` / `already` / `tracking`, a stop or stop-all `stopped` /
+/// `none`. `off` is never accepted from the page.
+pub fn manager_reply(action: ManagerAction, data: &Value) -> Option<Value> {
+    match action {
+        ManagerAction::Start { .. } => result(data, &["starting", "already", "tracking"]),
+        ManagerAction::Stop | ManagerAction::StopAll => result(data, &["stopped", "none"]),
+    }
+}
+
+/// A `list` reply: the panes, plus the `manager` sibling when the page sent a
+/// usable one. `allowed` is this desktop's own switch, whatever the page says.
+pub fn list_reply(data: &Value, allowed: bool) -> Option<Value> {
+    let mut out = json!({ "panes": panes(data.get("panes")?)? });
+    if let Some(m) = data.get("manager").and_then(|m| manager_state(m, allowed)) {
+        out["manager"] = m;
+    }
+    Some(out)
+}
+
+/// The `manager` state object, rebuilt field by field: unknown `state` or
+/// `agent` drops the object, an unknown `error` is `other`, `error` and `pane`
+/// are empty where the contract says so. `allowed` comes from the caller.
+pub fn manager_state(v: &Value, allowed: bool) -> Option<Value> {
+    let o = v.as_object()?;
+    let state = o
+        .get("state")?
+        .as_str()
+        .filter(|s| matches!(*s, "off" | "starting" | "on" | "failed"))?;
+    let agent = o
+        .get("agent")?
+        .as_str()
+        .filter(|a| matches!(*a, "claude" | "codex"))?;
+    let pane = match (state, o.get("pane").and_then(Value::as_str)) {
+        ("starting" | "on", Some(p)) if is_uuid(p) => p,
+        _ => "",
+    };
+    let error = match (state, o.get("error").and_then(Value::as_str)) {
+        ("failed", Some(e @ ("tracking" | "agent_missing" | "workspace_limit"))) => e,
+        ("failed", _) => "other",
+        _ => "",
+    };
+    Some(json!({
+        "state": state, "pane": pane, "agent": agent,
+        "allowed": allowed, "error": error,
+    }))
 }
 
 /// The reply `data` for a `link`, checked against its action: a start may
@@ -818,6 +874,101 @@ mod tests {
         for r in ["started", "busy", "refused", "sent"] {
             assert_eq!(ok(true, r), None, "stop {r}");
         }
+    }
+
+    #[test]
+    fn manager_replies_are_checked_by_action() {
+        let ok = |a, r: &str| manager_reply(a, &json!({"result": r, "x": 1}));
+        let start = ManagerAction::Start { resume: true };
+        for r in ["starting", "already", "tracking"] {
+            assert_eq!(ok(start, r), Some(json!({"result": r})), "start {r}");
+        }
+        for a in [ManagerAction::Stop, ManagerAction::StopAll] {
+            for r in ["stopped", "none"] {
+                assert_eq!(ok(a, r), Some(json!({"result": r})), "{a:?} {r}");
+            }
+        }
+        // `off` is the engine's alone; a result of the other action, or any
+        // word from another op, is not an answer.
+        for r in [
+            "off", "stopped", "none", "started", "refused", "sent", "failed",
+        ] {
+            assert_eq!(ok(start, r), None, "start {r}");
+        }
+        for a in [ManagerAction::Stop, ManagerAction::StopAll] {
+            for r in ["off", "starting", "already", "tracking", "failed", "gone"] {
+                assert_eq!(ok(a, r), None, "{a:?} {r}");
+            }
+        }
+        assert_eq!(manager_reply(start, &json!({})), None);
+        // The generic table is the union, and still has no `off`.
+        assert_eq!(reply_data(Op::Manager, &json!({"result": "off"})), None);
+    }
+
+    #[test]
+    fn manager_state_is_rebuilt_field_by_field() {
+        let mk = |s: &str, pane: &str, err: &str| {
+            json!({"state": s, "pane": pane, "agent": "codex", "error": err,
+                   "allowed": true, "cmd": "rm", "path": "C:/x"})
+        };
+        // `allowed` is the caller's, extras are dropped.
+        assert_eq!(
+            manager_state(&mk("on", P, ""), false),
+            Some(json!({"state":"on","pane":P,"agent":"codex","allowed":false,"error":""}))
+        );
+        assert_eq!(
+            manager_state(&mk("starting", "", ""), true).unwrap()["allowed"],
+            json!(true)
+        );
+        // A pane id only in starting / on, and only a real one.
+        assert_eq!(
+            manager_state(&mk("on", "nope", ""), true).unwrap()["pane"],
+            ""
+        );
+        assert_eq!(manager_state(&mk("off", P, ""), true).unwrap()["pane"], "");
+        assert_eq!(
+            manager_state(&mk("failed", P, "tracking"), true).unwrap()["pane"],
+            ""
+        );
+        // `error` only in failed; fixed words only.
+        for e in ["tracking", "agent_missing", "workspace_limit", "other"] {
+            assert_eq!(
+                manager_state(&mk("failed", "", e), true).unwrap()["error"],
+                e
+            );
+        }
+        for e in ["C:/secret/path", "boom", ""] {
+            assert_eq!(
+                manager_state(&mk("failed", "", e), true).unwrap()["error"],
+                "other"
+            );
+        }
+        assert_eq!(
+            manager_state(&mk("on", P, "tracking"), true).unwrap()["error"],
+            ""
+        );
+        // Unknown state / agent / shape drop the object.
+        assert_eq!(manager_state(&mk("paused", "", ""), true), None);
+        let mut m = mk("on", P, "");
+        m["agent"] = json!("gemini");
+        assert_eq!(manager_state(&m, true), None);
+        m.as_object_mut().unwrap().remove("agent");
+        assert_eq!(manager_state(&m, true), None);
+        assert_eq!(manager_state(&json!("on"), true), None);
+    }
+
+    #[test]
+    fn list_reply_carries_the_manager_only_when_usable() {
+        let m = json!({"state":"on","pane":P,"agent":"claude","error":"","allowed":false});
+        let r = list_reply(&json!({"panes": [], "manager": m}), true).unwrap();
+        assert_eq!(r["manager"]["allowed"], json!(true));
+        assert_eq!(r["manager"]["pane"], P);
+        let r = list_reply(&json!({"panes": [], "manager": {"state": "x"}}), true).unwrap();
+        assert!(r.get("manager").is_none());
+        let r = list_reply(&json!({"panes": []}), true).unwrap();
+        assert_eq!(r, json!({"panes": []}));
+        // An old page's array-less answer is still no answer.
+        assert_eq!(list_reply(&json!({"manager": m}), true), None);
     }
 
     #[test]

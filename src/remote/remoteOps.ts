@@ -18,7 +18,7 @@ import {
   type FillTarget,
 } from "../terminal/menuDetect";
 import type { AgentPhase } from "../workspace/promptQueue";
-import type { RemotePane, RemoteRequest, Uuid } from "../types";
+import type { RemoteManagerState, RemotePane, RemoteRequest, Uuid } from "../types";
 import { MenuIds, menuBlock, menuFingerprint, type Gens } from "./menuId";
 import {
   MAX_PROMPT_CHARS,
@@ -27,6 +27,8 @@ import {
   mapSendResult,
   type AnswerResult,
   type LinkResult,
+  type ManagerStartResult,
+  type ManagerStopResult,
   type PromptResult,
   type RemoteListInput,
 } from "./remoteModel";
@@ -93,6 +95,16 @@ export interface RemoteHost {
   linkStart(id: Uuid, text: string): "started" | "none" | "busy" | "gone" | "failed";
   /// Stop every chain the pane is in.
   linkStop(id: Uuid): "stopped" | "none" | "gone";
+  /// The manager agent's state as the phone sees it (its llowed is added
+  /// by the backend).
+  managerState(): RemoteManagerState;
+  /// Ask for a start and answer at once; the outcome arrives as the state.
+  /// Nothing is switched or focused.
+  managerStart(resume: boolean): ManagerStartResult;
+  /// Stop it (also a start still running); stopped when one was up or starting.
+  managerStop(): ManagerStopResult;
+  /// The PC's "Stop everything": every link chain, Escape to the manager.
+  managerStopAll(): ManagerStopResult;
 }
 
 export interface PeekReply {
@@ -113,8 +125,8 @@ export interface PeekReply {
 export const DEFAULT_PEEK_LINES = 80;
 export const MAX_PEEK_LINES = 200;
 
-export function list(host: RemoteHost): { panes: RemotePane[] } {
-  return { panes: buildPaneList(host.listInput()) };
+export function list(host: RemoteHost): { panes: RemotePane[]; manager: RemoteManagerState } {
+  return { panes: buildPaneList(host.listInput()), manager: host.managerState() };
 }
 
 /// What an id is bound to, read now: the menu block, the pane's input
@@ -451,6 +463,21 @@ export function link(
   return "failed";
 }
 
+/// Start or stop the manager agent. A start is answered at once (it takes
+/// longer than the backend's 5 s): starting and the result arrives as the
+/// manager state. The backend has already decided the owner's switch (off),
+/// which the page can never answer; a stop needs no switch.
+export function manager(
+  host: RemoteHost,
+  action: unknown,
+  resume: unknown,
+): { result: ManagerStartResult | ManagerStopResult | "failed" } {
+  if (action === "start" && typeof resume === "boolean") return { result: host.managerStart(resume) };
+  if (action === "stop") return { result: host.managerStop() };
+  if (action === "stop_all") return { result: host.managerStopAll() };
+  return { result: "failed" };
+}
+
 const FAILURE: Record<RemoteRequest["op"], unknown> = {
   list: { panes: [] },
   peek: { lines: [], menu: [], menu_id: "", question: [], blocked: null, status: "none" },
@@ -460,6 +487,7 @@ const FAILURE: Record<RemoteRequest["op"], unknown> = {
   interrupt: { result: "failed" },
   prompt: { result: "failed" },
   link: { result: "failed" },
+  manager: { result: "failed" },
 };
 
 /// The reply data for `req`. Never rejects.
@@ -510,6 +538,8 @@ export async function handleRequest(host: RemoteHost, req: RemoteRequest): Promi
             typeof req.deadline_ms === "number" ? req.deadline_ms : undefined,
           ),
         };
+      case "manager":
+        return manager(host, req.action, req.resume);
       default:
         return { result: "failed" };
     }

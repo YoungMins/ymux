@@ -7,6 +7,7 @@ const shared: boolean[] = [];
 const pictures: boolean[] = [];
 const uploads: boolean[] = [];
 const fileFlags: boolean[] = [];
+const managerFlags: boolean[] = [];
 let status: RemoteStatus;
 
 vi.mock("../ipc/bridge", () => ({
@@ -20,9 +21,11 @@ vi.mock("../ipc/bridge", () => ({
       shareImages: boolean;
       acceptImages: boolean;
       acceptFiles: boolean;
+      allowManager: boolean;
     }) => {
       calls.push(`configure:${c.serverUrl}`);
       fileFlags.push(c.acceptFiles);
+      managerFlags.push(c.allowManager);
       shared.push(c.shareChat);
       pictures.push(c.shareImages);
       uploads.push(c.acceptImages);
@@ -61,6 +64,7 @@ function base(over: Partial<RemoteStatus> = {}): RemoteStatus {
     share_images: false,
     accept_images: false,
     accept_files: false,
+    allow_manager: false,
     server_version: "",
     devices: [],
     pairing: null,
@@ -78,6 +82,7 @@ describe("Settings -> Remote server", () => {
     pictures.length = 0;
     uploads.length = 0;
     fileFlags.length = 0;
+    managerFlags.length = 0;
   });
 
   it("has one three-way choice for what a phone attaches: off by default, independent, applies at once", async () => {
@@ -110,6 +115,45 @@ describe("Settings -> Remote server", () => {
     expect(uploads).toEqual([true, true, false]);
     expect(fileFlags).toEqual([false, true, false]);
     stop();
+  });
+
+  it("has one switch for starting the manager from a phone: off by default, warns, applies at once", async () => {
+    status = base({ allow_manager: false });
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const stop = renderRemoteSection(host);
+    await tick();
+    const box = [...host.querySelectorAll("label")]
+      .find((l) => l.textContent === "Let a paired device start the manager agent")
+      ?.querySelector("input") as HTMLInputElement;
+    expect(box).toBeDefined();
+    expect(box.checked).toBe(false);
+    expect(host.textContent).toMatch(/permission prompts turned off/);
+    expect(host.textContent).toMatch(/allowed to send prompts/);
+    box.checked = true;
+    box.dispatchEvent(new Event("change"));
+    await tick();
+    await tick();
+    expect(managerFlags).toEqual([true]);
+    // The other switches keep sending their own values.
+    expect(uploads).toEqual([false]);
+    stop();
+  });
+
+  it("shows the saved manager switch", async () => {
+    for (const on of [true, false]) {
+      status = base({ allow_manager: on });
+      const host = document.createElement("div");
+      document.body.appendChild(host);
+      const stop = renderRemoteSection(host);
+      await tick();
+      const box = [...host.querySelectorAll("label")]
+        .find((l) => l.textContent === "Let a paired device start the manager agent")
+        ?.querySelector("input") as HTMLInputElement;
+      expect(box.checked).toBe(on);
+      stop();
+      host.remove();
+    }
   });
 
   it("shows the saved attachment mode: files imply pictures", async () => {

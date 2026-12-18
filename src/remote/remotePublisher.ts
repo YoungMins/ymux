@@ -5,9 +5,11 @@
 
 import type { RemotePane } from "../types";
 
-export interface PublisherDeps {
-  compute: () => RemotePane[];
-  send: (panes: RemotePane[]) => Promise<void>;
+export interface PublisherDeps<T = RemotePane[]> {
+  /// Whatever is published (the pane list, and beside it the manager state):
+  /// compared as JSON, so a change in any part is sent.
+  compute: () => T;
+  send: (value: T) => Promise<void>;
   /// False while the remote connection is off or unavailable: nothing is
   /// computed or sent.
   active: () => boolean;
@@ -30,7 +32,7 @@ export interface Publisher {
   dispose(): void;
 }
 
-export function createPublisher(deps: PublisherDeps): Publisher {
+export function createPublisher<T = RemotePane[]>(deps: PublisherDeps<T>): Publisher {
   const delay = deps.delayMs ?? PUBLISH_DEBOUNCE_MS;
   const setT = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
   const clearT = deps.clearTimer ?? ((t) => clearTimeout(t as ReturnType<typeof setTimeout>));
@@ -44,7 +46,7 @@ export function createPublisher(deps: PublisherDeps): Publisher {
     timer = null;
     if (disposed || !deps.active()) return;
     firedAt = now();
-    let panes: RemotePane[];
+    let panes: T;
     try {
       panes = deps.compute();
     } catch (e) {

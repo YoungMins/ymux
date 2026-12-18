@@ -771,8 +771,10 @@ option, step through an agent's question form (`form`), type its own answer into
 that form's free-text row (`fill`), send Escape and send a prompt, which, if the owner switched it on, may
 carry pictures the phone uploaded (`upload`) and, if the owner chose "Pictures
 and files", any file or video (`file`), and start (capability `prompt`)
-or stop (capability `respond`) a conversation between linked agents (`link`).
-That is all: there is no op for raw keys, new or closed panes, creating,
+or stop (capability `respond`) a conversation between linked agents (`link`),
+and, if the owner switched it on, start the manager agent (`manager`, rule 21).
+That is all: there is no op for raw keys, new or closed panes (the one
+exception is `manager`, which makes and closes the manager's own pane), creating,
 editing or deleting links, or reading files (the only file ops are
 `upload` of JPEG/PNG pictures and `file` of any other kind, both for a prompt
 and both only INTO the desktop; the only files ever read for a
@@ -843,7 +845,27 @@ conversation names, see the Pictures bullet), and an unknown op is
   (numbers and booleans only), rebuilt field by field in `clip::panes`. An
   accepted `link` is an individual audit line like the other writes. The phone
   needs an up-to-date yMux-Server web app to show the buttons.
-- **The relay is not trusted, even to read.** Every body between a paired
+- **`manager` starts or stops the manager agent (rule 21), nothing else.**
+  Fields: `action` = `start` (with a boolean `resume`; `false` = a new
+  conversation), `stop` or `stop_all`; any other field (`pane`, agent, folder,
+  command line) or a `resume` on another action is `bad_request`. Capability per
+  action: `start` = `prompt`, `stop` / `stop_all` = `respond`. `start` is gated
+  by `Config::remote.allow_manager` (default false, backend-owned like
+  `accept_images`: set only by `remote_configure`, never in
+  `merge_layouts_from`); off, the ENGINE answers `off` before the page is asked
+  and the page can never answer it (`clip::manager_reply`: start ->
+  `starting|already|tracking`, stop and stop_all -> `stopped|none`). Stopping
+  works with the switch off. The page answers `starting` at once (a start
+  outlasts the 5 s deadline) and the outcome arrives as the `manager` object
+  that `list` and every `panes` push carry beside `panes`:
+  `{state: off|starting|on|failed, pane, agent, allowed, error}`, rebuilt field
+  by field in `clip::manager_state` (unknown state or agent drops it; `error`
+  is only in `failed`, one of `tracking|agent_missing|workspace_limit|other`;
+  `allowed` is the engine's own switch, whatever the page sends). A change of
+  it, or of the switch, is a `panes` push. Audit: one individual line per
+  accepted write with the fixed op `manager_start|manager_stop|manager_stop_all`;
+  an `off` start is only counted. `stop_all` answers `stopped` when a manager
+  runs, `none` otherwise (it also ends link chains either way).- **The relay is not trusted, even to read.** Every body between a paired
   device and this desktop is sealed with that device's *link key* (AES-256-GCM,
   fresh random 96-bit nonce per message, the §1 additional-data strings,
   `keys::LinkKey`), so the server can neither read nor forge it. A plaintext
@@ -1407,6 +1429,17 @@ panels, links, `project_create`, recipes) over MCP. yMux calls no LLM API.
 Fully automatic by owner decision: no approval prompts. Code is
 `src-tauri/src/manager/` (page side `src/manager/`).
 
+- **A paired phone may start and stop it (rule 19, `manager` op).** Only with
+  the owner's `allow_manager` switch (start) and a device allowed to send
+  prompts; the manager runs with permission prompts off. One state
+  (`off|starting|on|failed`) and one start path live in `managerWiring.ts`,
+  shared by the Manager view and the phone: `beginStart` answers `already`
+  synchronously, so two starts never make two managers; work runs one
+  operation at a time and a Stop while starting makes the start undo what it
+  made (server stopped, pane closed). A phone start switches no view, takes no
+  focus and runs with the window in the tray; the Manager view follows
+  `onManagerRunChange`. The phone cannot choose the agent, work folder,
+  account or command line.
 - **Loopback MCP, token in the pane's env only.** `mcp_http` (pure std, not
   desktop-gated) is streamable HTTP with plain JSON replies and no sessions
   (stateless), `POST /mcp` on `127.0.0.1:0` (`hook_http::bind_loopback`), one

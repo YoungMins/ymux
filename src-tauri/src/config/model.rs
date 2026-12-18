@@ -251,6 +251,11 @@ pub struct RemoteConfig {
     /// (`file`, up to 200 MiB, videos included). OFF by default and implies
     /// `accept_images`: see [`RemoteConfig::accepts`].
     pub accept_files: bool,
+    /// A paired device with the `prompt` capability may start the manager agent
+    /// (`manager` / `start`). OFF by default: the manager runs with permission
+    /// prompts off. Stopping it always works. Backend-owned (set only by
+    /// `remote_configure`).
+    pub allow_manager: bool,
     /// The server accepted this desktop's key at least once.
     pub registered: bool,
     pub devices: Vec<RemoteDevice>,
@@ -269,6 +274,7 @@ impl Default for RemoteConfig {
             share_images: false,
             accept_images: false,
             accept_files: false,
+            allow_manager: false,
             registered: false,
             devices: Vec::new(),
         }
@@ -1792,6 +1798,7 @@ mod tests {
                 enabled: true,
                 server_url: "https://r.example".into(),
                 devices: vec![device.clone()],
+                allow_manager: false,
                 ..RemoteConfig::default()
             },
             ..Config::default()
@@ -1800,6 +1807,7 @@ mod tests {
         backend.merge_layouts_from(Config {
             remote: RemoteConfig {
                 enabled: false,
+                allow_manager: true,
                 server_url: "https://evil.example".into(),
                 devices: vec![RemoteDevice {
                     cap: "prompt".into(),
@@ -1810,6 +1818,8 @@ mod tests {
             ..Config::default()
         });
         assert!(backend.remote.enabled);
+        // The manager switch is the backend's: a stale save never turns it on.
+        assert!(!backend.remote.allow_manager);
         assert_eq!(backend.remote.server_url, "https://r.example");
         assert_eq!(backend.remote.devices, vec![device]);
         // And an empty one cannot enable it either.
@@ -1856,6 +1866,11 @@ mod tests {
         let files: Config =
             toml::from_str("version = 7\n[remote]\naccept_files = true\n").expect("parse");
         assert!(files.remote.accept_files);
+        // Starting the manager from a phone is off unless chosen.
+        assert!(!parsed.remote.allow_manager && !old.remote.allow_manager);
+        let mgr: Config =
+            toml::from_str("version = 7\n[remote]\nallow_manager = true\n").expect("parse");
+        assert!(mgr.remote.allow_manager);
         let config = Config {
             remote: RemoteConfig {
                 enabled: true,
@@ -1868,6 +1883,7 @@ mod tests {
                 share_images: true,
                 accept_images: true,
                 accept_files: true,
+                allow_manager: true,
                 registered: true,
                 devices: vec![
                     RemoteDevice {

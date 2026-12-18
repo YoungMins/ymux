@@ -142,6 +142,8 @@ pub enum Op {
     Prompt,
     /// Starts or stops agent-link conversations, carried out by the page.
     Link,
+    /// Starts or stops the manager agent, carried out by the page.
+    Manager,
 }
 
 impl Op {
@@ -159,6 +161,7 @@ impl Op {
             "file" => Some(Op::File),
             "prompt" => Some(Op::Prompt),
             "link" => Some(Op::Link),
+            "manager" => Some(Op::Manager),
             _ => None,
         }
     }
@@ -177,6 +180,7 @@ impl Op {
             Op::File => "file",
             Op::Prompt => "prompt",
             Op::Link => "link",
+            Op::Manager => "manager",
         }
     }
 
@@ -184,7 +188,7 @@ impl Op {
     pub fn needs(self) -> Cap {
         match self {
             Op::List | Op::Peek | Op::Chat | Op::Image => Cap::View,
-            Op::Answer | Op::Form | Op::Interrupt | Op::Link => Cap::Respond,
+            Op::Answer | Op::Form | Op::Interrupt | Op::Link | Op::Manager => Cap::Respond,
             Op::Upload | Op::File | Op::Prompt | Op::Fill => Cap::Prompt,
         }
     }
@@ -406,6 +410,32 @@ pub enum Request {
         pane: String,
         action: LinkAction,
     },
+    /// Start or stop the manager agent (no pane: there is only one).
+    Manager {
+        action: ManagerAction,
+    },
+}
+
+/// What a [`Request::Manager`] asks for. `resume: false` is a new conversation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ManagerAction {
+    Start {
+        resume: bool,
+    },
+    Stop,
+    /// The PC's "Stop everything": every link chain, Escape to the manager.
+    StopAll,
+}
+
+impl ManagerAction {
+    /// The audit word of the action (fixed, never from the wire).
+    pub fn audit_op(self) -> &'static str {
+        match self {
+            ManagerAction::Start { .. } => "manager_start",
+            ManagerAction::Stop => "manager_stop",
+            ManagerAction::StopAll => "manager_stop_all",
+        }
+    }
 }
 
 /// One validated part of a file: ids, `idx` < parts(`size`), `data` exactly
@@ -485,12 +515,16 @@ impl Request {
             Request::File { .. } => Op::File,
             Request::Prompt { .. } => Op::Prompt,
             Request::Link { .. } => Op::Link,
+            Request::Manager { .. } => Op::Manager,
         }
     }
 
     pub fn pane(&self) -> &str {
         match self {
-            Request::List | Request::Upload { .. } | Request::File { .. } => "",
+            Request::List
+            | Request::Upload { .. }
+            | Request::File { .. }
+            | Request::Manager { .. } => "",
             Request::Peek { pane, .. }
             | Request::Chat { pane, .. }
             | Request::Image { pane, .. }
@@ -510,6 +544,9 @@ impl Request {
             Request::Link {
                 action: LinkAction::Start { .. },
                 ..
+            }
+            | Request::Manager {
+                action: ManagerAction::Start { .. },
             } => Cap::Prompt,
             _ => self.op().needs(),
         }
@@ -565,6 +602,13 @@ impl Request {
                     json!({"id": id, "op": "link", "pane": pane, "action": "start", "text": text})
                 }
                 LinkAction::Stop => json!({"id": id, "op": "link", "pane": pane, "action": "stop"}),
+            },
+            Request::Manager { action } => match action {
+                ManagerAction::Start { resume } => {
+                    json!({"id": id, "op": "manager", "action": "start", "resume": resume})
+                }
+                ManagerAction::Stop => json!({"id": id, "op": "manager", "action": "stop"}),
+                ManagerAction::StopAll => json!({"id": id, "op": "manager", "action": "stop_all"}),
             },
         }
     }
@@ -933,6 +977,26 @@ pub fn parse_request(cmd: &Value) -> Result<Request, Code> {
                 pane: pane_field(cmd)?,
                 action,
             })
+        }
+        Op::Manager => {
+            // Exactly the contract's fields, nothing else: no pane, no agent,
+            // folder, account or command line can ride along.
+            if obj
+                .keys()
+                .any(|k| !matches!(k.as_str(), "op" | "action" | "resume"))
+            {
+                return Err(Code::BadRequest);
+            }
+            let resume = obj.get("resume");
+            let action = match (obj.get("action").and_then(Value::as_str), resume) {
+                (Some("start"), Some(Value::Bool(resume))) => {
+                    ManagerAction::Start { resume: *resume }
+                }
+                (Some("stop"), None) => ManagerAction::Stop,
+                (Some("stop_all"), None) => ManagerAction::StopAll,
+                _ => return Err(Code::BadRequest),
+            };
+            Ok(Request::Manager { action })
         }
     }
 }
@@ -1741,6 +1805,71 @@ mod tests {
         bad(c);
         bad(json!({"op":"file","cancel":true}));
         bad(json!({"op":"file","file":"short","cancel":true}));
+    }
+
+    #[test]
+    fn manager_parses_exactly_the_contract() {
+        assert_eq!(Op::parse("manager"), Some(Op::Manager));
+        assert_eq!(Op::Manager.as_str(), "manager");
+        assert_eq!(Op::Manager.needs(), Cap::Respond);
+        let start = |resume| json!({"op":"manager","action":"start","resume":resume});
+        let r = parse_request(&start(json!(false))).unwrap();
+        assert_eq!(
+            r,
+            Request::Manager {
+                action: ManagerAction::Start { resume: false }
+            }
+        );
+        assert_eq!(r.needs(), Cap::Prompt);
+        assert_eq!(r.pane(), "");
+        assert_eq!(
+            r.event(3),
+            json!({"id":3,"op":"manager","action":"start","resume":false})
+        );
+        let r = parse_request(&start(json!(true))).unwrap();
+        assert_eq!(
+            r.event(4),
+            json!({"id":4,"op":"manager","action":"start","resume":true})
+        );
+        for (a, want) in [
+            ("stop", ManagerAction::Stop),
+            ("stop_all", ManagerAction::StopAll),
+        ] {
+            let r = parse_request(&json!({"op":"manager","action":a})).unwrap();
+            assert_eq!(r, Request::Manager { action: want });
+            assert_eq!(r.needs(), Cap::Respond, "{a}");
+            assert_eq!(r.event(5), json!({"id":5,"op":"manager","action":a}));
+        }
+    }
+
+    #[test]
+    fn manager_refuses_anything_off_contract() {
+        let bad = |v: Value| assert_eq!(parse_request(&v), Err(Code::BadRequest), "{v}");
+        bad(json!({"op":"manager"}));
+        bad(json!({"op":"manager","action":"restart"}));
+        bad(json!({"op":"manager","action":7}));
+        // `resume` is required, boolean, and only on start.
+        bad(json!({"op":"manager","action":"start"}));
+        bad(json!({"op":"manager","action":"start","resume":null}));
+        bad(json!({"op":"manager","action":"start","resume":"true"}));
+        bad(json!({"op":"manager","action":"start","resume":1}));
+        bad(json!({"op":"manager","action":"stop","resume":false}));
+        bad(json!({"op":"manager","action":"stop_all","resume":true}));
+        // Nothing else is configurable from a phone.
+        for (k, v) in [
+            ("pane", json!(P)),
+            ("agent", json!("codex")),
+            ("work_root", json!("C:/")),
+            ("cmd", json!("rm -rf")),
+            ("text", json!("hi")),
+        ] {
+            let mut c = json!({"op":"manager","action":"start","resume":true});
+            c[k] = v.clone();
+            bad(c);
+            let mut c = json!({"op":"manager","action":"stop"});
+            c[k] = v;
+            bad(c);
+        }
     }
 
     #[test]

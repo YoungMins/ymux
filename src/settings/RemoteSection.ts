@@ -166,6 +166,17 @@ export function renderRemoteSection(host: HTMLElement): () => void {
   chatBlock.appendChild(note(t("settings.remote.acceptFilesHint")));
   host.appendChild(chatBlock);
 
+  // ── Manager agent ───────────────────────────────────────────────────
+  // A phone may start the manager only when the owner says so: it runs with
+  // permission prompts off. Stopping it never needs this.
+  const managerBlock = el("div", "act-block");
+  const allowManager = checkbox(t("settings.remote.allowManager"));
+  const managerChecks = el("div", "act-checks");
+  managerChecks.appendChild(allowManager.wrap);
+  managerBlock.appendChild(managerChecks);
+  managerBlock.appendChild(note(t("settings.remote.allowManagerHint")));
+  host.appendChild(managerBlock);
+
   // ── Devices ─────────────────────────────────────────────────────────
   const devBlock = el("div", "act-block");
   devBlock.appendChild(el("h4", "", t("settings.remote.devicesHeading")));
@@ -300,6 +311,7 @@ export function renderRemoteSection(host: HTMLElement): () => void {
     shareChat.box.checked = s.share_chat;
     shareImages.box.checked = s.share_images;
     shareImages.box.disabled = !s.share_chat;
+    allowManager.box.checked = s.allow_manager;
     acceptMode.value = s.accept_files ? "files" : s.accept_images ? "pictures" : "off";
     tokenNote.textContent = t(s.has_token ? "settings.remote.tokenSet" : "settings.remote.tokenNone");
     clearToken.hidden = !s.has_token;
@@ -330,9 +342,10 @@ export function renderRemoteSection(host: HTMLElement): () => void {
   }
 
   // ── Actions ─────────────────────────────────────────────────────────
-  const acceptFlags = (): { acceptImages: boolean; acceptFiles: boolean } => ({
+  const acceptFlags = (): { acceptImages: boolean; acceptFiles: boolean; allowManager: boolean } => ({
     acceptImages: acceptMode.value !== "off",
     acceptFiles: acceptMode.value === "files",
+    allowManager: allowManager.box.checked,
   });
   const configure = () =>
     remoteApi.configure({
@@ -413,6 +426,7 @@ export function renderRemoteSection(host: HTMLElement): () => void {
   shareChat.box.addEventListener("change", onNotify);
   shareImages.box.addEventListener("change", onNotify);
   acceptMode.addEventListener("change", onNotify);
+  allowManager.box.addEventListener("change", onNotify);
 
   pairBtn.addEventListener("click", () => {
     void (async () => {
