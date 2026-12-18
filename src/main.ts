@@ -115,12 +115,12 @@ async function main(): Promise<void> {
   );
 
   // System monitor status bar — sits at the bottom of #app.
-  void mountStatusBar(appMain).catch((e) =>
+  void mountStatusBar(appMain, manager).catch((e) =>
     console.warn("mountStatusBar failed:", e),
   );
 
   // Command palette (Ctrl+Shift+P)
-  mountCommandPalette(document.body, builtinCommands(manager));
+  mountCommandPalette(document.body, () => builtinCommands(manager));
 
   // Diff review overlay (palette "Review changes", Git pane button)
   mountDiffReview(document.body, manager);

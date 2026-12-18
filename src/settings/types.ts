@@ -35,9 +35,11 @@ export type ConfigPathKind = "theme" | "folder";
 export type SettingsSection =
   | "general"
   | "accounts"
+  | "security"
   | "canvas"
   | "activity"
   | "remote"
   | "syntax"
   | "shortcuts"
-  | "config";
+  | "config"
+  | "about";

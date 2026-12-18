@@ -63,8 +63,24 @@
   padding: 0;
 }
 
+/* Icon plus a visible label: a bare glyph does not say what the tab holds. */
 .side-panel__tab {
+  width: auto;
+  min-width: 0;
+  gap: var(--sp-1);
+  padding: 0 var(--sp-2);
+  font-size: var(--fs-sm);
   border-bottom: 2px solid transparent;
+}
+
+.side-panel__tab svg {
+  flex: none;
+}
+
+.side-panel__tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .side-panel__tab:hover,

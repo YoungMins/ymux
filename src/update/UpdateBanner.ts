@@ -3,19 +3,16 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import { api } from "../ipc/bridge";
 import { t, onLangChange } from "../i18n/i18n";
+import { setLatestUpdate, type UpdateInfo } from "./updateState";
 
 const UPDATE_EVENT = "app:update-available";
 const DISMISS_KEY = "ymux:update-dismissed-version";
 
-interface UpdateInfo {
-  version: string;
-  url: string;
-  notes: string;
-}
-
 export async function mountUpdateBanner(host: HTMLElement): Promise<UnlistenFn> {
   return listen<UpdateInfo>(UPDATE_EVENT, (event) => {
     const info = event.payload;
+    // Remembered even when the banner stays hidden: the status bar and About use it.
+    setLatestUpdate(info);
     try {
       const dismissed = localStorage.getItem(DISMISS_KEY);
       if (dismissed === info.version) return;

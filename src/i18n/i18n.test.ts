@@ -48,10 +48,15 @@ describe("i18n completeness (rule 7)", () => {
   it("defines every settings.activity key the section uses", async () => {
     const { readFileSync } = await import("node:fs");
     const { fileURLToPath } = await import("node:url");
-    const src = readFileSync(
-      fileURLToPath(new URL("../settings/ActivitySection.ts", import.meta.url)),
-      "utf8",
-    );
+    const src = [
+      "ActivitySection.ts",
+      "ActivityLogBlock.ts",
+      "SummarizerBlock.ts",
+      "WebhookBlock.ts",
+      "webhookView.ts",
+    ]
+      .map((f) => readFileSync(fileURLToPath(new URL(`../settings/${f}`, import.meta.url)), "utf8"))
+      .join("\n");
     const keys = [...src.matchAll(/t\("(settings\.activity\.[A-Za-z0-9_.]+)"\)/g)].map((m) => m[1]);
     expect(keys.length).toBeGreaterThan(50);
     expect(keys.filter((k) => t(k) === k)).toEqual([]);
@@ -123,7 +128,7 @@ describe("no hard-coded shortcuts in translations", () => {
     for (const p of ["palette.title", "settings.general.aboutText", "diff.binShort", "hotkey.", "a11y.live."]) {
       expect(translationGaps(p)).toEqual([]);
     }
-    expect(t("hotkey.title")).toBe("Pane settings");
+    expect(t("hotkey.title")).toBe("Panel settings");
     expect(t("launcher.button")).toBe("New panel: agent, terminal, files…");
   });
 
@@ -134,5 +139,40 @@ describe("no hard-coded shortcuts in translations", () => {
       const src = readFileSync(fileURLToPath(new URL(`./${f}`, import.meta.url)), "utf8");
       expect(src.match(/창/g)?.length ?? 0).toBe(0);
     }
+  });
+});
+
+describe("glossary: one word per concept", () => {
+  // A canvas item is a "panel" in every language; the old words must not come back.
+  const legacy: Record<string, RegExp> = {
+    en: /(?<![{\w])panes?(?![\w}])/i,
+    ko: /(?<![A-Za-z{])pane(?![A-Za-z}])|작업공간/i,
+    ja: /ペイン/,
+    zh: /窗格|代理/,
+    hi: /पेन|पैन(?!ल)/,
+    fr: /\bvolets?\b/i,
+    tr: /bölme/i,
+    de: /(?<![{\w])Panes?(?![\w}])/,
+    vi: /(?<![\p{L}])ô(?![\p{L}])|\bkhung\b|tác tử/iu,
+  };
+  const allowed = new Set(["image.fit", "settings.activity.apiKeyHint", "canvas.splitToggle", "settings.canvas.layoutSplit"]);
+
+  it("keeps the legacy words for a panel out of every translation", async () => {
+    const { keysWithPrefix, setLang, t } = await import("./i18n");
+    const hits: string[] = [];
+    for (const [lang, re] of Object.entries(legacy)) {
+      setLang(lang as never);
+      for (const key of keysWithPrefix("")) {
+        if (!allowed.has(key) && re.test(t(key))) hits.push(`${lang}:${key}`);
+      }
+    }
+    setLang("en");
+    expect(hits).toEqual([]);
+  });
+
+  it("names the new-panel group a panel in English", async () => {
+    const { setLang, t } = await import("./i18n");
+    setLang("en");
+    expect(t("launcher.panes")).toBe("Panels");
   });
 });

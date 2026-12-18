@@ -112,6 +112,9 @@ class SidePanel {
       tab.setAttribute("role", "tab");
       tab.setAttribute("aria-controls", `side-panel-view-${view}`);
       tab.innerHTML = ICONS[view];
+      const text = document.createElement("span");
+      text.className = "side-panel__tab-label";
+      tab.appendChild(text);
       tab.addEventListener("click", () => this.apply(nextDockState(this.state, view, false), true));
       this.tabs[view] = tab;
       tablist.appendChild(tab);
@@ -157,6 +160,8 @@ class SidePanel {
       for (const view of VIEWS) {
         const label = t(TITLE_KEYS[view]);
         this.tabs[view].title = label;
+        const text = this.tabs[view].querySelector(".side-panel__tab-label");
+        if (text) text.textContent = label;
         this.tabs[view].setAttribute("aria-label", label);
       }
       const close = t("usage.close");

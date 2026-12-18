@@ -89,3 +89,43 @@ describe("ContextMenu keyboard", () => {
     expect(picked).toEqual([]);
   });
 });
+
+describe("ContextMenu submenu", () => {
+  it("replaces the menu with the group's entries beside the row and runs a choice from it", () => {
+    document.body.innerHTML = "";
+    const picked: string[] = [];
+    showContextMenu(10, 10, [
+      { label: "Plain", onSelect: () => picked.push("plain") },
+      { label: "Group", submenu: [{ label: "Inner", onSelect: () => picked.push("inner") }] },
+    ]);
+    const group = items()[1];
+    expect(group.getAttribute("aria-haspopup")).toBe("menu");
+    group.click();
+    expect(items().map((i) => i.textContent)).toEqual(["Inner"]);
+    items()[0].click();
+    expect(picked).toEqual(["inner"]);
+    expect(document.querySelector(".context-menu")).toBeNull();
+  });
+
+  it("Escape and ArrowLeft go up one level at a time, then Escape closes and hands focus back", () => {
+    document.body.innerHTML = '<button id="op2">open</button>';
+    const op = document.getElementById("op2") as HTMLButtonElement;
+    op.focus();
+    showContextMenu(10, 10, [
+      { label: "Plain", onSelect: () => {} },
+      { label: "Group", submenu: [{ label: "Inner", onSelect: () => {} }] },
+    ]);
+    key("ArrowDown");
+    key("ArrowRight");
+    expect(items().map((i) => i.textContent)).toEqual(["Inner"]);
+    key("ArrowLeft");
+    expect(items().map((i) => i.textContent)).toEqual(["Plain", "Group"]);
+    expect(document.activeElement?.textContent).toBe("Group");
+    key("ArrowRight");
+    key("Escape");
+    expect(items().map((i) => i.textContent)).toEqual(["Plain", "Group"]);
+    key("Escape");
+    expect(document.querySelector(".context-menu")).toBeNull();
+    expect(document.activeElement).toBe(op);
+  });
+});
