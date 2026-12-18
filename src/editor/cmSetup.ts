@@ -33,7 +33,9 @@ import { highlightSelectionMatches, openSearchPanel, search } from "@codemirror/
 import { tags } from "@lezer/highlight";
 import type { SyntaxColors } from "../settings/types";
 import { editorKeymap } from "./editorKeymap";
-import { chromeSpec, syntaxRules } from "./theme";
+import { DEFAULT_SYNTAX, chromeSpec, syntaxRules } from "./theme";
+import { onAppearanceChange, resolvedAppearance, type Resolved } from "../appearance/appearance";
+import { syntaxFor } from "../appearance/palette";
 import { loadLanguage } from "./languages";
 import { cursorAfterReload, type LangId } from "./editorModel";
 
@@ -78,7 +80,7 @@ export interface EditorHandle {
 /// Colours beyond the 8 ytheme ones, for tags the mapping leaves out
 /// (markdown headings, links, markup tags). Derived from the same palette so
 /// a user's theme still reads as one.
-function extraStyles(s: SyntaxColors | null): Parameters<typeof HighlightStyle.define>[0] {
+function extraStyles(s: Partial<SyntaxColors> | null): Parameters<typeof HighlightStyle.define>[0] {
   const rules = syntaxRules(s);
   const color = (f: keyof SyntaxColors) => rules.find((r) => r.field === f)!.color;
   return [
@@ -99,14 +101,22 @@ export function createEditor(parent: HTMLElement, o: EditorHandleOptions): Edito
   const lang = new Compartment();
   const readOnly = new Compartment();
   const chrome = new Compartment();
+  const highlight = new Compartment();
   let fontSize = o.fontSize;
   let loadGen = 0;
   let scroll: ReturnType<EditorView["scrollSnapshot"]> | null = null;
 
-  const style = HighlightStyle.define([
-    ...syntaxRules(o.syntax).map((r) => ({ tag: r.tag as never, color: r.color })),
-    ...extraStyles(o.syntax),
-  ]);
+  // The user's own syntax colours are kept in every appearance; fields left at
+  // ytheme's default take a light counterpart in a light appearance.
+  const highlightFor = (r: Resolved): Extension => {
+    const colours = syntaxFor(o.syntax, DEFAULT_SYNTAX, r);
+    return syntaxHighlighting(
+      HighlightStyle.define([
+        ...syntaxRules(colours).map((rule) => ({ tag: rule.tag as never, color: rule.color })),
+        ...extraStyles(colours),
+      ]),
+    );
+  };
 
   const save = () => {
     o.onSave();
@@ -124,7 +134,7 @@ export function createEditor(parent: HTMLElement, o: EditorHandleOptions): Edito
       dropCursor(),
       EditorState.allowMultipleSelections.of(true),
       indentOnInput(),
-      syntaxHighlighting(style),
+      highlight.of(highlightFor(resolvedAppearance())),
       bracketMatching(),
       rectangularSelection(),
       crosshairCursor(),
@@ -137,7 +147,7 @@ export function createEditor(parent: HTMLElement, o: EditorHandleOptions): Edito
         autocorrect: "off",
         autocapitalize: "off",
       }),
-      chrome.of(EditorView.theme(chromeSpec(), { dark: true })),
+      chrome.of(EditorView.theme(chromeSpec(), { dark: resolvedAppearance() === "dark" })),
       readOnly.of(EditorState.readOnly.of(ro)),
       lang.of([]),
       EditorView.updateListener.of((u) => {
@@ -152,6 +162,14 @@ export function createEditor(parent: HTMLElement, o: EditorHandleOptions): Edito
     state: EditorState.create({ doc: "", extensions: extensions(false) }),
   });
   view.dom.style.setProperty("--cm-font", `${fontSize}px`);
+  const offAppearance = onAppearanceChange((r) =>
+    view.dispatch({
+      effects: [
+        highlight.reconfigure(highlightFor(r)),
+        chrome.reconfigure(EditorView.theme(chromeSpec(), { dark: r === "dark" })),
+      ],
+    }),
+  );
   // The scroll position is remembered from the user's own scrolling. A jump
   // to the very top with no input behind it is the re-parent reset (rule 14)
   // — the browser zeroes `scrollTop` when a panel is re-parented or hidden
@@ -220,6 +238,9 @@ export function createEditor(parent: HTMLElement, o: EditorHandleOptions): Edito
       view.requestMeasure();
       if (scroll) view.dispatch({ effects: scroll });
     },
-    destroy: () => view.destroy(),
+    destroy: () => {
+      offAppearance();
+      view.destroy();
+    },
   };
 }

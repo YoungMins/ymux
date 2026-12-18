@@ -178,6 +178,8 @@ export interface Config {
   canvas_grid_color?: string;
   /// Draw the panel drop shadow. Absent means true.
   canvas_shadow?: boolean;
+  /// Chrome appearance: "dark" (also "" / absent), "light" or "system".
+  appearance?: string;
   /// Layout mode of a workspace with no choice of its own: "canvas" (also "" / absent) or "split".
   default_layout_mode?: string;
   paste_image_retention_hours: number;

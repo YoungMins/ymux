@@ -3,6 +3,7 @@ import { activityStrings } from "./activityStrings";
 import { remoteStrings } from "./remoteStrings";
 import { quotaStrings } from "./quotaStrings";
 import { linkStrings } from "./linkStrings";
+import { appearanceStrings } from "./appearanceStrings";
 import { managerStrings } from "./managerStrings";
 import { canvasStrings } from "./canvasStrings";
 import { viewerStrings } from "./viewerStrings";
@@ -96,6 +97,7 @@ const strings: Translations = {
   ...remoteStrings,
   ...quotaStrings,
   ...linkStrings,
+  ...appearanceStrings,
   ...managerStrings,
   ...canvasStrings,
   ...viewerStrings,

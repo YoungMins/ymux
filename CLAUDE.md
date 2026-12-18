@@ -65,7 +65,7 @@ ymux/
 │   ├── platform.ts         # IS_MAC + Cmd/Ctrl modifier abstraction
 │   ├── style.css           # All CSS
 │   ├── types.ts            # TypeScript mirror of Rust models
-│   ├── i18n/               # 13-language translations: i18n.ts (t()), activityStrings.ts (Activity & notifications), tokenStrings.ts (Usage view) as per-language row tables
+│   ├── i18n/               # 13-language translations: i18n.ts (t()), activityStrings.ts (Activity & notifications), tokenStrings.ts (Usage view), appearanceStrings.ts (Appearance row) as per-language row tables
 │   ├── ipc/bridge.ts       # Tauri IPC wrappers
 │   ├── sidepanel/          # Right-side panel with a Files/Usage view switcher (SidePanel)
 │   ├── filedock/           # Side-panel state + cwd follow (dockModel, cwdFollow)
@@ -89,6 +89,7 @@ ymux/
 │   ├── remote/             # Remote server page side (rule 19): remoteModel (status/devices), remoteOps (executes the phone's list/peek/answer/interrupt/prompt against the panes), remotePublisher (pane snapshots + notify transitions to the backend), remoteWiring, pairDialog (check-number entry) + qr, menuId (menu id minting), inputGen (PTY write generation)
 │   ├── settings/           # Settings panel (⚙): general, accounts, activity & notifications (ActivitySection.ts: activity log / summarizer / webhooks), syntax colors, shortcuts (shortcutList.ts), config files
 │   ├── hotkey/             # HotKeyManager modal (⚙)
+│   ├── appearance/         # Light/dark/system chrome: appearance.ts (`applyAppearance` sets `<html data-theme>` from `Config::appearance`, mirrors it in localStorage, follows the OS while `system`; `onAppearanceChange`), palette.ts (pure: the xterm light preset applies ONLY to a pane with no `bg_color`; light syntax colours replace a field only where it still equals ytheme's default; theme.toml is never read or rewritten; user colours always win). `public/appearance-boot.js` is the blocking pre-paint script (appearanceBoot.test.ts keeps it in step). style.css's `:root[data-theme="light"]` block restates every colour token: add a colour token to `:root` and you MUST restate it there (tokens.test.ts checks completeness and washes, contrast.test.ts 4.5:1 text and 3:1 indicators in both sets). `settings/appearanceRow.ts` is the Settings row
 │   ├── statusbar/          # System monitor status bar
 │   ├── accounts/           # Account profiles UI side: accountModel (effective account, pure), badge (title-row account dot), createAccount (name-only managed account)
 │   ├── autocontinue/       # Auto-continue mirror of the backend's per-pane state (model: panes + answer log; control: setAutoContinue)

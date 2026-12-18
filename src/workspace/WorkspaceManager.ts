@@ -167,6 +167,7 @@ import { agyTurnEnded, claudeTurnEnds, codexTurnEnded } from "../canvas/turnEnd"
 import { CodexTurnGate } from "../canvas/codexTurns";
 import { accountRestartCommand, agentCommand, launchableAgents, switchAccountCommand } from "./agentLaunch";
 import { handoffStep, type Handoff } from "./handoff";
+import { applyAppearance, normalizeAppearance, type Appearance } from "../appearance/appearance";
 
 export type LinkStartResult = "started" | "none" | "busy" | "gone" | "full" | "empty";
 
@@ -2758,6 +2759,18 @@ export class WorkspaceManager {
     Object.assign(this.config, patch);
     this.persistDebounced();
     for (const canvas of this.canvases.values()) canvas.refreshSurface();
+  }
+
+  /// Settings -> General -> Appearance: saved, then applied live (terminals,
+  /// editors and canvases follow through onAppearanceChange).
+  setAppearance(value: Appearance): void {
+    this.config.appearance = value;
+    this.persistDebounced();
+    applyAppearance(value);
+  }
+
+  get appearance(): Appearance {
+    return normalizeAppearance(this.config.appearance);
   }
 
   /// Layout mode of workspaces with no choice of their own (Settings -> Canvas).

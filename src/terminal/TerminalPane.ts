@@ -21,6 +21,8 @@ import { registerResubscriber, reportWriteFailure } from "../ipc/ipcFallback";
 import { HotKeyBar } from "./HotKeyBar";
 import { arrowKeyBytes } from "./arrowKey";
 import { t, onLangChange } from "../i18n/i18n";
+import { onAppearanceChange, resolvedAppearance } from "../appearance/appearance";
+import { terminalTheme } from "../appearance/palette";
 import { PaneStatusMachine, type PaneStatus } from "./paneStatus";
 import {
   restoreScrollGuard,
@@ -282,6 +284,7 @@ export class TerminalPane implements Pane {
   /// re-saves and can't compound its own history across restarts.
   private hadUserActivity = false;
   private cleanupLang: () => void = () => {};
+  private cleanupAppearance: () => void = () => {};
   private statusMachine = new PaneStatusMachine(
     (s) => this.opts.onStatusChange?.(s),
     undefined,
@@ -356,7 +359,6 @@ export class TerminalPane implements Pane {
 
     this.buildChrome();
 
-    const bgColor = opts.spec.bg_color || "#0b0f14";
     this.term = new Terminal({
       allowProposedApi: true,
       cursorBlink: true,
@@ -368,19 +370,7 @@ export class TerminalPane implements Pane {
       // don't overflow into the next cell and leave ghost remnants
       // after a redraw. Requires a non-DOM renderer (Canvas below).
       rescaleOverlappingGlyphs: true,
-      theme: {
-        background: bgColor,
-        foreground: "#d6deeb",
-        cursor: "#7fdbca",
-        black: "#000000",
-        red: "#ef6b73",
-        green: "#8ae234",
-        yellow: "#f3d64e",
-        blue: "#7aa6da",
-        magenta: "#c397d8",
-        cyan: "#70c0ba",
-        white: "#eaeaea",
-      },
+      theme: terminalTheme(opts.spec.bg_color, resolvedAppearance()),
     });
 
     this.fit = new FitAddon();
@@ -621,6 +611,7 @@ export class TerminalPane implements Pane {
     this.element.addEventListener("pointerdown", () => this.focus());
 
     this.cleanupLang = onLangChange(() => this.updateLang());
+    this.cleanupAppearance = onAppearanceChange(() => this.applyPalette());
   }
 
   private updateLang(): void {
@@ -1543,10 +1534,16 @@ export class TerminalPane implements Pane {
   }
 
   setBgColor(color: string | null): void {
-    const bg = color || "#0b0f14";
     this.spec = { ...this.spec, bg_color: color ?? "" };
-    this.term.options.theme = { ...this.term.options.theme, background: bg };
-    this.element.style.background = bg;
+    this.applyPalette();
+  }
+
+  /// Paint the terminal for the current appearance. A pane with its own
+  /// background colour keeps it (and the dark palette); a default pane takes
+  /// the light preset in a light appearance (appearance/palette.ts).
+  private applyPalette(): void {
+    this.term.options.theme = terminalTheme(this.spec.bg_color, resolvedAppearance());
+    this.element.style.background = this.spec.bg_color || "";
   }
 
   /// Write a hotkey list edited elsewhere back into this pane's own spec
@@ -2102,6 +2099,7 @@ export class TerminalPane implements Pane {
   dispose(permanent = false): void {
     this.disposed = true;
     this.cleanupLang();
+    this.cleanupAppearance();
     this.cancelPendingPrompt();
     for (const done of [...this.promptWaiters]) done();
     this.hotkeyBar?.dispose();

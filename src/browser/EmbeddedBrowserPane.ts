@@ -104,7 +104,7 @@ export class EmbeddedBrowserPane implements Pane {
     this.placeholder.style.flex = "1 1 auto";
     this.placeholder.style.minHeight = "0";
     this.placeholder.style.minWidth = "0";
-    this.placeholder.style.background = "#1a2230";
+    this.placeholder.style.background = "var(--bg-hover)";
     this.placeholder.style.position = "relative";
     // Let pointer events pass through to the embedded browser webview below.
     // Without this the main WebView2 HTML intercepts all clicks in this area

@@ -16,6 +16,7 @@ import type { Pane } from "../layout/Pane";
 import { Minimap } from "./Minimap";
 import { viewCenteredOn } from "./minimapModel";
 import { applyCanvasSurface, type CanvasSettings } from "./surface";
+import { onAppearanceChange } from "../appearance/appearance";
 import { ALIGN_ACTIONS, alignMinCount, moveGroup, runAlign, type AlignAction } from "./align";
 import {
   FALLBACK_AREA, bringIntoView, browserLive, browserPageZoom, ensureVisible as ensureVisibleView, gridOffset, insideAreaAvoiding, isCard, isFullZoom,
@@ -231,6 +232,8 @@ export class WorkspaceCanvas {
     }
     this.applyViewVars();
     this.refreshSurface();
+    // The automatic surface follows the chrome's --bg, which a new appearance changes.
+    this.cleanups.push(onAppearanceChange(() => this.refreshSurface()));
     this.minimap = new Minimap(this, host);
     this.applyMode();
   }

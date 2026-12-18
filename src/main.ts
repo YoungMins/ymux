@@ -30,6 +30,7 @@ import { isModalOverlayOpen } from "./ui/modalOpen";
 import { mountSidePanel, toggleFileDock } from "./sidepanel/SidePanel";
 import { runQuitGuard } from "./tray/quitGuard";
 import { flushAllScrollback } from "./terminal/scrollbackRegistry";
+import { applyAppearance } from "./appearance/appearance";
 
 startIpcFallbackWatch();
 
@@ -40,6 +41,8 @@ async function main(): Promise<void> {
   if (!app) throw new Error("#app mount point missing");
 
   const bootstrap = await api.loadBootstrap();
+  // Before any pane is built: terminals pick their palette from it.
+  applyAppearance(bootstrap.config.appearance);
   if (bootstrap.shells.length === 0) {
     const warn = document.createElement("div");
     warn.textContent = t("app.noShells");

@@ -89,6 +89,11 @@ pub struct Config {
     /// Draw the drop shadow under canvas panels.
     #[serde(default = "default_true")]
     pub canvas_shadow: bool,
+    /// Chrome appearance: "dark" (empty reads as dark), "light" or "system".
+    /// A `String` (rule 3). User setting, copied in `merge_layouts_from`;
+    /// additive, no `CONFIG_VERSION` bump. Applied by the page (`src/appearance/`).
+    #[serde(default)]
+    pub appearance: String,
     /// Layout mode a workspace follows when its own `layout_mode` is empty:
     /// `"canvas"` (default; empty reads as canvas) or `"split"`. A `String`
     /// (rule 3). User setting, copied in `merge_layouts_from`; additive, no
@@ -414,6 +419,7 @@ impl Default for Config {
             canvas_grid: true,
             canvas_grid_color: String::new(),
             canvas_shadow: true,
+            appearance: String::new(),
             default_layout_mode: String::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
@@ -531,6 +537,7 @@ impl Config {
         self.canvas_grid = incoming.canvas_grid;
         self.canvas_grid_color = incoming.canvas_grid_color;
         self.canvas_shadow = incoming.canvas_shadow;
+        self.appearance = incoming.appearance;
         self.default_layout_mode = incoming.default_layout_mode;
         self.paste_image_retention_hours = incoming.paste_image_retention_hours;
         self.worktree_base_dir = incoming.worktree_base_dir;
@@ -1374,6 +1381,23 @@ mod tests {
     }
 
     #[test]
+    fn appearance_defaults_empty_roundtrips_and_merges() {
+        let parsed: Config = toml::from_str("").unwrap();
+        assert!(parsed.appearance.is_empty());
+        let cfg = Config {
+            appearance: "light".into(),
+            ..Config::default()
+        };
+        let loaded: Config = toml::from_str(&toml::to_string_pretty(&cfg).unwrap()).unwrap();
+        assert_eq!(loaded.appearance, "light");
+        let mut backend = Config::default();
+        backend.merge_layouts_from(cfg);
+        assert_eq!(backend.appearance, "light");
+        backend.merge_layouts_from(Config::default());
+        assert!(backend.appearance.is_empty());
+    }
+
+    #[test]
     fn merge_layouts_carries_canvas_minimap() {
         let mut backend = Config::default();
         assert!(backend.canvas_minimap);
@@ -1938,6 +1962,7 @@ mod tests {
             canvas_grid: true,
             canvas_grid_color: String::new(),
             canvas_shadow: true,
+            appearance: String::new(),
             default_layout_mode: String::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
@@ -1966,6 +1991,7 @@ mod tests {
             canvas_grid: true,
             canvas_grid_color: String::new(),
             canvas_shadow: true,
+            appearance: String::new(),
             default_layout_mode: String::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
@@ -2060,6 +2086,7 @@ mod tests {
             canvas_grid: true,
             canvas_grid_color: String::new(),
             canvas_shadow: true,
+            appearance: String::new(),
             default_layout_mode: String::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
@@ -2108,6 +2135,7 @@ mod tests {
             canvas_grid: true,
             canvas_grid_color: String::new(),
             canvas_shadow: true,
+            appearance: String::new(),
             default_layout_mode: String::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
@@ -2259,6 +2287,7 @@ shell = "PowerShell 7"
             canvas_grid: true,
             canvas_grid_color: String::new(),
             canvas_shadow: true,
+            appearance: String::new(),
             default_layout_mode: String::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
@@ -2304,6 +2333,7 @@ shell = "PowerShell 7"
             canvas_grid: true,
             canvas_grid_color: String::new(),
             canvas_shadow: true,
+            appearance: String::new(),
             default_layout_mode: String::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
@@ -2397,6 +2427,7 @@ shell = "PowerShell 7"
             canvas_grid: true,
             canvas_grid_color: String::new(),
             canvas_shadow: true,
+            appearance: String::new(),
             default_layout_mode: String::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
@@ -2874,6 +2905,7 @@ shell = "PowerShell 7"
             canvas_grid: true,
             canvas_grid_color: String::new(),
             canvas_shadow: true,
+            appearance: String::new(),
             default_layout_mode: String::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
