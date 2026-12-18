@@ -1115,9 +1115,7 @@ body,
 /* ── Update banner ────────────────────────────────────────────────────────── */
 
 .update-banner {
-  position: fixed;
-  bottom: 34px;
-  right: 12px;
+  pointer-events: auto;
   background: var(--bg-alt);
   border: 1px solid var(--accent);
   border-radius: var(--r-md);
@@ -1128,7 +1126,6 @@ body,
   align-items: center;
   gap: 10px;
   box-shadow: var(--shadow-pop);
-  z-index: var(--z-banner);
 }
 
 .update-banner__link {
@@ -1156,20 +1153,37 @@ body,
   color: var(--accent);
 }
 
-/* ── Feedback banner (rate / star) ────────────────────────────────────────── */
-/* Docked bottom-centre, with its width capped so it clears the canvas
-   minimap and toolbar (bottom-right, 188px wide) and the update banner
-   (bottom-right). In windows too narrow for that it moves to the top-right
-   under the top bar. It wraps its text and buttons. */
+/* ── Banner stack + feedback banner (rate / star) ─────────────────────────── */
+/* The stack is anchored top-centre in the central area, so it clears the
+   minimap, canvas toolbar and bottom hint bar whatever the side panels do.
+   Only the banners take pointer events, not the empty stack. */
 
-.feedback-banner {
-  position: fixed;
-  bottom: 34px;
+.workspace-stage {
+  position: relative;
+  flex: 1 1 auto;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+.banner-stack {
+  position: absolute;
+  top: 8px;
   left: 50%;
   transform: translateX(-50%);
-  box-sizing: border-box;
   width: max-content;
-  max-width: min(520px, max(240px, calc(100vw - 640px)));
+  max-width: min(520px, calc(100% - 24px));
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  pointer-events: none;
+  z-index: var(--z-banner);
+}
+
+.feedback-banner {
+  pointer-events: auto;
+  box-sizing: border-box;
   background: var(--bg-alt);
   border: 1px solid var(--accent);
   border-radius: var(--r-md);
@@ -1180,18 +1194,7 @@ body,
   flex-direction: column;
   gap: 8px;
   box-shadow: var(--shadow-pop);
-  z-index: var(--z-banner);
-}
-
-@media (max-width: 900px) {
-  .feedback-banner {
-    bottom: auto;
-    top: 48px;
-    left: auto;
-    right: 12px;
-    transform: none;
-    max-width: calc(100vw - 24px);
-  }
+  position: relative;
 }
 .feedback-banner__text {
   overflow-wrap: anywhere;

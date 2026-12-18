@@ -24,6 +24,8 @@ pub const MIN_DAYS: u32 = 5;
 pub const MIN_UPTIME_MS: i64 = 5 * 60 * 1000;
 /// "Later" asks again after this long.
 pub const LATER_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+/// A stored day further ahead of today than this is forgotten.
+pub const FUTURE_SLACK_DAYS: i64 = 2;
 /// At most this many asks, ever.
 pub const MAX_ASKS: u32 = 2;
 
@@ -90,16 +92,18 @@ pub struct State {
 
 impl State {
     /// Count `day` (local day number) as a day of use. Only a day later than
-    /// the latest counted one counts. A stored `last_day` in the future (a
-    /// clock that was wrong once) is treated as unknown: today is stored
-    /// without counting an extra day. Returns whether the state changed.
+    /// the latest counted one counts. A stored `last_day` more than
+    /// `FUTURE_SLACK_DAYS` in the future (a clock that was wrong once) is
+    /// treated as unknown: today is stored without counting an extra day. Returns whether the state changed.
     pub fn note_day(&mut self, day: i64) -> bool {
         if self.days_used == 0 || day > self.last_day {
             self.days_used = self.days_used.saturating_add(1);
             self.last_day = day;
             return true;
         }
-        if day < self.last_day {
+        // More than two days ahead of today: a wrong clock once. A smaller
+        // step back is ignored, so clock flapping cannot add days.
+        if self.last_day - day > FUTURE_SLACK_DAYS {
             self.last_day = day;
             return true;
         }
@@ -215,6 +219,23 @@ mod tests {
         assert_eq!((s.days_used, s.last_day), (3, 100));
         assert!(s.note_day(101));
         assert_eq!(s.days_used, 4);
+    }
+
+    #[test]
+    fn clock_flapping_within_two_days_adds_nothing() {
+        let mut s = State::default();
+        s.note_day(100);
+        s.note_day(101);
+        for _ in 0..5 {
+            assert!(!s.note_day(100));
+            assert!(!s.note_day(99));
+            assert!(!s.note_day(101));
+        }
+        assert_eq!((s.days_used, s.last_day), (2, 101));
+        // Exactly two days ahead is still ignored; three is forgotten.
+        assert!(!s.note_day(99));
+        assert!(s.note_day(98));
+        assert_eq!((s.days_used, s.last_day), (2, 98));
     }
 
     #[test]

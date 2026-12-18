@@ -14,6 +14,7 @@ import { api, onAgentsChanged, onAgentsScanned, onCodexTailEnded, onCodexTurnEnd
 import { WorkspaceManager, MAX_WORKSPACES } from "./workspace/WorkspaceManager";
 import { mountWorkspaceBar } from "./workspace/WorkspaceBar";
 import { mountWorkspacePanel, refreshWorkspacePanel } from "./workspace/WorkspacePanel";
+import { mountBannerStack } from "./ui/bannerStack";
 import { mountUpdateBanner } from "./update/UpdateBanner";
 import { mountFeedbackBanner } from "./feedback/FeedbackBanner";
 import { mountStatusBar } from "./statusbar/StatusBar";
@@ -62,9 +63,14 @@ async function main(): Promise<void> {
   body.className = "app-body";
   appMain.appendChild(body);
 
+  // The central area: the workspace host plus the banner stack over it.
+  const stage = document.createElement("div");
+  stage.className = "workspace-stage";
+  body.appendChild(stage);
   const host = document.createElement("div");
   host.className = "workspace-host";
-  body.appendChild(host);
+  stage.appendChild(host);
+  const bannerStack = mountBannerStack(stage);
 
   const manager = new WorkspaceManager(host, bootstrap.config, bootstrap.shells);
   mountWorkspaceBar(appMain, manager, bootstrap.shells);
@@ -111,12 +117,12 @@ async function main(): Promise<void> {
 
   // Listen for update-available events from the Rust poller. Non-fatal if the
   // listen fails (e.g. capability denied in some harness); app keeps running.
-  void mountUpdateBanner(document.body).catch((e) =>
+  void mountUpdateBanner(bannerStack).catch((e) =>
     console.warn("mountUpdateBanner failed:", e),
   );
 
   // Rate / star invitation: the backend decides when and records it.
-  mountFeedbackBanner(document.body);
+  mountFeedbackBanner(bannerStack);
 
   // System monitor status bar — sits at the bottom of #app.
   void mountStatusBar(appMain).catch((e) =>
