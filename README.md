@@ -43,12 +43,12 @@ built with Tauri 2 (Rust) and xterm.js, on WebView2 (Windows) and WKWebView
 
 <table>
   <tr>
-    <td width="50%"><a href="./docs/media/store/01-split-agents.png"><img src="./docs/media/store/01-split-agents.png" alt="Split mode: Claude Code, Codex and Antigravity side by side, with live browser previews" /></a><br /><sub>Split mode: Claude Code, Codex and Antigravity side by side, with live browser previews</sub></td>
-    <td width="50%"><a href="./docs/media/store/02-canvas-links.png"><img src="./docs/media/store/02-canvas-links.png" alt="Canvas: linked agents and browser panels, zoomed out" /></a><br /><sub>Canvas: linked agents and browser panels, zoomed out</sub></td>
+    <td width="50%"><a href="./docs/media/store/01-split-agents.png"><img src="./docs/media/store/01-split-agents.png" alt="Split mode: Claude Code, Codex and Antigravity side by side, with a memo and live browser previews" /></a><br /><sub>Split mode: Claude Code, Codex and Antigravity side by side, with a memo and live browser previews</sub></td>
+    <td width="50%"><a href="./docs/media/store/02-canvas-links.png"><img src="./docs/media/store/02-canvas-links.png" alt="Canvas: linked agents, a memo and browser panels, zoomed out" /></a><br /><sub>Canvas: linked agents, a memo and browser panels, zoomed out</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="./docs/media/store/03-files-panel.png"><img src="./docs/media/store/03-files-panel.png" alt="Files panel following the active terminal's folder" /></a><br /><sub>Files panel following the active terminal's folder</sub></td>
-    <td width="50%"><a href="./docs/media/store/04-settings.png"><img src="./docs/media/store/04-settings.png" alt="Settings" /></a><br /><sub>Settings</sub></td>
+    <td width="50%"><a href="./docs/media/store/03-files-panel.png"><img src="./docs/media/store/03-files-panel.png" alt="Side panel, Files view, following the active terminal's folder" /></a><br /><sub>Side panel, Files view, following the active terminal's folder</sub></td>
+    <td width="50%"><a href="./docs/media/store/04-settings.png"><img src="./docs/media/store/04-settings.png" alt="Settings in the light appearance, with the search box and the Security &amp; automation section" /></a><br /><sub>Settings in the light appearance, with search and the Security &amp; automation section</sub></td>
   </tr>
 </table>
 
@@ -101,6 +101,15 @@ xattr -dr com.apple.quarantine /Applications/ymux.app
   `Ctrl`/`Shift`+click a title bar (or `Shift`+drag on empty canvas) to select several
   panels and drag them together; the bar above the selection aligns, distributes,
   equalises or arranges them in a grid (also in the context menu and palette).
+- **Arrange by keyboard**: right-click a panel's title bar and choose **Arrange
+  panel (keyboard)**, or run it from the command palette. It has no global
+  shortcut. The arrow keys move the panel one grid step (8 px), `Shift`+arrows
+  resize it, and holding `Ctrl` (`Cmd` on macOS) makes a step eight times larger.
+  `L` links the panel to another terminal panel: Up / Down choose, `Enter` links
+  (**Link to… (keyboard)** in the palette starts at this step). `Enter` keeps the
+  new place and `Esc` puts the panel back. While the mode is on, keys without
+  `Ctrl` / `Alt` do not reach the terminal. It is not available in split layout
+  or fullscreen.
 - **Live cwd inheritance**: splitting a pane opens the new pane in the directory
   the parent shell is in now, not its startup directory (OSC 7 tracking).
 - **Shell auto-detection**: on Windows, `cmd.exe`, Windows PowerShell,
@@ -131,6 +140,13 @@ xattr -dr com.apple.quarantine /Applications/ymux.app
   are typed at the cursor. Nothing runs until you press Enter.
 - **Per-pane settings (⚙)**: set a custom background color and HotKey buttons
   (single- or multi-line commands on labelled buttons above the terminal).
+- **Right-click menu**: the terminal's menu keeps copy / paste, queue a prompt,
+  restart, switch account, broadcast and split at the top level, and groups the
+  rest into submenus: **Open here** (Files, Editor, Git), **Git** (Git panel,
+  review changes, worktree) and **Agents & links** (**Link to…**, start a
+  conversation, stop all links, fan-out). `→` opens a submenu, `←` or `Esc` goes
+  back. **Link to…** lists the other terminal panels of the workspace and draws a
+  link to the one you pick; the panel bar's right-click menu has it too.
 - **Close to tray**: closing the window hides ymux to the tray (Windows
   notification area / macOS menu bar) and keeps every shell and agent running.
   Click the tray icon, or launch ymux again, to bring it back (one ymux runs at
@@ -156,8 +172,8 @@ xattr -dr com.apple.quarantine /Applications/ymux.app
 - **Memos**: sticky plain-text notes that sit on the canvas as panels, as many
   as you like per workspace, in seven colours (the dot in a memo's corner).
   `Ctrl+Alt+N` always adds a new one to the active workspace; so do the canvas
-  toolbar's **+ Memo**, the canvas right-click menu on empty space, the command
-  palette and the note button beside each workspace number. They move, resize,
+  toolbar's **+ Memo**, the **New panel** (+) menu, the canvas right-click menu on
+  empty space, the command palette and the note button beside each workspace number. They move, resize,
   select and align like other panels, and are saved with the canvas in
   `config.toml`. Notes written in an older version are imported as memos once.
 - **Canvas colours**: Settings -> Canvas sets the canvas background colour
@@ -292,6 +308,8 @@ included.
   inside the work folder, with caps on panels, chains and calls per second.
 - **Local only.** Screens and answers it reads stay on this machine. It needs
   agent tracking (Settings) on.
+- **From the phone.** A paired phone can start and stop it, if you allow that
+  (see Remote server).
 - **Risk.** It reads other panes' output, which can contain text from web pages
   or tools that tries to steer it. Its own shell is not limited to the work
   folder.
@@ -518,7 +536,23 @@ prompt, prompt level) and stop one (answer level); a pane that has links is
 marked in the list. This needs an up-to-date web app (the buttons are hidden
 by an older one). It gets a notification when an agent is waiting or has
 finished.
-There is no remote command for raw keys, new panes or files.
+There is no remote command for raw keys, new panes or files; the one thing it
+can open is the manager agent, described next.
+
+**Manager agent from the phone.** The phone can tell the manager's pane apart,
+see whether it is off, starting, running or failed to start (and why: tracking
+is off, the agent CLI is missing, the workspace limit, or another reason), and
+start or stop it. Starting is **off by default**: switch it on in **Settings →
+Remote server**; it also needs the prompt access level, and agent tracking on
+this computer (the phone cannot turn that on). The phone can resume the
+manager's last conversation or begin a new one, and it cannot start one that
+is already running. **Stop** closes the manager like the Stop button in the
+Manager view, and **Stop everything** does what the button of that name does
+(it stops every link chain and sends Escape; the manager keeps running).
+Stopping needs the answer level and works even when starting is switched off.
+Nothing else about the manager can be set from the phone: not the agent, work
+folder, account or command line. Each start and stop is written to the audit
+log. It needs an up-to-date yMux-Server web app; an older one shows nothing new.
 
 **Conversation view.** For Claude Code and Codex, the phone shows the agent's
 conversation as chat bubbles with rendered Markdown (tables, lists and code
@@ -610,9 +644,10 @@ and width persist; drag the left edge to resize.
 Rendered by ymux itself, next to terminals. Each opens as a split of the
 focused pane in its working directory:
 
-- a terminal's right-click menu: Files, Editor, Git;
-- the top bar's **+** launcher: Files, Git, Browser (the **+ Browser** button
-  also adds a browser);
+- a terminal's right-click menu, under **Open here**: Files, Editor, Git;
+- the top bar's **+** (**New panel**) menu: agents, terminals, then Files,
+  Editor, Git, Browser and Memo. The canvas right-click menu and the command
+  palette offer the same list; the top bar has no separate Browser button;
 - the command palette: **Split: files pane**, **Split: editor pane**,
   **Split: git pane**.
 
@@ -639,17 +674,42 @@ The editor also opens when you press Enter on a file in the side panel.
   editor / files / git pane splits.
 - **System monitor**: a bottom status bar streams CPU / RAM / GPU / disk /
   network every 2 seconds. Values turn amber at 70% and red at 90%.
+- **Status bar health items**: at its left, **Tracking** shows whether agent
+  tracking is on, **Remote** appears while the remote link is enabled, and
+  **Update** appears while an update is waiting. Click one to open the matching
+  Settings section.
+- **Getting started**: a new profile sees a small card with three optional
+  steps: start an agent, turn on agent tracking, link two panels. A step turns
+  to "Done" when it is true. Close the card with **Dismiss**; show it again with
+  **Settings → About → Show getting started**. An empty workspace shows a few
+  quick actions from the New panel list.
 - **Update notifications**: a background check of GitHub releases every 6 hours
   shows a dismissable banner. Nothing is installed automatically.
-- **Support on Ko-fi**: the ☕ Support button next to `⚙` opens
-  [ko-fi.com/youngminkim](https://ko-fi.com/youngminkim).
+- **Rating and star banner**: once you have used ymux on 5 separate days, a
+  small bar may ask you to star ymux on GitHub, and in the Microsoft Store build
+  also to rate it there (the Store button is not shown in other builds).
+  **Later** asks again after 30 days, **Don't ask again** stops it, and it
+  appears at most twice in all. It only opens a web page when you click; nothing
+  is sent, and ymux does not know whether you rated or starred.
+- **Support and GitHub links**: **Settings → About** has the Ko-fi support
+  link ([ko-fi.com/youngminkim](https://ko-fi.com/youngminkim)), GitHub and Star.
+  They are no longer in the top bar.
 
 ### Customization
 
-- **Settings (⚙)**: General, Accounts, Activity & notifications, Syntax Colors,
-  Shortcuts and Config Files sections. Pick the language, manage accounts, set
-  up the activity log and webhooks, edit the editor's syntax palette, browse
-  the shortcut reference, or open `theme.toml` directly.
+- **Settings (⚙)**: General, Accounts, Security & automation, Canvas, Activity
+  & notifications, Remote server, Syntax Colors, Shortcuts, Config Files and
+  About sections. Pick the language and appearance, manage accounts, set up the
+  activity log and webhooks, edit the editor's syntax palette, browse the
+  shortcut reference, or open `theme.toml` directly. The search box at the top
+  hides the sections and rows that do not match what you type.
+- **Security & automation**: one place that lists the switches which let ymux or
+  an agent act for you or send data off this computer: agent tracking, the
+  remote server, the activity log and webhooks, permission bypass and
+  auto-continue. They are the same settings as before, gathered in one section;
+  no default changed.
+- **Appearance**: **Settings → General → Appearance** is **Dark**, **Light** or
+  **Match system**. A terminal with its own background colour keeps it.
 - **13 languages**: English, 한국어, 日本語, 中文, हिन्दी, Español, Français,
   العربية, Português, Русский, Türkçe, Deutsch, Tiếng Việt. Switch from the
   selector in the bottom-right status bar.
@@ -695,8 +755,10 @@ the application switcher, and workspace switching drops the `Alt`.
 | `Ctrl+Click` on a URL/path  | `Cmd+Click`        | Open link, or a printed file path, with the OS default program |
 | Double-click workspace name | —                  | Rename workspace                     |
 | Drag a workspace row        | —                  | Reorder workspaces                   |
-| Right-click in a terminal   | —                  | Context menu: copy/paste, split, open a files / editor / git pane |
-| `⚙` button (toolbar)        | —                  | Open Settings (general, accounts, activity & notifications, syntax colors, shortcuts, config files) |
+| Right-click in a terminal   | —                  | Context menu: copy/paste, split, and submenus for Open here (files / editor / git), Git, and Agents & links (Link to…) |
+| Right-click a panel's title bar | —              | Panel menu: fullscreen, rename, close, **Arrange panel (keyboard)**, **Link to…** |
+| `Ctrl+Shift+P` → **Arrange panel (keyboard)** | same | Arrange mode (no global shortcut): arrows move, `Shift`+arrows resize, `Ctrl` for larger steps, `L` link, `Enter` keep, `Esc` undo |
+| `⚙` button (toolbar)        | —                  | Open Settings (general, accounts, security & automation, canvas, activity & notifications, remote server, syntax colors, shortcuts, config files, about) |
 
 The Usage view has no shortcut: use the panel's usage icon
 or the command palette.
@@ -725,7 +787,8 @@ are safe to delete.
 
 ymux has no accounts, analytics or telemetry, and runs no servers of its own. Layouts,
 scrollback, memos and settings stay on your PC. The only requests ymux makes on
-its own are the GitHub update check and, if you use the Usage view, quota
+its own are the GitHub update check (the occasional rating / star banner sends
+nothing) and, if you use the Usage view, quota
 requests to Anthropic and OpenAI that send the token those CLIs already stored
 locally to the provider that issued it. If you turn on the activity log you
 may also point ymux at webhook destinations and a summarizer endpoint; data goes
