@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ArrangeMode, type ArrangeHost } from "./arrangeMode";
 import type { Rect } from "./geometry";
 import type { WorkspaceCanvas } from "./WorkspaceCanvas";
+import { mountCommandPalette, openPalette } from "../palette/CommandPalette";
 
 vi.mock("../a11y/announcer", () => ({ announce: vi.fn() }));
 
@@ -257,19 +258,55 @@ describe("ArrangeMode", () => {
       }
     });
 
-    it("the always-mounted palette ends it when it is shown by its class", async () => {
-      const pal = document.createElement("div");
-      pal.className = "palette";
-      document.body.appendChild(pal);
-      mode.start("a");
-      press("ArrowRight");
-      pal.classList.add("palette--visible");
-      await tick();
-      expect(mode.active()).toBe(false);
-      expect(canvas.rect.x).toBe(0);
-      pal.remove();
-    });
+    describe("with the real, always-mounted Command Palette", () => {
+      const closePalette = (): void => {
+        const input = document.querySelector<HTMLInputElement>(".palette__input");
+        input?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      };
+      afterEach(() => {
+        closePalette();
+        document.querySelectorAll(".palette, .palette-backdrop").forEach((e) => e.remove());
+      });
 
+      it("a hidden palette does not trip the mode: arrows move, Enter commits, Escape restores", () => {
+        mountCommandPalette(document.body, []);
+        expect(document.querySelector(".palette")!.getAttribute("aria-modal")).toBe("true");
+        mode.start("a");
+        expect(press("ArrowRight").defaultPrevented).toBe(true);
+        expect(press("ArrowDown").defaultPrevented).toBe(true);
+        expect(mode.active()).toBe(true);
+        expect(canvas.rect).toMatchObject({ x: 8, y: 8 });
+        press("Enter");
+        expect(persist).toHaveBeenCalledTimes(1);
+        mode.start("a");
+        press("ArrowRight");
+        press("Escape");
+        expect(canvas.rect).toMatchObject({ x: 8, y: 8 });
+        expect(mode.active()).toBe(false);
+      });
+
+      it("opening the palette ends the mode with the original rect", async () => {
+        mountCommandPalette(document.body, []);
+        mode.start("a");
+        press("ArrowRight");
+        openPalette();
+        await tick();
+        expect(mode.active()).toBe(false);
+        expect(canvas.rect.x).toBe(0);
+        expect(persist).not.toHaveBeenCalled();
+      });
+
+      it("hiding the palette does not end a mode started from its own command", async () => {
+        mountCommandPalette(document.body, [{ id: "arr", label: () => "Arrange", action: () => void mode.start("a") }]);
+        openPalette();
+        const input = document.querySelector<HTMLInputElement>(".palette__input")!;
+        input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+        await tick();
+        expect(mode.active()).toBe(true);
+        expect(press("ArrowRight").defaultPrevented).toBe(true);
+        expect(canvas.rect.x).toBe(8);
+      });
+    });
     it("a key typed in a field outside the canvas is not swallowed and ends the mode", () => {
       const input = document.createElement("input");
       document.body.appendChild(input);

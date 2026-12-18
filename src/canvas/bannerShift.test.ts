@@ -57,4 +57,11 @@ describe("banner shift", () => {
     expect(unshiftedView(panned, shown.state).pan_y).toBe(60);
     expect(syncBannerShift(panned, shown.state, 0).view.pan_y).toBe(60);
   });
+
+  it("a zoom that lands on the same pan_y is not reverted when the banner goes", () => {
+    const shown = syncBannerShift(v(10), NO_SHIFT, 30);
+    const zoomed = { ...shown.view, zoom: 2 };
+    expect(syncBannerShift(zoomed, shown.state, 0).view).toEqual({ pan_x: 5, pan_y: -20 + 30, zoom: 2 });
+    expect(unshiftedView(zoomed, shown.state).pan_y).toBe(10);
+  });
 });

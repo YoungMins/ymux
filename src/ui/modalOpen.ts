@@ -8,7 +8,7 @@
 // the overlay. Read from the overlays' visibility classes, which each sets and
 // clears on show/hide, so no overlay needs a new export.
 
-const OPEN_SELECTORS = [
+export const OPEN_SELECTORS = [
   ".notes-modal--visible",
   ".settings-modal--visible",
   ".palette--visible",
