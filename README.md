@@ -542,9 +542,10 @@ can open is the manager agent, described next.
 **Manager agent from the phone.** The phone can tell the manager's pane apart,
 see whether it is off, starting, running or failed to start (and why: tracking
 is off, the agent CLI is missing, the workspace limit, or another reason), and
-start or stop it. Starting is **off by default**: switch it on in **Settings →
-Remote server**; it also needs the prompt access level, and agent tracking on
-this computer (the phone cannot turn that on). The phone can resume the
+start or stop it. Starting is **off by default**: tick **Let a paired device start the manager
+agent** in **Settings → Remote server**; it also needs the prompt access level,
+agent tracking on this computer, and a manager work folder (the phone cannot
+turn either on or set one). The phone can resume the
 manager's last conversation or begin a new one, and it cannot start one that
 is already running. **Stop** closes the manager like the Stop button in the
 Manager view, and **Stop everything** does what the button of that name does
