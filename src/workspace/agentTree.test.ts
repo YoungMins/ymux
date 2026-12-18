@@ -168,3 +168,20 @@ describe("showsAgentTrackingHint", () => {
     expect(showsAgentTrackingHint({ agentTracking: true, panelCollapsed: true })).toBe(false);
   });
 });
+
+describe("paneLabel for Files and editor panels", () => {
+  const l: TreeLabels = { ...labels, files: "Files", editor: "Editor" };
+  const spec = (over: Partial<PaneSpec>): PaneSpec => ({ ...newPane("pwsh"), ...over });
+
+  it("names a Files panel by its title, else its folder, else the Files label", () => {
+    expect(paneLabel(spec({ pane_kind: "files", title: "Docs", cwd: "C:\\a\\b" }), l)).toBe("Docs");
+    expect(paneLabel(spec({ pane_kind: "files", title: "", cwd: "C:\\a\\b" }), l)).toBe("b");
+    expect(paneLabel(spec({ pane_kind: "files", title: "", cwd: "" }), l)).toBe("Files");
+  });
+
+  it("names an editor with no file by the Editor label, and never Browser", () => {
+    expect(paneLabel(spec({ pane_kind: "editor", title: "", file_path: "" }), l)).toBe("Editor");
+    expect(paneLabel(spec({ pane_kind: "editor", file_path: "C:\\x\\main.rs" }), l)).toBe("main.rs");
+    expect(paneLabel(spec({ pane_kind: "files", cwd: "" }), labels)).not.toBe("Browser");
+  });
+});
