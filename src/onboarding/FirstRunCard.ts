@@ -45,6 +45,7 @@ export function mountFirstRunCard(manager: WorkspaceManager): void {
   let card: HTMLElement | null = null;
   let lastKey = "";
   let trackingError = "";
+  let trackingNote = "";
   let trackingBusy = false;
   let startItem: NewPanelItem | null = null;
   let token = 0;
@@ -87,20 +88,21 @@ export function mountFirstRunCard(manager: WorkspaceManager): void {
   function stepRow(list: HTMLElement, id: FirstRunStepId, done: boolean): HTMLElement {
     const li = el("li", done ? "first-run__step first-run__step--done" : "first-run__step", list);
     const mark = el("span", "first-run__mark", li);
-    if (done) {
-      mark.innerHTML = iconSvg("check", 12);
-      mark.setAttribute("role", "img");
-      mark.setAttribute("aria-label", t("onboard.done"));
-    }
+    if (done) mark.innerHTML = iconSvg("check", 12);
+    mark.setAttribute("aria-hidden", "true");
     const body = el("div", "first-run__body", li);
-    el("div", "first-run__step-title", body).textContent = t(`onboard.${id}`);
+    const title = el("div", "first-run__step-title", body);
+    title.textContent = t(`onboard.${id}`);
+    el("span", "sr-only", title).textContent = ` (${done ? t("onboard.done") : t("onboard.todo")})`;
     return body;
   }
 
   function render(): void {
     if (!card) return;
     const steps = firstRunSteps(state());
-    const key = JSON.stringify([steps, startItem?.id ?? "", trackingError, trackingBusy]);
+    // Everything done: remember it now, the card stays until the user closes it.
+    if (steps.every((s) => s.done) && !manager.firstRunDismissed) manager.setFirstRunDismissed(true);
+    const key = JSON.stringify([steps, startItem?.id ?? "", trackingError, trackingNote, trackingBusy]);
     if (key === lastKey) return;
     lastKey = key;
     card.setAttribute("aria-label", t("onboard.title"));
@@ -139,6 +141,7 @@ export function mountFirstRunCard(manager: WorkspaceManager): void {
         }
       } else if (s.id === "tracking") {
         el("div", "first-run__hint", body).textContent = t("onboard.trackingHint");
+        el("div", "first-run__hint", body).textContent = t("settings.security.trackingRisk");
         const b = el("button", "btn btn--sm btn--ghost", body);
         b.type = "button";
         b.textContent = t("onboard.turnOn");
@@ -146,11 +149,18 @@ export function mountFirstRunCard(manager: WorkspaceManager): void {
         b.addEventListener("click", () => {
           trackingBusy = true;
           trackingError = "";
+          trackingNote = "";
           render();
           // The same call as the Settings toggle: hooks are written first, the
           // setting flips only when that worked.
           manager
             .setAgentTracking(true)
+            .then((issues) => {
+              // Non-fatal, as in Settings: tracking is on, but some account folder could not be updated.
+              if (issues.length > 0) {
+                trackingNote = `${t("settings.general.agentTrackingPartial")} ${issues.map((i) => i.dir).join(", ")}`;
+              }
+            })
             .catch((e) => {
               trackingError = `${t("settings.general.agentTrackingFailed")} ${describeError(e)}`;
             })
@@ -160,6 +170,7 @@ export function mountFirstRunCard(manager: WorkspaceManager): void {
             });
         });
         if (trackingError) el("div", "first-run__error", body).textContent = trackingError;
+        if (trackingNote) el("div", "first-run__hint", body).textContent = trackingNote;
       } else {
         el("div", "first-run__hint", body).textContent = fill(t("onboard.linkHint"), {
           linkTo: t("links.linkTo"),
@@ -177,4 +188,6 @@ export function mountFirstRunCard(manager: WorkspaceManager): void {
   reopen = open;
 
   if (firstRunDue({ dismissed: manager.firstRunDismissed, ...nonManager() })) open();
+  // Past the starting point: never offer it again, even after a later trim.
+  else if (!manager.firstRunDismissed) manager.setFirstRunDismissed(true);
 }
