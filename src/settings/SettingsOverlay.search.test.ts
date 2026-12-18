@@ -83,4 +83,21 @@ describe("settings search", () => {
     expect(field.isConnected).toBe(false);
     off();
   });
-});
+
+  it("ignores Enter while an IME composition is being committed", async () => {
+    document.body.innerHTML = "";
+    const off = mountSettings(document.body, manager);
+    openSettingsSection("accounts");
+    await tick();
+    const section = document.querySelector<HTMLElement>(".settings-section")!;
+    const search = document.querySelector<HTMLInputElement>(".settings-modal__search")!;
+    search.value = "version";
+    search.dispatchEvent(new Event("input"));
+    await tick();
+
+    search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, cancelable: true }));
+    search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", keyCode: 229, cancelable: true }));
+    await tick();
+    expect(document.querySelector(".settings-section")).toBe(section);
+    off();
+  });});

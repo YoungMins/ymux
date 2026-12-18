@@ -202,8 +202,7 @@ export class EmbeddedBrowserPane implements Pane {
     // catches that.
     // A banner above the workspace host moves this pane without resizing
     // its placeholder: the host shrinking is the signal.
-    const stageHost = this.placeholder.closest(".workspace-host");
-    if (stageHost) this.resizeObserver.observe(stageHost);
+    this.observeHost();
     this.positionTimer = setInterval(() => this.syncBounds(false), 400);
     window.addEventListener("resize", this.onWindowResize);
   }
@@ -298,7 +297,15 @@ export class EmbeddedBrowserPane implements Pane {
     this.opts.onFocus?.();
   }
 
+  /// Watch the workspace host once the placeholder sits under it (it may be
+  /// mounted after spawn()); observing the same element twice is a no-op.
+  private observeHost(): void {
+    const stageHost = this.placeholder.closest(".workspace-host");
+    if (stageHost) this.resizeObserver.observe(stageHost);
+  }
+
   scheduleFit(): void {
+    this.observeHost();
     if (this.fitRaf !== null) return;
     this.fitRaf = requestAnimationFrame(() => {
       this.fitRaf = null;

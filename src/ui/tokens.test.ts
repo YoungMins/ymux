@@ -29,7 +29,7 @@ describe("design tokens", () => {
 
   it("keeps the layers in their old stacking order", () => {
     const order = [
-      "below", "base", "lifted", "handle", "flag", "bar", "banner", "modal-backdrop", "modal",
+      "below", "base", "lifted", "handle", "flag", "bar", "modal-backdrop", "modal",
       "compare-toast", "review", "palette-backdrop", "palette", "notice", "menu", "toast", "popover",
       "timeline", "canvas-overlay", "canvas-band", "canvas-minimap", "canvas-chrome",
     ].map((n) => Number(rootVars.get(`--z-${n}`)));

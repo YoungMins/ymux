@@ -238,6 +238,8 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
   // Enter goes to the first matching section; typing alone never does.
   search.addEventListener("keydown", (ev) => {
     if (ev.key !== "Enter") return;
+    // Enter that commits an IME composition is not a search request.
+    if (ev.isComposing || ev.keyCode === 229) return;
     const keep = new Set(matchingSections(index, query));
     const first = SECTIONS.find((s) => keep.has(s.id));
     if (first && !keep.has(currentSection)) {
