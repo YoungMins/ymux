@@ -44,7 +44,18 @@ let teardown: (() => void) | null = null;
 /// Where focus was when the menu opened; handed back on close.
 let opener: HTMLElement | null = null;
 
+/// Menus left open by a submenu, innermost last: what to restore on back.
+let stack: { x: number; y: number; entries: ContextMenuEntry[]; focus: number }[] = [];
+
+function removeCurrent(): void {
+  teardown?.();
+  teardown = null;
+  current?.remove();
+  current = null;
+}
+
 export function closeContextMenu(): void {
+  stack = [];
   teardown?.();
   teardown = null;
   const hadFocus = current?.contains(document.activeElement) ?? false;
@@ -71,10 +82,19 @@ export function showContextMenu(
   closeContextMenu();
   if (entries.length === 0) return;
   opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  openMenu(x, y, entries, 0);
+}
+
+function openMenu(x: number, y: number, entries: ContextMenuEntry[], focusAt: number): void {
 
   const menu = document.createElement("div");
   menu.className = "context-menu";
   menu.setAttribute("role", "menu");
+  // Disabled rows stay in the tab-less list but are skipped by the keys.
+  const enabled = (): HTMLElement[] =>
+    [...menu.querySelectorAll<HTMLElement>('[role^="menuitem"]')].filter(
+      (el) => el.getAttribute("aria-disabled") !== "true",
+    );
 
   for (const entry of entries) {
     if (entry === "separator") {
@@ -113,9 +133,15 @@ export function showContextMenu(
     } else {
       item.addEventListener("click", () => {
         const rect = item.getBoundingClientRect();
-        closeContextMenu();
-        if (entry.submenu) showContextMenu(rect.right, rect.top, entry.submenu);
-        else entry.onSelect?.();
+        if (entry.submenu) {
+          // Keep the opener and remember this level so back returns to it.
+          stack.push({ x, y, entries, focus: enabled().indexOf(item) });
+          removeCurrent();
+          openMenu(rect.right, rect.top, entry.submenu, 0);
+        } else {
+          closeContextMenu();
+          entry.onSelect?.();
+        }
       });
     }
     menu.appendChild(item);
@@ -138,12 +164,7 @@ export function showContextMenu(
   menu.style.top = `${top}px`;
   menu.style.visibility = "";
   current = menu;
-  // Disabled rows stay in the tab-less list but are skipped by the keys.
-  const enabled = (): HTMLElement[] =>
-    [...menu.querySelectorAll<HTMLElement>('[role^="menuitem"]')].filter(
-      (el) => el.getAttribute("aria-disabled") !== "true",
-    );
-  enabled()[0]?.focus();
+  enabled()[Math.max(0, focusAt)]?.focus();
 
   // Capture phase so a click outside dismisses the menu before the thing
   // under the cursor reacts to it.
@@ -155,7 +176,8 @@ export function showContextMenu(
   const onKeyDown = (ev: KeyboardEvent): void => {
     if (ev.key === "Escape") {
       ev.preventDefault();
-      closeContextMenu();
+      ev.stopPropagation();
+      if (!goBack()) closeContextMenu();
       return;
     }
     const items = enabled();
@@ -177,6 +199,19 @@ export function showContextMenu(
       case "Enter":
       case " ":
         if (at >= 0) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          items[at].click();
+        }
+        return;
+      case "ArrowLeft":
+        if (stack.length === 0) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        goBack();
+        return;
+      case "ArrowRight":
+        if (at >= 0 && items[at].getAttribute("aria-haspopup") === "menu") {
           ev.preventDefault();
           ev.stopPropagation();
           items[at].click();
@@ -207,4 +242,13 @@ export function showContextMenu(
     window.removeEventListener("blur", onDismiss);
     window.removeEventListener("resize", onDismiss);
   };
+}
+
+/// One level up from a submenu, with the parent row focused again.
+function goBack(): boolean {
+  const frame = stack.pop();
+  if (!frame) return false;
+  removeCurrent();
+  openMenu(frame.x, frame.y, frame.entries, frame.focus);
+  return true;
 }

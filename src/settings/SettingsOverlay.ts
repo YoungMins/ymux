@@ -173,36 +173,77 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
     }
   }
 
-  /// Hide the rows of the rendered section that do not match.
+  /// Hide the rows of the live section that do not match. Idempotent: it only
+  /// touches rows it hid itself (`data-search-hidden`), so it can run again after
+  /// any async fill without disturbing the section's own `hidden` use.
   function applySearchToRows(section: HTMLElement): void {
-    if (query.trim() === "") return;
+    const active = query.trim() !== "";
     const entry = index.find((e) => e.id === currentSection);
     const sectionTitle = entry?.title ?? "";
+    const setHidden = (el: HTMLElement, hide: boolean): void => {
+      if (hide) {
+        el.hidden = true;
+        el.dataset.searchHidden = "1";
+      } else if (el.dataset.searchHidden === "1") {
+        el.hidden = false;
+        delete el.dataset.searchHidden;
+      }
+    };
     const rows = section.querySelectorAll<HTMLElement>(".settings-row, .act-row, .settings-table tr");
-    for (const row of rows) row.hidden = !rowVisible(row.textContent ?? "", sectionTitle, query);
+    for (const row of rows) setHidden(row, active && !rowVisible(row.textContent ?? "", sectionTitle, query));
     for (const group of section.querySelectorAll<HTMLElement>(".settings-risk, .act-block")) {
       const own = group.querySelectorAll<HTMLElement>(".settings-row, .act-row");
       const heading = group.querySelector("h4")?.textContent ?? "";
       const intro = group.querySelector(":scope > p")?.textContent ?? "";
-      group.hidden =
-        own.length > 0 &&
-        !textMatches(sectionTitle, query) &&
-        !textMatches(heading, query) &&
-        !textMatches(intro, query) &&
-        [...own].every((r) => r.hidden);
+      setHidden(
+        group,
+        active &&
+          own.length > 0 &&
+          !textMatches(sectionTitle, query) &&
+          !textMatches(heading, query) &&
+          !textMatches(intro, query) &&
+          [...own].every((r) => r.hidden),
+      );
     }
-    if (matchingSections(index, query).length === 0) {
-      const none = document.createElement("p");
-      none.className = "settings-noresults";
-      none.textContent = t("settings.search.none");
-      section.appendChild(none);
+    const none = section.querySelector(".settings-noresults");
+    const wantNone = active && matchingSections(index, query).length === 0;
+    if (wantNone && !none) {
+      const p = document.createElement("p");
+      p.className = "settings-noresults";
+      p.textContent = t("settings.search.none");
+      section.appendChild(p);
+    } else if (!wantNone && none) {
+      none.remove();
     }
+  }
+
+  // The live section is never rebuilt by typing in the search box: only `hidden`
+  // flips, so unsaved input, notes and polling survive. A section's async fills
+  // (rows added later) are filtered by this observer.
+  let searchObserver: MutationObserver | null = null;
+  let searchQueued = false;
+  function watchSection(section: HTMLElement): void {
+    searchObserver?.disconnect();
+    searchObserver = new MutationObserver(() => {
+      if (searchQueued) return;
+      searchQueued = true;
+      queueMicrotask(() => {
+        searchQueued = false;
+        if (section.isConnected) applySearchToRows(section);
+      });
+    });
+    searchObserver.observe(section, { childList: true, subtree: true });
   }
 
   search.addEventListener("input", () => {
     query = search.value;
+    const before = currentSection;
     applySearchToSidebar();
-    renderCurrentSection();
+    if (currentSection !== before) renderCurrentSection();
+    else {
+      const live = content.querySelector<HTMLElement>(".settings-section");
+      if (live) applySearchToRows(live);
+    }
   });
 
   function refreshChrome(): void {
@@ -237,6 +278,7 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
   function renderCurrentSection(): void {
     disposeSection?.();
     disposeSection = null;
+    searchObserver?.disconnect();
     content.innerHTML = "";
     const section = document.createElement("section");
     section.className = "settings-section";
@@ -276,6 +318,7 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
     }
     content.appendChild(section);
     applySearchToRows(section);
+    watchSection(section);
   }
 
   // ── Section: Accounts ───────────────────────────────────────────────
@@ -960,6 +1003,7 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
   return () => {
     cleanupLang();
     opener = null;
+    searchObserver?.disconnect();
     disposeSection?.();
     document.removeEventListener("keydown", onKey);
     btn.remove();

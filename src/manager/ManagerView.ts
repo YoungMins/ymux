@@ -4,7 +4,7 @@
 // redacted, so every piece of it is rendered with textContent only.
 
 import "./manager.css";
-import { errorKind, managerApi } from "../ipc/bridge";
+import { describeError, errorKind, managerApi } from "../ipc/bridge";
 import { onLangChange, t } from "../i18n/i18n";
 import type { WorkspaceManager } from "../workspace/WorkspaceManager";
 import { announce, clipForSpeech } from "../a11y/announcer";
@@ -105,7 +105,9 @@ export class ManagerView {
       this.startError = "";
       void manager
         .setAgentTracking(true)
-        .catch((e) => console.warn("setAgentTracking failed:", e))
+        .catch((e) => {
+          this.startError = `${t("settings.general.agentTrackingFailed")} ${describeError(e)}`;
+        })
         .finally(() => this.render());
     });
 

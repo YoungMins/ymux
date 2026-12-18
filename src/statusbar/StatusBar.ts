@@ -7,6 +7,7 @@ import type { WorkspaceManager } from "../workspace/WorkspaceManager";
 import { openSettingsSection } from "../settings/SettingsOverlay";
 import { latestUpdate, onUpdateState } from "../update/updateState";
 import { healthItems, type HealthInput } from "./healthModel";
+import { syncHealth } from "./healthView";
 import type { RemoteStatus } from "../types";
 
 interface GpuInfo {
@@ -65,25 +66,7 @@ export async function mountStatusBar(parent: HTMLElement, manager: WorkspaceMana
       updateVersion: latestUpdate()?.version ?? null,
     };
     health.setAttribute("aria-label", t("status.health.title"));
-    health.replaceChildren(
-      ...healthItems(input).map((item) => {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = `status-bar__health-item status-bar__health-item--${item.tone}`;
-        const dot = document.createElement("span");
-        dot.className = "status-bar__dot";
-        dot.setAttribute("aria-hidden", "true");
-        const label = document.createElement("span");
-        label.textContent = t(item.labelKey);
-        b.append(dot, label);
-        const detail = item.version ? `v${item.version} ${t(item.detailKey)}` : t(item.detailKey);
-        const text = `${t(item.labelKey)}: ${detail}`;
-        b.title = `${text} — ${t("status.health.open")}`;
-        b.setAttribute("aria-label", b.title);
-        b.addEventListener("click", () => openSettingsSection(item.section));
-        return b;
-      }),
-    );
+    syncHealth(health, healthItems(input), t, (section) => openSettingsSection(section));
   };
   const refreshRemote = (): void => {
     void remoteApi
@@ -93,8 +76,9 @@ export async function mountStatusBar(parent: HTMLElement, manager: WorkspaceMana
       .finally(paintHealth);
   };
   const offHealth: (() => void)[] = [manager.onTreeChange(paintHealth), onUpdateState(paintHealth)];
+  let disposed = false;
   void onRemoteStatus(refreshRemote)
-    .then((off) => offHealth.push(off))
+    .then((off) => (disposed ? off() : offHealth.push(off)))
     .catch((e) => console.warn("remote://status listen failed:", e));
   refreshRemote();
   paintHealth();
@@ -201,6 +185,7 @@ export async function mountStatusBar(parent: HTMLElement, manager: WorkspaceMana
   );
 
   return () => {
+    disposed = true;
     cleanupLang();
     for (const off of offHealth) off();
     unlisten();

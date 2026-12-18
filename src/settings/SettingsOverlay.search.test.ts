@@ -1,0 +1,58 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi } from "vitest";
+
+vi.mock("../ipc/bridge", () => ({
+  describeError: (e: unknown) => String(e),
+  api: { loadSyntaxTheme: () => Promise.resolve({}) },
+  remoteApi: { status: () => Promise.resolve({ enabled: false, state: "off", error: "" }) },
+  onRemoteStatus: () => Promise.resolve(() => {}),
+}));
+vi.mock("../browser/popupBlur", () => ({ pushPopup: () => {}, popPopup: () => {} }));
+
+import { mountSettings, openSettingsSection } from "./SettingsOverlay";
+
+const manager = {
+  accounts: [{ id: "a1", name: "Work", color: "#ff0000", claude_dir: "", codex_dir: "" }],
+  canvasSettings: {},
+  setAccounts: () => {},
+  setCanvasSettings: () => {},
+  notify: () => {},
+  agentTrackingOn: () => false,
+} as never;
+
+const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+
+describe("settings search", () => {
+  it("filters the live section without rebuilding it, and filters rows added later", async () => {
+    document.body.innerHTML = "";
+    const off = mountSettings(document.body, manager);
+    openSettingsSection("accounts");
+    await tick();
+    const section = document.querySelector<HTMLElement>(".settings-section")!;
+    const field = section.querySelector<HTMLInputElement>("input[type=text]")!;
+    field.value = "typed but not saved";
+
+    const search = document.querySelector<HTMLInputElement>(".settings-modal__search")!;
+    search.value = "name";
+    search.dispatchEvent(new Event("input"));
+    await tick();
+
+    expect(document.querySelector(".settings-section")).toBe(section);
+    expect(field.isConnected).toBe(true);
+    expect(field.value).toBe("typed but not saved");
+
+    // A row an async fill adds afterwards is filtered by the live query.
+    const late = document.createElement("div");
+    late.className = "settings-row";
+    late.textContent = "zzz unrelated late row";
+    section.appendChild(late);
+    await tick();
+    expect(late.hidden).toBe(true);
+
+    search.value = "";
+    search.dispatchEvent(new Event("input"));
+    await tick();
+    expect(late.hidden).toBe(false);
+    off();
+  });
+});
