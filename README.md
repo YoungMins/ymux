@@ -32,7 +32,6 @@
 
 A lightweight, tmux-inspired terminal multiplexer for Windows and macOS.
 
-https://github.com/user-attachments/assets/705fff59-0bda-4460-a87f-d7ba6f50993a
 
 ymux splits one window into as many terminals as you need, saves the layout per
 workspace, and keeps shells, scrollback and AI coding agents organized. It is
