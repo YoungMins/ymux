@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ChatItem } from "./host";
 import {
   applyPage,
-  buildRows,
+  buildRows, lastAnswer,
   compareIds,
   duration,
   emptyConversation,
@@ -141,5 +141,15 @@ describe("chat model", () => {
     });
     expect(latestTodos([todo("1.0", "a"), todo("2.0", "b")])?.[0].text).toBe("b");
     expect([duration(42_000), duration(65_000), duration(7_380_000)]).toEqual(["42s", "1m 05s", "2h 03m"]);
+  });
+});
+
+describe("a stopped turn", () => {
+  it("is a note of its own, not a message of the user's", () => {
+    const items = [user("0.0"), say("1.0"), user("2.0", "[Request interrupted by user for tool use]"), user("3.0", "[Request interrupted by user] why?")];
+    const rows = buildRows(items, "ready");
+    expect(rows.filter((r) => r.type !== "footer").map((r) => r.type)).toEqual(["user", "assistant", "stopped", "user"]);
+    expect(lastAnswer(items.slice(0, 3))!.id).toBe("1.0");
+    expect(buildRows([user("0.0", "[Request interrupted by user]")], "ready").map((r) => r.type)).toEqual(["stopped"]);
   });
 });

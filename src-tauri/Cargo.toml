@@ -1,6 +1,6 @@
 [package]
 name = "ymux"
-version = "2.7.0"
+version = "2.8.0"
 description = "A lightweight tmux-inspired terminal multiplexer for Windows and macOS"
 edition = "2021"
 license = "MIT"
@@ -158,6 +158,10 @@ windows = { version = "0.56", features = [
     "Win32_System_Registry",
     "Win32_Foundation",
     "Win32_System_Threading",
+    # A job object kills the whole tree of an `agy models` run that hangs
+    # (agent_models).
+    "Win32_System_JobObjects",
+    "Win32_Security",
     "Win32_System_IO",
     "Wdk_Storage_FileSystem",
     # ReplaceFileW / SetFileAttributesW: the editor's atomic save keeps a

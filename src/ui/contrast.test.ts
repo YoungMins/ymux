@@ -97,9 +97,60 @@ describe.each(["dark", "light"] as const)("%s appearance contrast", (theme) => {
   it("the git lane colours are 3:1 on the surface they are drawn on", () => {
     for (let i = 0; i < 6; i++) expect(contrastRatio(v(`lane-${i}`), v("bg")), `lane-${i}`).toBeGreaterThanOrEqual(3);
   });
+
+  it("status words, diff counts and tool kinds are 4.5:1 where the light set prints them as text", () => {
+    if (theme !== "light") return;
+    for (const c of ["status-done", "status-attention", "git-add", ...[0, 1, 2, 3, 4, 5].map((i) => `lane-${i}`)]) {
+      for (const bg of surfaces) expect(contrastRatio(v(c), v(bg)), `${c} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("chat text is 4.5:1 on every chat surface", () => {
+    expect(contrastRatio(v("chat-user-fg"), v("chat-user-bg"))).toBeGreaterThanOrEqual(7);
+    const grounds = ["bg", "chat-code-bg", "chat-list-bg", "chat-row-alt", "chat-list-head"];
+    for (const fg of ["chat-agent-fg", "chat-cmd-fg", "chat-cmd-strong", "chat-code-fg", "git-add", "accent"]) {
+      for (const bg of grounds) expect(contrastRatio(v(fg), v(bg)), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+    }
+    // Tool names in their kind colour, the failure word and the removed count: never on a header row.
+    for (const fg of ["lane-0", "lane-1", "lane-2", "lane-3", "lane-4", "status-attention", "status-critical"]) {
+      for (const bg of grounds.slice(0, 4)) expect(contrastRatio(v(fg), v(bg)), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("diff text on the added and removed row tints is 4.5:1 in the agent colour", () => {
+    // The status red itself is not (dark list surface): only the sign and the tint are coloured.
+    for (const bg of ["chat-list-bg", "chat-code-bg"]) {
+      for (const tint of ["status-done-soft", "status-critical-soft"]) {
+        const row = blend(v(tint), v(bg));
+        expect(contrastRatio(v("chat-agent-fg"), row), `${tint} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+        const sign = tint === "status-done-soft" ? "git-add" : "status-critical";
+        expect(contrastRatio(v(sign), row), `${sign} sign on ${bg}`).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+
+  it("the chat's neutral focus edge and the table header line are 3:1", () => {
+    // The edge also outlines the selected chat panel, against the canvas and its title bar.
+    for (const bg of [...["bg", "bg-alt", "bg-hover", "chat-code-bg", "chat-list-bg"].map(v), canvas]) {
+      expect(contrastRatio(v("chat-edge-focus"), bg), `chat-edge-focus on ${bg}`).toBeGreaterThanOrEqual(3);
+    }
+    expect(contrastRatio(v("lane-4"), v("chat-list-head"))).toBeGreaterThanOrEqual(3);
+  });
+
+  it("lists stand off the ground, and their header rows off the list", () => {
+    const [list, head] = theme === "dark" ? [1.2, 1.15] : [1.1, 1.15];
+    expect(contrastRatio(v("chat-list-bg"), v("bg"))).toBeGreaterThanOrEqual(list);
+    expect(contrastRatio(v("chat-list-head"), v("chat-list-bg"))).toBeGreaterThanOrEqual(head);
+  });
 });
 
 describe("terminal and syntax palettes", () => {
+  it("each terminal background is its appearance's --bg", () => {
+    const css = readFileSync(fileURLToPath(new URL("../style.css", import.meta.url)), "utf8");
+    expect(tokensOf(css, "light").get("--bg")).toBe(LIGHT_TERMINAL_BG);
+    expect(tokensOf(css, "dark").get("--bg")).toBe(DARK_TERMINAL_BG);
+  });
+
   it("the light terminal preset is 4.5:1 on its background, brights included", () => {
     for (const [name, c] of Object.entries(LIGHT_TERMINAL)) {
       if (!c.startsWith("#") || name === "cursorAccent") continue;

@@ -3,7 +3,14 @@
 // paste or press Enter into one (owner decision: ymux never pre-accepts an
 // agent's trust dialog), so the ready gate stands down while this matches.
 
-export type BlockKind = "trust" | "select";
+/// `completion`: a command's completion list under the input row. Nothing may
+/// be pasted over it, but it is no question to the user.
+export type BlockKind = "trust" | "select" | "completion";
+
+/// `kind` as far as "the agent is waiting" goes.
+export function dialogOnly<T extends string>(kind: T | null): T | null {
+  return kind === "completion" ? null : kind;
+}
 
 /// How many rows are looked at, counted up from the last row with text.
 export const SCAN_ROWS = 30;
@@ -45,6 +52,16 @@ const FOOTER_ROWS = 5;
 /// message echoed as `❯ 1. do x`.
 const INPUT = /^\s*[❯›](?!\s*\d+[.)]\s)/;
 
+/// agy lists completions under its input row while a command is in it, with a
+/// footer that reads like a dialog's (`enter Select · tab Complete`, on two
+/// rows in a narrow panel). Both the `tab complete` hint and a command in an
+/// input row are needed: a dialog replaces the input row.
+const RULE = /^[\s│┃|╰╯└┘]*[─━═]{3,}/;
+const COMPLETES = /\btab (?:to )?complete\b/;
+const COMMAND_INPUT = /^[\s│┃|]*[>❯›]\s*[/$]\S/;
+
+const HIGHLIGHT = /^[\s│┃|]*[>❯›]\s+/;
+
 /// How much of the pasted text's first line identifies its echo.
 const ECHO_CHARS = 40;
 const ECHO_MIN = 4;
@@ -67,9 +84,34 @@ function scanned(lines: readonly string[]): string[] {
   return lines.slice(Math.max(0, end - SCAN_ROWS), end);
 }
 
+/// The input row holds `pasted` (or the start of it, where the row is cut),
+/// and Enter would take it: no other entry of the list under it is highlighted.
+function inputShows(rows: readonly string[], pasted: string): boolean {
+  // The box's own rule under it tells the input row from a highlighted list row.
+  const commands = rows.filter((r, i) => COMMAND_INPUT.test(r) && RULE.test(rows[i + 1] ?? ""));
+  const row = commands.pop() ?? [...rows].reverse().find((r) => COMMAND_INPUT.test(r));
+  if (row === undefined) return false;
+  const needle = (pasted.split(/\r?\n/).find((l) => l.trim() !== "") ?? "").trim();
+  // A highlighted entry names the command itself or, past it, its argument.
+  const names = [needle, needle.split(/\s+/).pop()];
+  const other = rows
+    .slice(rows.lastIndexOf(row) + 1)
+    .filter((r) => HIGHLIGHT.test(r))
+    .some((r) => !r.replace(HIGHLIGHT, "").trim().split(/\s{2,}/).some((column) => names.includes(column)));
+  if (other) return false;
+  const body = row.replace(/^[\s│┃|]*[>❯›]\s*/, "").replace(/[\s│┃|]+$/, "");
+  return body === needle || (body.length >= 20 && needle.startsWith(body));
+}
+
+/// `submitting`: `echoOf` was just pasted and Enter is about to follow, so a
+/// completion list over that very text is no obstacle.
 /// `lines`: the whole visible screen. `echoOf`: text this program pasted into the pane; rows echoing it are not
 /// evidence of a dialog.
-export function detectBlockingScreen(lines: readonly string[], echoOf?: string): BlockKind | null {
+export function detectBlockingScreen(
+  lines: readonly string[],
+  echoOf?: string,
+  submitting = false,
+): BlockKind | null {
   const mine = (rows: readonly string[]): readonly string[] => (echoOf ? dropEchoRows(rows, echoOf) : rows);
   const rows = scanned(mine(lines));
   for (const row of rows) {
@@ -85,6 +127,13 @@ export function detectBlockingScreen(lines: readonly string[], echoOf?: string):
   if (mine(screen.slice(live)).some((r) => SELECT.test(r))) return "select";
   const last = rows.filter((r) => r.trim() !== "").slice(-FOOTER_ROWS)
     .map((r) => r.toLowerCase().replace(/^[\s│┃|]+|[\s│┃|]+$/g, ""));
-  if (last.some((r, i) => FOOTER.test(r) && HINT.test(r) && !last.slice(i + 1).some((x) => INPUT.test(x)))) return "select";
-  return null;
+  const commandTyped = screen.some((r) => COMMAND_INPUT.test(r));
+  let completion = false;
+  for (const [i, r] of last.entries()) {
+    if (!FOOTER.test(r) || !HINT.test(r) || last.slice(i + 1).some((x) => INPUT.test(x))) continue;
+    if (!commandTyped || !COMPLETES.test(`${r} ${last[i + 1] ?? ""}`)) return "select";
+    completion = true;
+  }
+  if (!completion || (submitting && echoOf !== undefined && inputShows(screen, echoOf))) return null;
+  return "completion";
 }

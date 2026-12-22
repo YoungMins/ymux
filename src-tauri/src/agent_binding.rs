@@ -221,6 +221,12 @@ pub fn is_agy_updater(argv: &[String]) -> bool {
         .any(|a| a == "--bg-updater" || a.starts_with("--bg-updater="))
 }
 
+/// `agy models`: it lists and exits, writing no conversation. ymux runs it
+/// itself for the chat view, so it must not count as a rival author.
+pub fn is_agy_model_list(argv: &[String]) -> bool {
+    matches!(cli_args(argv), [only] if only == "models")
+}
+
 /// Whether an agy process is something other than an interactive session: the
 /// updater, a print / help / version run, or a subcommand. Such a process is
 /// never the author of a pane's conversation.

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-2.7.0-7fdbca?style=flat-square" alt="version 2.7.0" />
+  <img src="https://img.shields.io/badge/version-2.8.0-7fdbca?style=flat-square" alt="version 2.8.0" />
 </p>
 
 <p align="center">
@@ -139,7 +139,9 @@ xattr -dr com.apple.quarantine /Applications/ymux.app
   ボタンに単一行または複数行のコマンドを割り当て) を設定できます。
 - **チャット表示 (試験的、初期値はオフ)**: Claude Code、Codex、Antigravity を実行中の
   パネルはチャットとして表示できます (設定 -> チャット表示)。エージェントは同じターミナルで
-  動き続け、表示だけが変わります。
+  動き続け、表示だけが変わります。どのターミナルでも右クリック -> **チャットで表示** で
+  Claude Code、Codex、Antigravity をチャットとして開始できます。モデルの一覧と推論の強さの
+  スライダー、サブエージェントとその会話、`/` コマンドのヒント、色の調整があります。
 - **右クリックメニュー**: ターミナルのメニューの最上位には、コピー / 貼り付け、プロンプトの
   キュー、再起動、アカウント切り替え、ブロードキャスト、分割があり、残りはサブメニューに
   まとまっています。**ここで開く**(ファイル、エディター、Git)、**Git**(Git パネル、変更の

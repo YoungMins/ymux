@@ -63,3 +63,16 @@ export function shouldDeferRestoreReveal(
 ): boolean {
   return restored && !measurable;
 }
+
+/// A saved buffer without the state of the program that drew it. Blobs written
+/// before the save excluded it end on the alternate screen (`?1049h` and the
+/// full-screen program's frame) and switch its modes on, which would leave the
+/// new shell there. Cut and strip rather than reset afterwards: `?1049l` also
+/// restores a cursor this replay never saved, which homes it.
+export function dropSavedModes(saved: string): string {
+  const alt = saved.indexOf("\x1b[?1049h");
+  return (alt < 0 ? saved : saved.slice(0, alt)).replace(
+    /\x1b\[(?:\?(?:1|6|9|45|66|1000|1002|1003|1004|2004)h|4h|\?7l)/g,
+    "",
+  );
+}

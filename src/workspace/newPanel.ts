@@ -85,7 +85,7 @@ function runItem(
   const shell = manager.defaultShell;
   switch (item.type) {
     case "agent": {
-      const launch: PanelLaunch = { shell, startupCmd: item.command, center };
+      const launch: PanelLaunch = { shell, startupCmd: item.command, agent: item.agent.id, center };
       if (agentUsesAccounts(item.agent.id)) pickAccount(item.agent.id, item.agent.name, launch);
       else void manager.newPanel(launch);
       return;

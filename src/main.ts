@@ -357,7 +357,7 @@ async function main(): Promise<void> {
   // what the user is reaching for — and so does the editor pane's text
   // (CodeMirror's `.cm-content`), for the same reason.
   document.addEventListener("contextmenu", (ev) => {
-    if ((ev.target as HTMLElement | null)?.closest("input, textarea, .cm-content")) return;
+    if ((ev.target as HTMLElement | null)?.closest("input, textarea:not(.xterm-helper-textarea), .cm-content")) return;
     ev.preventDefault();
   });
 

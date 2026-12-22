@@ -507,72 +507,85 @@ AGENT QUẢN LÝ Hãy để một agent AI vận hành yMux thay bạn. Khởi �
 ĐIỀU KHIỂN TỪ XA Máy chủ từ xa (mặc định tắt): xem và điều khiển các agent từ điện thoại qua relay yMux-Server do chính bạn đặt trên tên miền HTTPS của mình. Từ trình duyệt trên điện thoại (có thể cài như ứng dụng web), bạn xem được mọi agent và trạng thái của chúng, đọc màn hình của một agent, trả lời menu và câu hỏi cấp quyền, dừng agent và gửi prompt. Với Claude Code, Codex và Antigravity CLI, điện thoại hiển thị cuộc trò chuyện dạng chat, có bảng và khối mã được định dạng; một công tắc đưa về chế độ xem màn hình cũ, và có thể tắt trong Cài đặt. Hình ảnh trong cuộc trò chuyện cũng có thể hiện trên điện thoại (mặc định tắt, bật trong Cài đặt), và điện thoại liệt kê các ngăn theo nhóm không gian làm việc. Mỗi điện thoại có một trong ba mức truy cập: chỉ xem, xem và trả lời, hoặc xem, trả lời và gửi prompt. Chỉ máy tính này mới cho phép từng lệnh. Nội dung giữa điện thoại và máy tính được mã hóa đầu cuối, nên relay không đọc được.
 
 yMux miễn phí và mã nguồn mở: https://github.com/YoungMins/ymux"
-ReleaseNotes,3,Text,,"What's new in 2.7.0
-• Chat view (experimental): show a Claude Code, Codex or Antigravity CLI panel as a chat, with formatted tables, code and change views. Turn it on in Settings > Chat view.
-• A warning when a running Claude Code or Codex account reaches 80% of its 5-hour or weekly limit.
-• Antigravity CLI can take part in a fan-out next to Claude Code and Codex.
-• The manager agent can start a conversation between two agents you choose.
-• Fixes for linked agents and for resuming Antigravity CLI conversations.","2.7.0의 새로운 기능
-• 채팅 화면(실험 기능): Claude Code, Codex, Antigravity CLI 패널을 채팅으로 볼 수 있습니다. 표, 코드, 변경 내용을 보기 좋게 보여 줍니다. 설정 > 채팅 화면에서 켭니다.
-• 실행 중인 Claude Code나 Codex 계정이 5시간 또는 주간 한도의 80%에 도달하면 알려 줍니다.
-• 팬아웃에서 Claude Code, Codex와 함께 Antigravity CLI도 쓸 수 있습니다.
-• 매니저에게 두 에이전트를 지정해 서로 대화를 시작하게 할 수 있습니다.
-• 연결된 에이전트 간 대화와 Antigravity CLI 대화 이어가기의 문제를 고쳤습니다.","2.7.0 の新機能
-• チャット表示（試験的）: Claude Code、Codex、Antigravity CLI のパネルをチャットとして表示できます。表、コード、変更内容も見やすく整形されます。設定 > チャット表示でオンにします。
-• 実行中の Claude Code または Codex のアカウントが 5 時間または週間の上限の 80% に達すると通知します。
-• ファンアウトで Claude Code、Codex に加えて Antigravity CLI も使えます。
-• マネージャーに 2 つのエージェントを指定して、会話を始めさせることができます。
-• 連携したエージェントの会話と、Antigravity CLI の会話の再開に関する問題を修正しました。","2.7.0 新增内容
-• 聊天视图（实验性）：可将 Claude Code、Codex 或 Antigravity CLI 面板显示为聊天，表格、代码和更改内容均有排版。在“设置 > 聊天视图”中开启。
-• 正在运行的 Claude Code 或 Codex 账户达到 5 小时或每周限额的 80% 时会发出提醒。
-• 扇出除 Claude Code 和 Codex 外，现在也支持 Antigravity CLI。
-• 可让管理器在你指定的两个智能体之间开始对话。
-• 修复了智能体连接对话以及恢复 Antigravity CLI 对话时的问题。","2.7.0 में नया क्या है
-• चैट दृश्य (प्रायोगिक): Claude Code, Codex या Antigravity CLI पैनल को चैट के रूप में देखें, जिसमें टेबल, कोड और बदलाव साफ़ दिखते हैं। इसे सेटिंग्स > चैट दृश्य में चालू करें।
-• चल रहे Claude Code या Codex खाते के 5 घंटे या साप्ताहिक सीमा के 80% तक पहुँचने पर चेतावनी।
-• फ़ैन-आउट में अब Claude Code और Codex के साथ Antigravity CLI भी शामिल हो सकता है।
-• मैनेजर आपके चुने हुए दो एजेंट के बीच बातचीत शुरू कर सकता है।
-• जुड़े हुए एजेंट की बातचीत और Antigravity CLI बातचीत को फिर से जारी रखने की समस्याएँ ठीक की गईं।","Novedades de la 2.7.0
-• Vista de chat (experimental): muestra un panel de Claude Code, Codex o Antigravity CLI como un chat, con tablas, código y cambios bien presentados. Actívala en Ajustes > Vista de chat.
-• Aviso cuando una cuenta de Claude Code o Codex en uso alcanza el 80 % de su límite de 5 horas o semanal.
-• Antigravity CLI ya puede participar en un fan-out junto a Claude Code y Codex.
-• El gestor puede iniciar una conversación entre dos agentes que elijas.
-• Correcciones en los agentes enlazados y al reanudar conversaciones de Antigravity CLI.","Nouveautés de la version 2.7.0
-• Vue discussion (expérimental) : affichez un panneau Claude Code, Codex ou Antigravity CLI comme une discussion, avec tableaux, code et modifications mis en forme. À activer dans Paramètres > Vue discussion.
-• Un avertissement lorsqu’un compte Claude Code ou Codex en cours d’utilisation atteint 80 % de sa limite sur 5 heures ou hebdomadaire.
-• Antigravity CLI peut participer à un fan-out aux côtés de Claude Code et Codex.
-• Le gestionnaire peut lancer une conversation entre deux agents de votre choix.
-• Corrections pour les agents reliés et la reprise des conversations Antigravity CLI.","الجديد في الإصدار 2.7.0
-• عرض المحادثة (تجريبي): اعرض لوحة Claude Code أو Codex أو Antigravity CLI كمحادثة مع تنسيق الجداول والشيفرة والتغييرات. فعّله من الإعدادات > عرض المحادثة.
-• تنبيه عندما يصل حساب Claude Code أو Codex قيد التشغيل إلى 80% من حد 5 ساعات أو الحد الأسبوعي.
-• يمكن الآن إرسال المطالبة نفسها إلى Antigravity CLI مع Claude Code وCodex.
-• يمكن للمدير بدء محادثة بين وكيلين تختارهما.
-• إصلاحات للوكلاء المرتبطين ولاستئناف محادثات Antigravity CLI.","Novidades da versão 2.7.0
-• Visualização de chat (experimental): veja um painel do Claude Code, Codex ou Antigravity CLI como um chat, com tabelas, código e alterações formatados. Ative em Configurações > Visualização de chat.
-• Aviso quando uma conta do Claude Code ou Codex em uso atinge 80% do limite de 5 horas ou semanal.
-• O Antigravity CLI agora pode participar de um fan-out com o Claude Code e o Codex.
-• O gerente pode iniciar uma conversa entre dois agentes que você escolher.
-• Correções nos agentes vinculados e na retomada de conversas do Antigravity CLI.","Что нового в версии 2.7.0
-• Вид чата (экспериментальный): панель Claude Code, Codex или Antigravity CLI можно показать как чат с оформленными таблицами, кодом и изменениями. Включается в разделе «Настройки > Вид чата».
-• Предупреждение, когда работающий аккаунт Claude Code или Codex достигает 80 % 5-часового или недельного лимита.
-• Antigravity CLI теперь может получать общий запрос вместе с Claude Code и Codex.
-• Менеджер может начать диалог между двумя выбранными вами агентами.
-• Исправлены ошибки в диалогах связанных агентов и при продолжении диалогов Antigravity CLI.","2.7.0 sürümündeki yenilikler
-• Sohbet görünümü (deneysel): Claude Code, Codex veya Antigravity CLI panelini biçimlendirilmiş tablolar, kod ve değişikliklerle sohbet olarak görün. Ayarlar > Sohbet görünümü bölümünden açın.
-• Çalışan bir Claude Code veya Codex hesabı 5 saatlik ya da haftalık sınırının %80'ine ulaştığında uyarı.
-• Antigravity CLI artık Claude Code ve Codex ile birlikte fan-out'a katılabilir.
-• Yönetici, seçtiğiniz iki ajan arasında konuşma başlatabilir.
-• Bağlı ajanlar ve Antigravity CLI konuşmalarını sürdürme ile ilgili düzeltmeler.","Neu in Version 2.7.0
-• Chat-Ansicht (experimentell): Zeigen Sie ein Panel mit Claude Code, Codex oder Antigravity CLI als Chat an, mit formatierten Tabellen, Code und Änderungen. Aktivieren Sie sie unter Einstellungen > Chat-Ansicht.
-• Eine Warnung, wenn ein laufendes Claude Code- oder Codex-Konto 80 % des 5-Stunden- oder Wochenlimits erreicht.
-• Antigravity CLI kann jetzt neben Claude Code und Codex an einem Fan-out teilnehmen.
-• Der Manager kann ein Gespräch zwischen zwei von Ihnen gewählten Agenten starten.
-• Korrekturen bei verknüpften Agenten und beim Fortsetzen von Antigravity CLI-Unterhaltungen.","Có gì mới trong 2.7.0
-• Chế độ trò chuyện (thử nghiệm): hiển thị bảng Claude Code, Codex hoặc Antigravity CLI dưới dạng trò chuyện, với bảng biểu, mã và thay đổi được định dạng. Bật trong Cài đặt > Chế độ trò chuyện.
-• Cảnh báo khi tài khoản Claude Code hoặc Codex đang chạy đạt 80% giới hạn 5 giờ hoặc hằng tuần.
-• Antigravity CLI nay có thể tham gia fan-out cùng Claude Code và Codex.
-• Trình quản lý có thể bắt đầu cuộc trò chuyện giữa hai agent mà bạn chọn.
-• Sửa lỗi ở các agent được liên kết và khi tiếp tục cuộc trò chuyện Antigravity CLI."
+ReleaseNotes,3,Text,,"What's new in 2.8.0
+• Start a chat from any terminal: right-click > Show as chat, then pick Claude, GPT (Codex) or Antigravity. Turn the chat view on in Settings > Chat view (experimental).
+• Choose the model and drag a slider for reasoning effort, right in the chat. The current model is always shown.
+• See an agent's subagents and open their conversations.
+• Command hints appear when you type /.
+• New look: text, commands, tables and changed files are easy to tell apart, with adjustable colors and a softer light theme.
+• Fixed: some questions and plan approvals did not show their choices in the chat.","2.8.0의 새로운 기능
+• 어느 터미널에서나 오른쪽 클릭 > 채팅으로 보기에서 Claude, GPT(Codex), Antigravity를 골라 채팅을 시작할 수 있습니다. 채팅 화면(실험 기능)은 설정 > 채팅 화면에서 켭니다.
+• 채팅에서 바로 모델을 고르고 슬라이더로 추론 강도를 바꿀 수 있습니다. 현재 모델이 항상 표시됩니다.
+• 에이전트의 서브에이전트 목록을 보고 그 대화를 열 수 있습니다.
+• /를 입력하면 명령어 힌트가 나옵니다.
+• 새 디자인: 글, 명령어, 표, 변경된 파일이 쉽게 구분되고, 색을 조정할 수 있으며, 라이트 테마가 더 편안해졌습니다.
+• 일부 질문과 계획 승인에서 선택지가 채팅에 나오지 않던 문제를 고쳤습니다.","2.8.0 の新機能
+• どのターミナルからでも、右クリック > チャットで表示 で Claude、GPT（Codex）、Antigravity を選んでチャットを始められます。チャット表示（試験的）は設定 > チャット表示でオンにします。
+• チャット内でモデルを選び、スライダーで推論の強さを変えられます。現在のモデルは常に表示されます。
+• エージェントのサブエージェントを一覧し、その会話を開けます。
+• / を入力するとコマンドのヒントが表示されます。
+• 新しいデザイン: 文章、コマンド、表、変更ファイルが見分けやすくなり、色の調整と、より目にやさしいライトテーマに対応しました。
+• 一部の質問や計画の承認で、選択肢がチャットに表示されない問題を修正しました。","2.8.0 新增内容
+• 在任意终端中右键 > 以聊天方式显示，选择 Claude、GPT（Codex）或 Antigravity 即可开始聊天。聊天视图（实验性）在“设置 > 聊天视图”中开启。
+• 直接在聊天中选择模型，并用滑块调整推理强度。当前模型始终显示。
+• 查看智能体的子智能体，并打开它们的对话。
+• 输入 / 时会显示命令提示。
+• 全新外观：文字、命令、表格和已更改的文件更易区分，颜色可调整，浅色主题更柔和。
+• 修复了部分提问和计划批准在聊天中不显示选项的问题。","2.8.0 में नया क्या है
+• किसी भी टर्मिनल से चैट शुरू करें: राइट-क्लिक > चैट के रूप में दिखाएँ, फिर Claude, GPT (Codex) या Antigravity चुनें। चैट दृश्य (प्रायोगिक) को सेटिंग्स > चैट दृश्य में चालू करें।
+• चैट में ही मॉडल चुनें और स्लाइडर से तर्क का स्तर बदलें। मौजूदा मॉडल हमेशा दिखता है।
+• एजेंट के सब-एजेंट देखें और उनकी बातचीत खोलें।
+• / टाइप करने पर कमांड के संकेत दिखते हैं।
+• नया रूप: टेक्स्ट, कमांड, टेबल और बदली गई फ़ाइलें आसानी से अलग दिखती हैं, रंग बदले जा सकते हैं और लाइट थीम ज़्यादा आरामदायक है।
+• ठीक किया गया: कुछ सवालों और योजना की मंज़ूरी के विकल्प चैट में नहीं दिखते थे।","Novedades de la 2.8.0
+• Inicia un chat desde cualquier terminal: clic derecho > Ver como chat y elige Claude, GPT (Codex) o Antigravity. Activa la vista de chat (experimental) en Ajustes > Vista de chat.
+• Elige el modelo y ajusta el esfuerzo de razonamiento con un control deslizante en el propio chat. El modelo actual siempre está visible.
+• Consulta los subagentes de un agente y abre sus conversaciones.
+• Al escribir / aparecen sugerencias de comandos.
+• Nuevo aspecto: texto, comandos, tablas y archivos modificados se distinguen mejor, con colores ajustables y un tema claro más suave.
+• Corregido: algunas preguntas y aprobaciones de planes no mostraban sus opciones en el chat.","Nouveautés de la version 2.8.0
+• Lancez une discussion depuis n'importe quel terminal : clic droit > Afficher en discussion, puis choisissez Claude, GPT (Codex) ou Antigravity. La vue discussion (expérimentale) s'active dans Paramètres > Vue discussion.
+• Choisissez le modèle et réglez l'effort de raisonnement avec un curseur, directement dans la discussion. Le modèle actuel reste affiché.
+• Consultez les sous-agents d'un agent et ouvrez leurs conversations.
+• Des suggestions de commandes apparaissent quand vous tapez /.
+• Nouvelle apparence : texte, commandes, tableaux et fichiers modifiés se distinguent facilement, avec des couleurs réglables et un thème clair plus doux.
+• Corrigé : les choix de certaines questions et approbations de plan ne s'affichaient pas dans la discussion.","الجديد في الإصدار 2.8.0
+• ابدأ محادثة من أي طرفية: انقر بالزر الأيمن > عرض كمحادثة، ثم اختر Claude أو GPT (Codex) أو Antigravity. فعّل عرض المحادثة (تجريبي) من الإعدادات > عرض المحادثة.
+• اختر النموذج واضبط جهد الاستدلال بشريط تمرير داخل المحادثة. يظهر النموذج الحالي دائمًا.
+• اعرض الوكلاء الفرعيين للوكيل وافتح محادثاتهم.
+• تظهر تلميحات الأوامر عند كتابة /.
+• مظهر جديد: يسهل التمييز بين النص والأوامر والجداول والملفات المتغيرة، مع ألوان قابلة للتعديل وسمة فاتحة أكثر راحة.
+• تم الإصلاح: كانت خيارات بعض الأسئلة والموافقة على الخطط لا تظهر في المحادثة.","Novidades da versão 2.8.0
+• Inicie um chat em qualquer terminal: clique com o botão direito > Mostrar como chat e escolha Claude, GPT (Codex) ou Antigravity. Ative a visualização de chat (experimental) em Configurações > Visualização de chat.
+• Escolha o modelo e ajuste o esforço de raciocínio com um controle deslizante no próprio chat. O modelo atual fica sempre visível.
+• Veja os subagentes de um agente e abra as conversas deles.
+• Dicas de comandos aparecem quando você digita /.
+• Novo visual: texto, comandos, tabelas e arquivos alterados ficam fáceis de distinguir, com cores ajustáveis e um tema claro mais suave.
+• Corrigido: algumas perguntas e aprovações de plano não mostravam as opções no chat.","Что нового в версии 2.8.0
+• Начните чат из любого терминала: правый щелчок > «Показать как чат», затем выберите Claude, GPT (Codex) или Antigravity. Вид чата (экспериментальный) включается в разделе «Настройки > Вид чата».
+• Выбирайте модель и меняйте глубину рассуждений ползунком прямо в чате. Текущая модель всегда видна.
+• Просматривайте субагентов агента и открывайте их диалоги.
+• При вводе / появляются подсказки команд.
+• Новый вид: текст, команды, таблицы и изменённые файлы легко различить, цвета можно настроить, а светлая тема стала мягче.
+• Исправлено: в чате не показывались варианты ответа для некоторых вопросов и утверждения плана.","2.8.0 sürümündeki yenilikler
+• Herhangi bir terminalden sohbet başlatın: sağ tıklayın > Sohbet olarak göster, ardından Claude, GPT (Codex) veya Antigravity seçin. Sohbet görünümünü (deneysel) Ayarlar > Sohbet görünümü bölümünden açın.
+• Modeli seçin ve akıl yürütme düzeyini doğrudan sohbette kaydırıcıyla ayarlayın. Geçerli model her zaman görünür.
+• Bir ajanın alt ajanlarını görün ve konuşmalarını açın.
+• / yazdığınızda komut ipuçları görünür.
+• Yeni görünüm: metin, komutlar, tablolar ve değişen dosyalar kolayca ayırt edilir; renkler ayarlanabilir, açık tema daha yumuşaktır.
+• Düzeltildi: bazı soruların ve plan onaylarının seçenekleri sohbette görünmüyordu.","Neu in Version 2.8.0
+• Starten Sie einen Chat aus jedem Terminal: Rechtsklick > Als Chat anzeigen, dann Claude, GPT (Codex) oder Antigravity wählen. Die Chat-Ansicht (experimentell) aktivieren Sie unter Einstellungen > Chat-Ansicht.
+• Wählen Sie das Modell und stellen Sie den Denkaufwand per Schieberegler direkt im Chat ein. Das aktuelle Modell ist immer sichtbar.
+• Sehen Sie die Subagenten eines Agenten und öffnen Sie deren Unterhaltungen.
+• Beim Eingeben von / erscheinen Befehlshinweise.
+• Neues Aussehen: Text, Befehle, Tabellen und geänderte Dateien sind leicht zu unterscheiden, mit anpassbaren Farben und einem sanfteren hellen Design.
+• Behoben: Bei einigen Fragen und Planfreigaben fehlten die Auswahlmöglichkeiten im Chat.","Có gì mới trong 2.8.0
+• Bắt đầu trò chuyện từ bất kỳ terminal nào: nhấp chuột phải > Hiển thị dạng trò chuyện, rồi chọn Claude, GPT (Codex) hoặc Antigravity. Bật chế độ trò chuyện (thử nghiệm) trong Cài đặt > Chế độ trò chuyện.
+• Chọn mô hình và kéo thanh trượt để đổi mức suy luận ngay trong cuộc trò chuyện. Mô hình hiện tại luôn hiển thị.
+• Xem các tác nhân phụ của một tác nhân và mở cuộc trò chuyện của chúng.
+• Gợi ý lệnh xuất hiện khi bạn gõ /.
+• Giao diện mới: văn bản, lệnh, bảng và tệp đã thay đổi dễ phân biệt hơn, có thể chỉnh màu và chủ đề sáng dịu hơn.
+• Đã sửa: một số câu hỏi và yêu cầu duyệt kế hoạch không hiện lựa chọn trong cuộc trò chuyện."
 Title,4,Text,,yMux,yMux,yMux,yMux,yMux,yMux,yMux,yMux,yMux,yMux,yMux,yMux,yMux
 ShortTitle,5,Text,,,,,,,,,,,,,,
 SortTitle,6,Text,,,,,,,,,,,,,,

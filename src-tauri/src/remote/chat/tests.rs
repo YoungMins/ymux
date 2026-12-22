@@ -40,6 +40,7 @@ fn read_opened(
             big: true,
             redact: true,
             rich: false,
+            sub: false,
         },
         session_id,
         opened,
@@ -2262,4 +2263,72 @@ fn local_reader_keeps_secret_shaped_codex_text() {
     let red = super::line_items(AgentKind::Codex, line.as_bytes(), false);
     assert!(!red.is_empty());
     assert!(!red.iter().any(|i| i.text.contains("hunter2")));
+}
+
+#[test]
+fn subagent_calls_show_who_and_never_the_prompt() {
+    let agy = |name: &str, args: serde_json::Value| {
+        let line = agy_line(
+            "PLANNER_RESPONSE",
+            "2026-12-09T10:00:00Z",
+            json!({"tool_calls":[{"name": name, "args": args}]}),
+        );
+        items(AgentKind::Agy, &line).remove(0).1
+    };
+    let codex = |name: &str, args: &str| {
+        let line = json!({"type": "response_item", "timestamp": "2026-12-09T10:00:00Z",
+            "payload": {"type": "function_call", "name": name, "arguments": args}})
+        .to_string();
+        items(AgentKind::Codex, &line).remove(0).1
+    };
+    let secret = "longprompt";
+    for (got, want) in [
+        (
+            agy(
+                "invoke_subagent",
+                json!({"Role": "Investigator", "TypeName": "research", "Prompt": secret}),
+            ),
+            "Investigator",
+        ),
+        (
+            agy(
+                "invoke_subagent",
+                json!({"TypeName": "research", "Prompt": secret}),
+            ),
+            "research",
+        ),
+        (
+            agy(
+                "send_message",
+                json!({"Recipient": "abc", "Message": secret}),
+            ),
+            "abc",
+        ),
+        (agy("manage_subagents", json!({"Action": "list"})), "list"),
+        (
+            codex(
+                "spawn_agent",
+                r#"{"task_name":"review","agent_type":"worker","message":"longprompt"}"#,
+            ),
+            "review",
+        ),
+        (
+            codex(
+                "spawn_agent",
+                r#"{"agent_type":"worker","message":"longprompt"}"#,
+            ),
+            "worker",
+        ),
+        (
+            codex(
+                "send_message",
+                r#"{"target":"/root/kid","message":"longprompt"}"#,
+            ),
+            "/root/kid",
+        ),
+    ] {
+        assert!(got.contains(want), "{want}: {got}");
+        assert!(!got.contains(secret), "{got}");
+    }
+    assert!(!codex("spawn_agent", "longprompt {").contains(secret));
 }

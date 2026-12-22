@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
+import { Terminal } from "@xterm/headless";
 import { TerminalPane } from "./TerminalPane";
 
 /// A pane without xterm: only what the chat overlay touches.
@@ -114,5 +115,34 @@ describe("TerminalPane chat mode", () => {
     pane.setChatMode(true);
     expect(pane.chatOn).toBe(false);
     quiet.mockRestore();
+  });
+});
+
+describe("TerminalPane.inputBoxText on one row", () => {
+  it("sees past the dim placeholder and the drawn cursor, not typed text", async () => {
+    const empty = async (screen: string): Promise<boolean> => {
+      const term = new Terminal({ rows: 5, cols: 40, allowProposedApi: true });
+      await new Promise<void>((done) => term.write(screen, done));
+      const pane = Object.assign(Object.create(TerminalPane.prototype) as object, { spawned: true, term });
+      return (pane as unknown as TerminalPane).inputBoxText() === "";
+    };
+    expect(await empty("history\r\n\u276f \x1b[7m \x1b[0m\r\n")).toBe(true);
+    expect(await empty("\u203a \x1b[2mAsk Codex to do anything\x1b[0m")).toBe(true);
+    expect(await empty("\u2502 \u276f \x1b[7mT\x1b[0;2mry it\x1b[0m   \u2502")).toBe(true);
+    expect(await empty("\u276f fix the tes\x1b[7mt\x1b[0m")).toBe(false);
+    expect(await empty("no input row here")).toBe(false);
+  });
+});
+
+describe("TerminalPane.inputBoxText", () => {
+  it("reads every row of the box, not the list or status under it", async () => {
+    const term = new Terminal({ rows: 8, cols: 40, allowProposedApi: true });
+    const rule = "\u2500".repeat(20);
+    const screen = [`\u276f old`, rule, `\u276f first line`, "  second line", rule, "> Auto mode: on"].join("\r\n");
+    await new Promise<void>((done) => term.write(screen, done));
+    const pane = Object.assign(Object.create(TerminalPane.prototype) as object, { spawned: true, term });
+    expect((pane as unknown as TerminalPane).inputBoxText()?.split(/\s+/)).toEqual(["first", "line", "second", "line"]);
+    await new Promise<void>((done) => term.write(`\x1b[2J\x1b[H${rule}\r\n\u276f Fix this:\r\n\r\n  details\r\n${rule}`, done));
+    expect((pane as unknown as TerminalPane).inputBoxText()?.split(/\s+/)).toEqual(["Fix", "this:", "details"]);
   });
 });

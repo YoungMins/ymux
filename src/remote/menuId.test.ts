@@ -220,3 +220,20 @@ describe("MenuIds", () => {
     expect(m.statusGen("b")).toBe(0);
   });
 });
+
+describe("a tall menu", () => {
+  const tall = (command: string) => [
+    `\u25cf Bash(${command})`,
+    "  Proceed?",
+    "\u276f 1. Yes",
+    ...Array<string>(34).fill("     more about it"),
+    "  2. No",
+    "",
+    "  Esc to cancel",
+  ];
+
+  it("is told apart by the command above it", () => {
+    expect(menuBlock(tall("rm -rf a"))).toContain("Proceed?");
+    expect(menuBlock(tall("rm -rf a"))).not.toEqual(menuBlock(tall("ls")));
+  });
+});

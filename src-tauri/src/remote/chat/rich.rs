@@ -19,8 +19,8 @@ use serde_json::{json, Map, Value};
 
 use super::json::{self, J};
 use super::{
-    conv_id, fileimg, flag, pics, read_opened_with, resolve, summarize, with_items_r, Binding,
-    ItemP, Line, Rd, Resolved, Src,
+    conv_id, fileimg, flag, pics, read_opened_with, resolve, subagents, summarize, with_items_r,
+    Binding, ItemP, Line, OpenErr, Rd, Resolved, Src,
 };
 use crate::agent_sessions::AgentKind;
 use crate::remote::clip::clean_chat;
@@ -34,6 +34,8 @@ pub const RESULTS_MAX: usize = 20;
 /// The number after the dot of a line's first result item.
 pub const RESULT_IDX: u32 = 40;
 const TODOS_MAX: usize = 50;
+/// Characters of a plan to approve, shown with its call.
+const PLAN_CHARS: usize = 8000;
 const TODO_CHARS: usize = 200;
 const FIELD_CHARS: usize = 1024;
 /// A message always keeps at least this much, however full its line is.
@@ -50,6 +52,8 @@ pub struct Caps {
     diff_bytes: usize,
     preview_lines: usize,
     preview_chars: usize,
+    /// The file is a subagent's own: show its sidechain lines.
+    pub sidechain: bool,
 }
 
 /// What a page shows.
@@ -60,6 +64,13 @@ pub const PAGE: Caps = Caps {
     diff_bytes: 8 * 1024,
     preview_lines: 20,
     preview_chars: 2000,
+    sidechain: false,
+};
+
+/// [`PAGE`] of a subagent's transcript.
+pub const SUB_PAGE: Caps = Caps {
+    sidechain: true,
+    ..PAGE
 };
 
 /// What `detail` shows of one item.
@@ -70,6 +81,7 @@ pub const DETAIL: Caps = Caps {
     diff_bytes: 1024 * 1024,
     preview_lines: 20,
     preview_chars: 2000,
+    sidechain: false,
 };
 
 /// The rich half of an item.
@@ -374,6 +386,8 @@ pub(super) struct Call {
     todos_cut: bool,
     full: String,
     full_cut: bool,
+    /// Claude's `ExitPlanMode`: the plan the owner is asked to approve.
+    plan: Option<String>,
 }
 
 impl Call {
@@ -518,6 +532,10 @@ fn claude_call(block: &J<'_>, caps: &Caps) -> Call {
             c.input(&q.join("\n"), caps);
         }
         "todo" => c.todos(input.get("todos"), "content", caps),
+        _ if name == "ExitPlanMode" && str("plan").is_some() => {
+            c.input(str("plan").unwrap_or_default(), caps);
+            c.plan = Some(c.full.chars().take(PLAN_CHARS).collect());
+        }
         _ if c.diff.is_none() => c.input(&pretty(input), caps),
         _ => {}
     }
@@ -679,8 +697,16 @@ pub(super) fn tool(
         .as_ref()
         .is_some_and(|d| d["truncated"] == Value::Bool(true));
     // The one line already holds the whole input?
-    let more = diff_cut || c.todos_cut || c.full_cut || !text.ends_with(c.full.as_str());
+    // A plan shown whole needs no `detail`.
+    let rest = match &c.plan {
+        Some(plan) => plan.len() < c.full.len(),
+        None => !text.ends_with(c.full.as_str()),
+    };
+    let more = diff_cut || c.todos_cut || c.full_cut || rest;
     let mut t = json!({"call": c.id, "name": c.name, "kind": c.kind, "more": more});
+    if let Some(plan) = &c.plan {
+        t["plan"] = json!(plan);
+    }
     if !c.path.is_empty() {
         t["path"] = json!(c.path);
     }
@@ -795,7 +821,7 @@ pub(super) fn results(agent: AgentKind, v: &J<'_>, caps: &Caps) -> Vec<Extra> {
     match agent {
         AgentKind::Claude => {
             if v.get("type").and_then(J::as_str) != Some("user")
-                || flag(v, "isSidechain")
+                || (flag(v, "isSidechain") && !caps.sidechain)
                 || flag(v, "isMeta")
                 || flag(v, "isCompactSummary")
             {
@@ -866,6 +892,26 @@ fn page_value(v: Value) -> Value {
     }
 }
 
+/// The pane's conversation, or with `sub` that subagent's own, and the
+/// session id it goes by.
+fn view(
+    b: &Binding<'_>,
+    root: &Path,
+    pane_cwd: &str,
+    sub: Option<&str>,
+    cached: &mut Option<PathBuf>,
+) -> (Resolved, String) {
+    let Some(sub) = sub else {
+        let r = resolve(b, root, pane_cwd, cached);
+        return (r, b.session_id.to_string());
+    };
+    match subagents::open_sub(b, root, pane_cwd, sub, cached) {
+        Ok((o, session)) => (Resolved::Open(o), session),
+        Err(OpenErr::Refused) => (Resolved::Nothing, String::new()),
+        Err(OpenErr::Io) => (Resolved::Io, String::new()),
+    }
+}
+
 /// The `ChatReply` for a pane's conversation: the newest page, or the one
 /// `pos` asks for when `conv` is still the current one.
 pub fn page(
@@ -874,10 +920,12 @@ pub fn page(
     pane_cwd: &str,
     conv: &str,
     pos: Option<ChatPos>,
+    sub: Option<&str>,
     cached: &mut Option<PathBuf>,
 ) -> Value {
     let error = || json!({"state": "error"});
-    match resolve(b, root, pane_cwd, cached) {
+    let (resolved, session) = view(b, root, pane_cwd, sub, cached);
+    match resolved {
         Resolved::Open(opened) => read_opened_with(
             Rd {
                 agent: b.agent,
@@ -885,8 +933,9 @@ pub fn page(
                 big: true,
                 redact: false,
                 rich: true,
+                sub: sub.is_some(),
             },
-            b.session_id,
+            &session,
             opened,
             conv,
             pos,
@@ -908,19 +957,24 @@ fn with_line<R>(
     conv: &str,
     off: u64,
     caps: &Caps,
+    sub: Option<&str>,
     cached: &mut Option<PathBuf>,
     f: impl for<'t> FnOnce(Vec<ItemP<'t>>) -> Option<R>,
 ) -> Option<R> {
-    let Resolved::Open(o) = resolve(b, root, pane_cwd, cached) else {
+    let (Resolved::Open(o), session) = view(b, root, pane_cwd, sub, cached) else {
         return None;
     };
-    if conv != conv_id(b.agent, b.session_id, &o.path, o.id) {
+    if conv != conv_id(b.agent, &session, &o.path, o.id) {
         return None;
     }
     let Ok(Line::Found(line)) = Src::new(o.file, o.len).whole_line(off, true) else {
         return None;
     };
-    with_items_r(b.agent, &line, true, false, Some(caps), f).flatten()
+    let caps = Caps {
+        sidechain: sub.is_some(),
+        ..*caps
+    };
+    with_items_r(b.agent, &line, true, false, Some(&caps), f).flatten()
 }
 
 fn gone() -> Value {
@@ -934,6 +988,7 @@ pub fn detail(
     pane_cwd: &str,
     conv: &str,
     id: &str,
+    sub: Option<&str>,
     cached: &mut Option<PathBuf>,
 ) -> Value {
     let parsed = id
@@ -942,18 +997,28 @@ pub fn detail(
     let Some((off, idx)) = parsed else {
         return gone();
     };
-    with_line(b, root, pane_cwd, conv, off, &DETAIL, cached, |items| {
-        let item = items.into_iter().map(|i| i.item).find(|i| i.idx == idx)?;
-        let e = item.extra?;
-        let rich = e.tool.as_ref().or(e.result.as_ref());
-        let diff = rich.and_then(|r| r.get("diff")).cloned();
-        let text = if rich.is_some() { e.full } else { item.text };
-        let mut v = json!({"result": "ok", "text": text, "truncated": e.cut});
-        if let Some(d) = diff {
-            v["diff"] = d;
-        }
-        Some(v)
-    })
+    with_line(
+        b,
+        root,
+        pane_cwd,
+        conv,
+        off,
+        &DETAIL,
+        sub,
+        cached,
+        |items| {
+            let item = items.into_iter().map(|i| i.item).find(|i| i.idx == idx)?;
+            let e = item.extra?;
+            let rich = e.tool.as_ref().or(e.result.as_ref());
+            let diff = rich.and_then(|r| r.get("diff")).cloned();
+            let text = if rich.is_some() { e.full } else { item.text };
+            let mut v = json!({"result": "ok", "text": text, "truncated": e.cut});
+            if let Some(d) = diff {
+                v["diff"] = d;
+            }
+            Some(v)
+        },
+    )
     .unwrap_or_else(gone)
 }
 
@@ -965,18 +1030,19 @@ pub fn picture(
     pane_cwd: &str,
     conv: &str,
     id: &str,
+    sub: Option<&str>,
     cached: &mut Option<PathBuf>,
 ) -> Value {
     let found = if let Some((off, n)) = fileimg::parse_id(id) {
         // The same caps as the listing, so path `n` is the same path.
-        with_line(b, root, pane_cwd, conv, off, &PAGE, cached, |items| {
+        with_line(b, root, pane_cwd, conv, off, &PAGE, sub, cached, |items| {
             let paths = fileimg::collect(items.iter().map(|i| i.item.text.as_str()));
             let (_, path) = paths.into_iter().nth(n)?;
             let mut file = fileimg::Files::new(pane_cwd).open(&path)?;
             Some((file.kind, fileimg::read_all(&mut file)?))
         })
     } else if let Some((off, ord)) = pics::parse_id(id).filter(|_| b.agent != AgentKind::Agy) {
-        with_line(b, root, pane_cwd, conv, off, &PAGE, cached, |items| {
+        with_line(b, root, pane_cwd, conv, off, &PAGE, sub, cached, |items| {
             let mut all = items.into_iter().flat_map(|i| i.pics);
             let (_, p) = all.find(|(o, _)| *o == ord)?;
             Some((p.kind, pics::decode(&p)?))

@@ -217,6 +217,7 @@ fn list(root: &Path, p: &Path, files: Option<Files>) -> Value {
         big: true,
         redact: true,
         rich: false,
+        sub: false,
     };
     read_opened_with(rd, SID, opened(root, p), "", None, &mut 0, files).unwrap()
 }
@@ -479,6 +480,7 @@ mod read_dupes {
             big: true,
             redact: true,
             rich: false,
+            sub: false,
         };
         let src = || {
             let mut s = Src::new(File::open(&p).unwrap(), len);

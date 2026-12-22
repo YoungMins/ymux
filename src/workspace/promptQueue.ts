@@ -112,6 +112,14 @@ export class PromptQueues {
     return this.panes.get(id)?.items.length ?? 0;
   }
 
+  /// What keeps anything else out of `id`'s input: a delivery being written,
+  /// or a paste left unsent that the user has not acted on since (`inputAt`).
+  holds(id: Uuid, inputAt: number | null): "pending" | "unsent" | null {
+    const e = this.panes.get(id);
+    if (e?.pending) return "pending";
+    return e && e.unsentAt > 0 && !(inputAt !== null && inputAt > e.unsentAt) ? "unsent" : null;
+  }
+
   /// Ids of the panes holding at least one prompt.
   queuedPanes(): Uuid[] {
     return [...this.panes].filter(([, e]) => e.items.length > 0).map(([id]) => id);
@@ -190,6 +198,12 @@ export class PromptQueues {
     if (blocked()) return null;
     e.pending = true;
     return e.items[0].text;
+  }
+
+  /// The unsent paste was taken out of the input box again.
+  cleared(id: Uuid): void {
+    const e = this.panes.get(id);
+    if (e) e.unsentAt = 0;
   }
 
   /// End a delivery started by `claim`. `delivered` consumes the prompt and

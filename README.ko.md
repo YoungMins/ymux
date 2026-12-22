@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-2.7.0-7fdbca?style=flat-square" alt="version 2.7.0" />
+  <img src="https://img.shields.io/badge/version-2.8.0-7fdbca?style=flat-square" alt="version 2.8.0" />
 </p>
 
 <p align="center">
@@ -137,7 +137,9 @@ xattr -dr com.apple.quarantine /Applications/ymux.app
   버튼에 단일 줄 또는 여러 줄 명령 지정)을 설정합니다.
 - **채팅 화면 (실험 기능, 기본값 꺼짐)**: Claude Code, Codex, Antigravity를 실행 중인
   패널을 채팅으로 볼 수 있습니다 (설정 -> 채팅 화면). 에이전트는 같은 터미널에서 계속
-  실행되고 화면만 바뀝니다.
+  실행되고 화면만 바뀝니다. 아무 터미널에서나 오른쪽 클릭 -> **채팅으로 보기**로
+  Claude Code, Codex, Antigravity를 채팅으로 시작할 수 있습니다. 모델 목록과 추론 강도
+  슬라이더, 서브에이전트와 그 대화, `/` 명령어 힌트, 색 조정을 제공합니다.
 - **오른쪽 클릭 메뉴**: 터미널 메뉴 맨 위에는 복사 / 붙여넣기, 프롬프트 대기열,
   재시작, 계정 전환, 브로드캐스트, 분할이 있고 나머지는 하위 메뉴로 묶여 있습니다.
   **여기서 열기**(파일, 편집기, Git), **Git**(Git 패널, 변경 사항 검토, 워크트리),

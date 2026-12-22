@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
+import { SerializeAddon } from "@xterm/addon-serialize";
 import { Terminal } from "@xterm/headless";
 import {
+  dropSavedModes,
   restoreScrollGuard,
   restoreGuardTail,
   restoreRevealLines,
@@ -191,5 +193,46 @@ describe("restoreScrollGuard", () => {
     }
     expect(lines.join("\n")).not.toContain("alpha");
     term.dispose();
+  });
+});
+
+describe("dropSavedModes", () => {
+  const MODES = "\x1b[?1h\x1b[?66h\x1b[?2004h\x1b[?1004h\x1b[?1003h";
+  const make = (): { term: Terminal; addon: SerializeAddon } => {
+    const term = new Terminal({ rows: 8, cols: 40, scrollback: 100, allowProposedApi: true });
+    const addon = new SerializeAddon();
+    term.loadAddon(addon as never);
+    return { term, addon };
+  };
+  /// The saved blob of a shell with two lines that then started a full-screen program.
+  async function saved(program: string, options?: { excludeAltBuffer: boolean; excludeModes: boolean }): Promise<string> {
+    const { term, addon } = make();
+    await write(term, "alpha\r\nbeta\r\n" + program);
+    return addon.serialize(options);
+  }
+
+  it.each([
+    ["old, on the alternate screen", () => saved("\x1b[?1049h\x1b[HTUI" + MODES)],
+    ["old, modes only", () => saved(MODES)],
+    ["new", () => saved("\x1b[?1049h\x1b[HTUI" + MODES, { excludeAltBuffer: true, excludeModes: true })],
+  ])("restores %s into a plain shell", async (_name, blob) => {
+    const { term } = make();
+    await write(term, dropSavedModes(await blob()));
+    await write(term, "\r\n-- restored --\r\n");
+    await write(term, restoreScrollGuard(term.rows));
+    await write(term, CONPTY_STARTUP_BURST);
+
+    expect(term.buffer.active.type).toBe("normal");
+    expect(term.modes.mouseTrackingMode).toBe("none");
+    expect(term.modes.bracketedPasteMode).toBe(false);
+    expect(term.modes.sendFocusMode).toBe(false);
+    expect(term.modes.applicationCursorKeysMode).toBe(false);
+    expect(term.modes.applicationKeypadMode).toBe(false);
+    const buf = term.buffer.active;
+    const lines = Array.from({ length: buf.length }, (_, y) => buf.getLine(y)?.translateToString(true) ?? "");
+    expect(lines).toContain("alpha");
+    expect(lines).toContain("beta");
+    expect(lines).toContain("-- restored --");
+    expect(lines.join("\n")).not.toContain("TUI");
   });
 });

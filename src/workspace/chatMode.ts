@@ -2,6 +2,9 @@
 // and what a send from it came to. WorkspaceManager does the wiring.
 
 import type { SendOutcome } from "../chat/host";
+import type { DetectedAgent } from "../types";
+import type { ShellFamily } from "../terminal/shellQuote";
+import { launchableAgents } from "./agentLaunch";
 import { fileOpenTarget } from "../files/fileOpenTarget";
 import { isProbeable, type ProbeResult } from "../terminal/pathProbe";
 import type { PromptResult } from "../remote/remoteModel";
@@ -38,6 +41,60 @@ export function effectiveMode(o: ChatModeInput): "chat" | "terminal" {
   return "terminal";
 }
 
+/// Labels of the "Show as chat" choices of a plain terminal, in menu order.
+const CHAT_LABELS: Record<(typeof CHAT_AGENTS)[number], string> = {
+  claude: "Claude",
+  codex: "GPT (Codex)",
+  agy: "Antigravity",
+};
+
+export interface StartChatInput {
+  switchOn: boolean;
+  isTerminal: boolean;
+  isManager: boolean;
+  /// The pane's lead agent kind, null when it has none.
+  lead: string | null;
+  /// A shell is running in the pane.
+  running: boolean;
+  /// A command or a dialog has the shell.
+  busy: boolean;
+  /// `shellPrompt`: is the shell provably at an empty prompt?
+  prompt: "free" | "taken" | "unknown";
+  /// The last detection, null while none has finished.
+  detected: readonly DetectedAgent[] | null;
+  /// The pane's own shell.
+  family: ShellFamily;
+}
+
+export type StartChatReason = "otherAgent" | "notRunning" | "busy" | "noPrompt" | "notAtPrompt" | "wait" | "noAgent";
+
+/// "Show as chat" on a terminal with no chat agent: start one there. `command`
+/// is the line the "+" launcher types.
+export type StartChatRow =
+  | { kind: "hidden" }
+  | { kind: "disabled"; reason: StartChatReason }
+  | { kind: "agents"; agents: { id: string; label: string; command: string }[] };
+
+/// How long a sent message waits for a model change being typed (x 100 ms).
+export const MODEL_WAIT_STEPS = 100;
+
+export function startChatRow(o: StartChatInput): StartChatRow {
+  // A chat agent has the toggle instead.
+  if (!o.switchOn || !o.isTerminal || o.isManager || isChatAgent(o.lead)) return { kind: "hidden" };
+  const off = (reason: StartChatReason): StartChatRow => ({ kind: "disabled", reason });
+  if (o.lead) return off("otherAgent");
+  if (!o.running) return off("notRunning");
+  if (o.busy) return off("busy");
+  if (o.prompt !== "free") return off(o.prompt === "unknown" ? "noPrompt" : "notAtPrompt");
+  if (!o.detected) return off("wait");
+  const found = launchableAgents(o.detected, o.family);
+  const agents = CHAT_AGENTS.flatMap((id) => {
+    const hit = found.find((f) => f.agent.id === id);
+    return hit ? [{ id, label: CHAT_LABELS[id], command: hit.command }] : [];
+  });
+  return agents.length > 0 ? { kind: "agents", agents } : off("noAgent");
+}
+
 /// What the toggle saves: the opposite of what the panel shows now.
 export function toggledViewMode(effective: "chat" | "terminal"): "chat" | "terminal" {
   return effective === "chat" ? "terminal" : "chat";
@@ -70,6 +127,14 @@ export class ChatReadyLatch {
   forget(paneId: string): void {
     this.seen.delete(paneId);
   }
+}
+
+/// Whether a press on `el` inside a panel gives its terminal the focus. Text
+/// inputs keep their own, and the chat view decides for itself on click: focus
+/// moved before the click would close its popovers and end a text selection.
+export function pressFocusesPane(el: Element): boolean {
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return false;
+  return !el.closest(".pane__chat");
 }
 
 /// How long a chat outlives its agent.

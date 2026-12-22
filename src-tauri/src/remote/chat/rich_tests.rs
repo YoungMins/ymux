@@ -54,6 +54,7 @@ impl Chat {
             cwd,
             conv,
             pos,
+            None,
             &mut cached,
         );
         assert_eq!(v["state"], "ok", "{v}");
@@ -66,12 +67,28 @@ impl Chat {
 
     fn detail(&self, conv: &str, id: &str) -> Value {
         let mut cached = Some(self.path.clone());
-        detail(&self.binding(), self.dir.path(), "", conv, id, &mut cached)
+        detail(
+            &self.binding(),
+            self.dir.path(),
+            "",
+            conv,
+            id,
+            None,
+            &mut cached,
+        )
     }
 
     fn picture(&self, cwd: &str, conv: &str, id: &str) -> Value {
         let mut cached = Some(self.path.clone());
-        picture(&self.binding(), self.dir.path(), cwd, conv, id, &mut cached)
+        picture(
+            &self.binding(),
+            self.dir.path(),
+            cwd,
+            conv,
+            id,
+            None,
+            &mut cached,
+        )
     }
 }
 
@@ -558,6 +575,38 @@ fn nothing_to_show_is_unbound() {
         record_cwd: "",
         source: IdSource::Hook,
     };
-    let v = page(&b, dir.path(), "", "", None, &mut None);
+    let v = page(&b, dir.path(), "", "", None, None, &mut None);
     assert_eq!(v, json!({"state": "unbound"}));
+}
+
+#[test]
+fn a_plan_to_approve_comes_with_its_call() {
+    let long = "step\n".repeat(3000);
+    let c = Chat::new(
+        AgentKind::Claude,
+        &[line(
+            "assistant",
+            json!([
+                call(
+                    "p1",
+                    "ExitPlanMode",
+                    json!({"plan": "# Plan\n\u{1b}[1mdo\u{202e} it", "planFilePath": "/p.md"})
+                ),
+                call("p2", "ExitPlanMode", json!({"plan": long}))
+            ]),
+        )],
+    );
+    let items = c.items();
+    let tool = &items[0]["tool"];
+    assert_eq!(tool["name"], "ExitPlanMode");
+    assert_eq!(tool["more"], false);
+    let plan = tool["plan"].as_str().unwrap();
+    assert!(plan.starts_with("# Plan\n"), "{plan}");
+    assert!(!plan.contains('\u{1b}') && !plan.contains('\u{202e}'));
+    let cut = &items[1]["tool"];
+    assert_eq!(cut["plan"].as_str().unwrap().chars().count(), 8000);
+    assert_eq!(cut["more"], true);
+    let conv = c.read("", "", None)["conv"].as_str().unwrap().to_string();
+    let whole = c.detail(&conv, items[1]["id"].as_str().unwrap());
+    assert_eq!(whole["text"].as_str().unwrap(), long);
 }

@@ -1,0 +1,82 @@
+/* Slash command suggestions: a popover above the composer. Tokens of
+   src/style.css only; sizes in em; logical properties for RTL. */
+.chat-cmd {
+  position: absolute;
+  z-index: var(--z-modal);
+  box-sizing: border-box;
+  max-height: min(var(--chat-cmd-room, 15em), 15em);
+  padding: 0.3em;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--r-lg);
+  background: var(--chat-list-bg);
+  box-shadow: var(--shadow-pop);
+  container-type: inline-size;
+}
+.chat-cmd__row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6em;
+  padding: 0.2em 0.55em;
+  border-radius: var(--r-md);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.chat-cmd__row[aria-selected="true"] { background: var(--chat-list-head); }
+.chat-cmd__name {
+  flex: none;
+  max-width: 55%;
+  overflow: hidden;
+  color: var(--chat-agent-fg);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  text-overflow: ellipsis;
+}
+.chat-cmd__row--project .chat-cmd__name,
+.chat-cmd__row--user .chat-cmd__name { color: var(--lane-2); }
+.chat-cmd__row--plugin .chat-cmd__name,
+.chat-cmd__row--skill .chat-cmd__name { color: var(--lane-3); }
+.chat-cmd__mark { background: transparent; color: var(--lane-4); font-weight: 600; }
+.chat-cmd__args,
+.chat-cmd__desc,
+.chat-cmd__tag { color: var(--chat-cmd-fg); }
+.chat-cmd__row[aria-selected="true"] :is(.chat-cmd__args, .chat-cmd__desc, .chat-cmd__tag) { color: var(--chat-cmd-strong); }
+.chat-cmd__args {
+  flex: 0 1 auto;
+  max-width: 30%;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  opacity: 0.85;
+  text-overflow: ellipsis;
+}
+.chat-cmd__args:empty,
+.chat-cmd__tags:empty { display: none; }
+.chat-cmd__desc {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.9em;
+  text-overflow: ellipsis;
+}
+.chat-cmd__tags { display: inline-flex; flex: none; gap: 0.35em; }
+.chat-cmd__tag { font-size: 0.78em; }
+
+/* Narrow: the description takes a line of its own. */
+@container (max-width: 30em) {
+  .chat-cmd__row { flex-wrap: wrap; row-gap: 0; }
+  .chat-cmd__name { max-width: 100%; }
+  .chat-cmd__desc { flex-basis: 100%; order: 2; }
+  .chat-cmd__tags { margin-inline-start: auto; }
+}
+
+.chat-cmd-hint {
+  overflow: hidden;
+  padding-inline: 0.55em;
+  color: var(--chat-cmd-fg);
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: ltr;
+}

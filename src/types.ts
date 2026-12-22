@@ -211,6 +211,11 @@ export interface Config {
   chat_ui?: boolean;
   /// Agents ("claude", "codex", "agy") whose panels open as chat.
   chat_default_agents?: string[];
+  /// The user's own chat colours (`#rrggbb`), "" = the design's.
+  chat_color_user?: string;
+  chat_color_agent?: string;
+  chat_color_command?: string;
+  chat_color_code?: string;
 }
 
 export interface ManagerConfig {

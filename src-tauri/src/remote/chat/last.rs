@@ -108,7 +108,7 @@ fn line_items(agent: AgentKind, line: &[u8]) -> Option<(u64, Vec<(&'static str, 
         .and_then(rfc3339_ms)
         .unwrap_or(0);
     let raw = match agent {
-        AgentKind::Claude => claude_raw(&v, false),
+        AgentKind::Claude => claude_raw(&v, false, false),
         AgentKind::Codex => codex_raw(&v, false),
         AgentKind::Agy => return Some((ts, agy_items(&v))),
     };

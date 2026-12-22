@@ -37,7 +37,11 @@ export const SECTION_SOURCES: Record<SettingsSection, SectionSource> = {
     ],
   },
   canvas: { prefixes: ["settings.canvas."] },
-  chat: { prefixes: ["settings.chat."] },
+  chat: {
+    prefixes: ["settings.chat."],
+    // The preview's sample text is no setting.
+    exclude: ["settings.chat.color.sampleUser", "settings.chat.color.sampleReply"],
+  },
   activity: { prefixes: ["settings.activity."], exclude: ["settings.activity.selfTest", "settings.activity.selfTestHint"] },
   remote: { prefixes: ["settings.remote."] },
   syntax: { prefixes: ["settings.syntax."] },

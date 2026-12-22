@@ -559,6 +559,25 @@ fn list_dir(dir: &Path) -> Vec<String> {
 /// `refresh` re-runs the login-shell probe (the launcher's "Rescan").
 /// Spawns a shell and touches the filesystem — call it off the main thread.
 pub fn detect_agents(refresh: bool) -> Vec<DetectedAgent> {
+    let (path, known) = search_dirs(refresh);
+    detect_with(&path, &known, cfg!(windows), &is_launchable)
+}
+
+/// The full path of agent `id`'s program, found where [`detect_agents`] looks,
+/// for running it directly. A `.ps1` shim is not one: it needs a shell.
+/// Blocks like [`detect_agents`].
+pub fn find_program(id: &str) -> Option<PathBuf> {
+    let def = AGENTS.iter().find(|a| a.id == id)?;
+    let (path, known) = search_dirs(false);
+    def.exes.iter().find_map(|exe| {
+        let mut names = candidate_names(exe, cfg!(windows));
+        names.retain(|n| !is_ps1(Path::new(n)));
+        locate(&path, &names, &is_launchable).or_else(|| locate(&known, &names, &is_launchable))
+    })
+}
+
+/// (`PATH` directories, known install directories).
+fn search_dirs(refresh: bool) -> (Vec<PathBuf>, Vec<PathBuf>) {
     let process = path_dirs(std::env::var_os("PATH").as_deref());
     let path = merge_dirs(&login_shell_path(refresh), &process);
     let (appdata, localappdata) = if cfg!(windows) {
@@ -580,7 +599,7 @@ pub fn detect_agents(refresh: bool) -> Vec<DetectedAgent> {
         cfg!(windows),
         &list_dir,
     ));
-    detect_with(&path, &known, cfg!(windows), &is_launchable)
+    (path, known)
 }
 
 #[cfg(test)]

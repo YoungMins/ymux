@@ -671,6 +671,7 @@ fn big_lines_are_paid_from_their_own_pool_and_a_page_stops_at_a_line_start() {
                 big: true,
                 redact: true,
                 rich: false,
+                sub: false,
             },
             0,
             lc,
@@ -695,6 +696,7 @@ fn big_lines_are_paid_from_their_own_pool_and_a_page_stops_at_a_line_start() {
                 big: true,
                 redact: true,
                 rich: false,
+                sub: false,
             },
             lc,
             false,
@@ -806,6 +808,7 @@ fn a_normal_session_never_comes_near_the_work_budget() {
             big: true,
             redact: true,
             rich: false,
+            sub: false,
         },
         SID,
         opened(&p),
@@ -830,6 +833,7 @@ fn a_normal_session_never_comes_near_the_work_budget() {
                 big: true,
                 redact: true,
                 rich: false,
+                sub: false,
             },
             SID,
             opened(&p),
@@ -905,6 +909,7 @@ impl Phone {
             big,
             redact: true,
             rich: false,
+            sub: false,
         };
         let r = super::read_opened(rd, SID, opened(p), conv, pos, &mut work);
         self.budget.charge(self.now, "phone", work);
@@ -1087,6 +1092,7 @@ fn a_budget_stop_is_truthful_and_nothing_is_skipped() {
                 big: big_ok,
                 redact: true,
                 rich: false,
+                sub: false,
             },
             SID,
             opened(&p),
@@ -1146,6 +1152,7 @@ fn a_budget_stop_is_truthful_and_nothing_is_skipped() {
             big: false,
             redact: true,
             rich: false,
+            sub: false,
         },
         SID,
         opened(&p2),
@@ -1162,6 +1169,7 @@ fn a_budget_stop_is_truthful_and_nothing_is_skipped() {
             big: false,
             redact: true,
             rich: false,
+            sub: false,
         },
         SID,
         opened(&p2),
@@ -1191,6 +1199,7 @@ fn a_big_line_is_charged_by_its_own_length_once() {
             big: true,
             redact: true,
             rich: false,
+            sub: false,
         },
         SID,
         opened(&p),
@@ -1299,6 +1308,7 @@ fn a_big_line_cut_off_by_page_overflow_is_charged_only_when_it_is_consumed() {
         big: true,
         redact: true,
         rich: false,
+        sub: false,
     };
     let mut work = 0;
     let r =

@@ -108,10 +108,22 @@ export interface Pending {
 
 export const PENDING_TTL_MS = 60_000;
 
+const INTERRUPTED = new Set(["[Request interrupted by user]", "[Request interrupted by user for tool use]"]);
+
+/// Claude's record of a stopped turn, written in the user's name.
+export function isInterrupt(item: ChatItem): boolean {
+  return item.role === "user" && INTERRUPTED.has(item.text) && !item.images?.length;
+}
+
+/// A message the user really sent.
+export function isUserTurn(item: ChatItem): boolean {
+  return item.role === "user" && !isInterrupt(item);
+}
+
 const norm = (s: string): string => s.replace(/\s+/g, " ").trim();
 
 function matches(p: Pending, item: ChatItem): boolean {
-  if (item.role !== "user") return false;
+  if (!isUserTurn(item)) return false;
   if (p.after !== "" && compareIds(item.id, p.after) <= 0) return false;
   const sent = norm(p.text);
   if (sent === "") return p.attachments > 0;
@@ -154,12 +166,16 @@ export interface ChangedFile {
 
 export type Row =
   | { type: "user"; key: string; item: ChatItem }
+  | { type: "stopped"; key: string; item: ChatItem }
   | { type: "assistant"; key: string; item: ChatItem }
   | { type: "tools"; key: string; tools: ToolRow[] }
   /// Pictures a tool handed the agent, with no call of their own.
   | { type: "pictures"; key: string; item: ChatItem }
   | { type: "footer"; key: string; ms: number; files: ChangedFile[] }
-  | { type: "pending"; key: string; pending: Pending };
+  /// `stale`: the agent is idle and the transcript went on without it.
+  | { type: "pending"; key: string; pending: Pending; stale: boolean }
+  /// A stopped prompt that could not go back into the message box.
+  | { type: "notSent"; key: string };
 
 function changedFiles(tools: readonly ToolRow[]): ChangedFile[] {
   const files = new Map<string, ChangedFile>();
@@ -185,6 +201,7 @@ export function buildRows(
 ): Row[] {
   const results = new Map<string, ChatItem>();
   for (const it of items) if (it.role === "result" && it.result?.call) results.set(it.result.call, it);
+  // The stop marker counts here: unfinished tools before it are not running.
   let lastUser = -1;
   for (let i = 0; i < items.length; i++) if (items[i].role === "user") lastUser = i;
   // Whether the last loaded turn is still being worked on. A message queued to
@@ -210,7 +227,10 @@ export function buildRows(
 
   items.forEach((item, i) => {
     if (turn && item.role !== "user" && item.ts_ms > turn.lastTs) turn.lastTs = item.ts_ms;
-    if (item.role === "user") {
+    if (isInterrupt(item)) {
+      flush();
+      rows.push({ type: "stopped", key: item.id, item });
+    } else if (item.role === "user") {
       endTurn(false);
       rows.push({ type: "user", key: item.id, item });
       turn = { user: item, tools: [], lastTs: 0 };
@@ -238,7 +258,11 @@ export function buildRows(
     // Results are drawn inside their call; one without it waits for older paging.
   });
   endTurn(true);
-  for (const p of pending) rows.push({ type: "pending", key: `p:${p.id}`, pending: p });
+  const busy = phase === "working" || phase === "waiting";
+  for (const p of pending) {
+    const stale = !busy && items.some((i) => p.after === "" || compareIds(i.id, p.after) > 0);
+    rows.push({ type: "pending", key: `p:${p.id}`, pending: p, stale });
+  }
   return rows;
 }
 
@@ -254,7 +278,7 @@ export function latestTodos(items: readonly ChatItem[]): ChatTodo[] | null {
 /// The assistant text after the last user message, newest first.
 export function lastAnswer(items: readonly ChatItem[]): ChatItem | null {
   for (let i = items.length - 1; i >= 0; i--) {
-    if (items[i].role === "user") return null;
+    if (isUserTurn(items[i])) return null;
     if (items[i].role === "assistant" && items[i].text) return items[i];
   }
   return null;

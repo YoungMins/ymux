@@ -24,6 +24,7 @@ import { buildIndex, matchingSections, rowVisible, textMatches, type SectionInde
 import { trapTab } from "../ui/trapTab";
 import { iconSvg, type IconName } from "../ui/icons";
 import { appearanceRow } from "./appearanceRow";
+import { renderChatColors } from "./chatColorRows";
 import { parseColourInput, resolveCanvasLook, validColour, type CanvasLook } from "../canvas/surface";
 
 interface SyntaxField {
@@ -506,9 +507,11 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
       return box;
     };
     const agents: HTMLInputElement[] = [];
+    let enableColors: (on: boolean) => void = () => {};
     toggle(t("settings.chat.enable"), manager.chatEnabled, (on) => {
       manager.setChatSettings({ chat_ui: on });
       for (const box of agents) box.disabled = !on;
+      enableColors(on);
     });
     const hint = document.createElement("p");
     hint.className = "settings-row__hint";
@@ -523,6 +526,12 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
       box.disabled = !manager.chatEnabled;
       agents.push(box);
     }
+    enableColors = renderChatColors(
+      host,
+      () => manager.chatColors,
+      (patch) => manager.setChatSettings(patch),
+      manager.chatEnabled,
+    );
   }
 
   function renderCanvas(host: HTMLElement): void {

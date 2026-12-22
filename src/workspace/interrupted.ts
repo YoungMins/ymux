@@ -22,7 +22,7 @@ export function screenInterrupted(rows: readonly string[]): boolean {
   return false;
 }
 
-const SPINNER = /^\s*[✻✽✶✳✢·*]\s+\S[^…]*…/;
+export const SPINNER = /^\s*[✻✽✶✳✢·*]\s+\S[^…]*…/;
 
 /// A turn is running: the proof that one began after a stop. The mark being
 /// gone is none: `/model` writes below it, a long draft pushes it away.

@@ -1,24 +1,14 @@
-// Tool calls as quiet rows that open into cards: kind, summary, state, the
-// change (+n -m); open shows the diff, the plan or the first lines of output.
-// A card is built once per call and then only updated.
+// Tool calls as rows on one rail: kind, name, what it works on, the change
+// (+n -m), how long it took. Only a failure is loud. Open shows the diff, the
+// plan or the first lines of output. A card is built once per call and then
+// only updated.
 
-import type { ChatDetail, ChatHost, ChatTodo, ToolKind } from "./host";
-import type { ToolRow, ToolState } from "./chatModel";
+import type { ChatDetail, ChatHost, ChatTodo } from "./host";
+import { duration, type ToolRow, type ToolState } from "./chatModel";
 import { diffStat, diffView } from "./diffView";
 import type { Pictures } from "./pictures";
-import { baseName, button, h, icon, iconButton, setLabel, tr, type ChatIcon } from "./dom";
-
-const KIND_ICON: Record<ToolKind, ChatIcon> = {
-  shell: "terminal",
-  edit: "pencil",
-  write: "filePlus",
-  read: "file",
-  search: "search",
-  todo: "list",
-  agent: "agent",
-  question: "question",
-  other: "dot",
-};
+import { button, h, icon, iconButton, setLabel, tr } from "./dom";
+import { fileLabel, toolArgument, toolKind, toolLabel } from "./toolLabel";
 
 /// What Claude Code tells its model when the user stops or declines a tool:
 /// instructions to the model, not something to show a person.
@@ -33,11 +23,22 @@ const STATE_KEY: Record<ToolState, string> = {
 
 export interface CardContext {
   host: ChatHost;
+  /// Set for a subagent's conversation.
+  sub?: string;
   pictures: Pictures;
   conv: () => string;
   copy: (text: string) => void;
+  /// Draws `text` as an answer's markdown.
+  markdown: (target: HTMLElement, text: string) => void;
   /// The card grew or shrank.
   resized: () => void;
+}
+
+/// "" for a call too short to mention, or with no times recorded.
+function took(row: ToolRow): string {
+  const ms = row.resultItem && row.item.ts_ms > 0 ? row.resultItem.ts_ms - row.item.ts_ms : 0;
+  if (ms < 1000) return "";
+  return ms < 10_000 ? `${(Math.floor(ms / 100) / 10).toFixed(1)}s` : duration(ms);
 }
 
 export function todoList(todos: readonly ChatTodo[]): HTMLElement {
@@ -59,6 +60,9 @@ export class ToolCard {
   private head = h("button", "chat-tool__head");
   private stateMark = h("span", "chat-tool__state");
   private stat = h("span", "chat-tool__stat");
+  private time = h("span", "chat-tool__time");
+  /// What the row says beside the name.
+  private argument: string;
   private error = h("div", "chat-tool__error");
   private body = h("div", "chat-tool__body");
   private open = false;
@@ -76,23 +80,23 @@ export class ToolCard {
     this.row = row;
     const tool = row.tool;
     this.element.dataset.item = row.item.id;
+    const kind = toolKind(tool.kind, tool.name);
+    this.element.dataset.kind = kind;
     this.head.type = "button";
     this.head.setAttribute("aria-expanded", "false");
     const chevron = icon("chevron");
     chevron.classList.add("chat-tool__chevron");
-    // With a file, the row reads "Edit file.ts": the name opens the file.
-    let text = row.item.text || tool.name;
+    this.argument = toolArgument(tool.name, row.item.text);
     // A plan update with nothing to say of itself says how far the plan is.
-    if (tool.todos && text === tool.name) {
+    if (tool.todos && !this.argument) {
       const done = tool.todos.filter((t) => t.status === "completed").length;
-      text = tr("chat.plan", { done, total: tool.todos.length });
+      this.argument = tr("chat.plan", { done, total: tool.todos.length });
     }
-    const summary = h("span", "chat-tool__summary", tool.path ? tool.name : text);
-    summary.title = text;
-    summary.dir = "auto";
-    this.head.append(icon(KIND_ICON[tool.kind] ?? "dot"), summary);
+    // With a file, the row reads "Edit src/file.ts": the path opens the file.
+    this.head.append(...toolLabel(kind, tool.name, tool.path ? "" : this.argument));
+    this.head.title = this.argument || tool.name;
     const tail = h("span", "chat-tool__tail");
-    tail.append(this.stat, this.stateMark, chevron);
+    tail.append(this.stat, this.time, this.stateMark, chevron);
     const top = h("div", "chat-tool__top");
     // The whole row toggles; the button inside is what the keyboard reaches.
     top.addEventListener("click", (e) => {
@@ -102,7 +106,8 @@ export class ToolCard {
     if (tool.path) {
       const path = tool.path;
       const others = (tool.diff?.files?.length ?? 1) - 1;
-      const open = button(baseName(path) + (others > 0 ? ` +${others}` : ""), "chat-tool__path");
+      const open = button("", "chat-tool__path");
+      open.append(...fileLabel(path, others));
       setLabel(open, tr("chat.openFile", { path }));
       open.addEventListener("click", () => ctx.host.openFile(path));
       top.appendChild(open);
@@ -112,7 +117,47 @@ export class ToolCard {
     this.body.hidden = true;
     this.error.hidden = true;
     this.element.append(top, this.error, this.body);
+    if (tool.plan) this.element.appendChild(this.planBlock(tool.plan, tool.more));
     this.update(row);
+  }
+
+  /// The plan to be approved: open, as tall as it is, and foldable.
+  private planBlock(plan: string, more: boolean): HTMLElement {
+    const box = h("div", "chat-plan");
+    const title = button("", "chat-plan__title");
+    const chevron = icon("chevron");
+    title.append(chevron, h("span", undefined, tr("chat.planTitle")));
+    title.setAttribute("aria-expanded", "true");
+    const content = h("div", "chat-plan__content");
+    const text = h("div", "chat-body");
+    text.dir = "auto";
+    this.ctx.markdown(text, plan);
+    content.appendChild(text);
+    if (more) {
+      const all = button(tr("chat.showAll"), "chat-btn chat-btn--quiet");
+      all.dataset.action = "plan";
+      all.addEventListener("click", () => {
+        all.disabled = true;
+        const gone = (): void => {
+          all.textContent = tr("chat.gone");
+        };
+        void this.ctx.host.detail(this.ctx.conv(), this.row.item.id, this.ctx.sub).then((d) => {
+          if (d.result !== "ok") return gone();
+          this.ctx.markdown(text, d.text);
+          if (d.truncated) content.appendChild(h("div", "chat-tool__meta", tr("chat.truncated")));
+          all.remove();
+          this.ctx.resized();
+        }, gone);
+      });
+      content.appendChild(all);
+    }
+    title.addEventListener("click", () => {
+      content.hidden = !content.hidden;
+      title.setAttribute("aria-expanded", String(!content.hidden));
+      this.ctx.resized();
+    });
+    box.append(title, content);
+    return box;
   }
 
   update(row: ToolRow): void {
@@ -131,9 +176,10 @@ export class ToolCard {
     this.stateMark.replaceChildren();
     setLabel(this.stateMark, tr(STATE_KEY[row.state]));
     this.stateMark.setAttribute("role", "img");
-    if (row.state === "ok") this.stateMark.appendChild(icon("check"));
-    else if (row.state === "failed") this.stateMark.append(icon("close"), h("span", undefined, tr("chat.tool.failed")));
-    else this.stateMark.appendChild(h("span", "chat-tool__pip"));
+    // Success and "no result" are named for assistive tech only.
+    if (row.state === "failed") this.stateMark.append(icon("close"), h("span", undefined, tr("chat.tool.failed")));
+    else if (row.state === "running") this.stateMark.appendChild(h("span", "chat-tool__pip"));
+    this.time.textContent = took(row);
     this.stat.replaceChildren(...(diff && row.state !== "failed" ? [diffStat(diff.added, diff.removed)] : []));
     // A failure shows its first line without being opened.
     const first = row.state === "failed" ? (row.result?.preview.split("\n").find((l) => l.trim()) ?? "") : "";
@@ -145,7 +191,7 @@ export class ToolCard {
   /// What search looks through, also while closed.
   haystack(): string {
     const r = this.row;
-    return [r.item.text, r.tool.name, r.tool.path ?? "", r.result?.preview ?? ""].join("\n").toLowerCase();
+    return [r.item.text, r.tool.name, r.tool.path ?? "", r.result?.preview ?? "", r.tool.plan ?? ""].join("\n").toLowerCase();
   }
 
   private toggle(): void {
@@ -168,7 +214,7 @@ export class ToolCard {
     const parts: HTMLElement[] = [];
     if (diff) parts.push(diffView(diff));
     else if (tool.todos) parts.push(todoList(tool.todos));
-    else parts.push(h("pre", "chat-tool__input", item.text || tool.name));
+    else parts.push(h("pre", "chat-tool__input", this.argument || tool.name));
     if (result?.preview && (!diff || !result.ok)) {
       parts.push(this.output(result.preview.startsWith(USER_STOP) ? tr("chat.tool.stopped") : result.preview));
     }
@@ -176,7 +222,7 @@ export class ToolCard {
     const images = resultItem?.images ?? item.images;
     if (images?.length) parts.push(this.ctx.pictures.strip(this.ctx.conv(), images));
     if (tool.more || result?.more || diff?.truncated) {
-      const more = button(tr("chat.showAll"), "chat-btn chat-tool__more");
+      const more = button(tr("chat.showAll"), "chat-btn chat-btn--quiet chat-tool__more");
       more.addEventListener("click", () => void this.showAll(more));
       parts.push(more);
     }
@@ -198,7 +244,7 @@ export class ToolCard {
     const conv = this.ctx.conv();
     const ask = async (id: string): Promise<ChatDetail> => {
       try {
-        return await this.ctx.host.detail(conv, id);
+        return await this.ctx.host.detail(conv, id, this.ctx.sub);
       } catch {
         return { result: "gone" };
       }
@@ -220,7 +266,7 @@ export class ToolCard {
     const parts: HTMLElement[] = [];
     const change = out?.result === "ok" && out.diff ? out.diff : call?.result === "ok" && call.diff ? call.diff : diff;
     if (change) parts.push(diffView(change));
-    else parts.push(call?.result === "ok" ? this.output(call.text) : h("pre", "chat-tool__input", item.text || tool.name));
+    else parts.push(call?.result === "ok" ? this.output(call.text) : h("pre", "chat-tool__input", this.argument || tool.name));
     if (out?.result === "ok" && out.text && (!change || !result?.ok)) parts.push(this.output(out.text));
     else if (result?.preview && !change) parts.push(this.output(result.preview));
     if (answers.some((d) => d.result === "ok" && d.truncated)) parts.push(h("div", "chat-tool__meta", tr("chat.truncated")));
@@ -297,8 +343,8 @@ export class ToolGroup {
     const folds = this.rows.length > FOLD_OVER;
     let folded = 0;
     this.rows.forEach((row, i) => {
-      // A failure is never folded away.
-      const hide = folds && i < this.rows.length - KEEP_SHOWN && row.state !== "failed";
+      // A failure is never folded away, nor a plan.
+      const hide = folds && i < this.rows.length - KEEP_SHOWN && row.state !== "failed" && !row.tool.plan;
       if (hide) folded++;
       const card = this.cards.get(row.item.id);
       if (card) card.element.hidden = hide && !this.unfolded;

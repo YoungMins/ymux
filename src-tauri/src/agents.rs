@@ -98,6 +98,20 @@ struct PaneState {
     /// it. Empty until a hook arrives — the process scan cannot know it, and
     /// `crate::agent_sessions` falls back to reading the CLI's transcripts.
     session_id: String,
+    /// Permission requests nobody has been seen to answer. While there is
+    /// one the lead shows as waiting, whoever asked.
+    asking: Vec<Request>,
+    /// The lead's own status and tool meanwhile, to go back to.
+    resume: Option<(AgentStatus, Option<String>)>,
+}
+
+/// One open `PermissionRequest`. The hook carries no `tool_use_id`, so the
+/// tool's name is what tells one agent's calls apart.
+#[derive(Debug)]
+struct Request {
+    /// The subagent that asked; `None` = the lead.
+    agent: Option<String>,
+    tool: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -160,6 +174,24 @@ impl AgentRegistry {
         if !ev.session_id.is_empty() {
             st.session_id = ev.session_id.clone();
         }
+        // The event applies to the lead as it was before anyone asked.
+        if let (Some((status, tool)), Some(lead)) = (st.resume.take(), st.agents.lead.as_mut()) {
+            lead.status = status;
+            lead.tool = tool;
+        }
+        match ev.event.as_str() {
+            // The asker went on: it started a call, or finished the one it
+            // asked about (not a different one running beside it).
+            "PreToolUse" | "SubagentStop" => st.asking.retain(|r| r.agent.as_deref() != sub_id),
+            "PostToolUse" | "PostToolUseFailure" => st.asking.retain(|r| {
+                r.agent.as_deref() != sub_id
+                    || matches!((&r.tool, &ev.tool_name), (Some(a), Some(b)) if a != b)
+            }),
+            "Stop" | "StopFailure" | "UserPromptSubmit" | "SessionStart" | "SessionEnd" => {
+                st.asking.clear()
+            }
+            _ => {}
+        }
         match ev.event.as_str() {
             "SessionStart" => {
                 st.agents.subagents.clear();
@@ -178,7 +210,13 @@ impl AgentRegistry {
                 None => set_lead(st, &ev.agent, AgentStatus::Working, ev.tool_name.clone()),
             },
             "PermissionRequest" => {
-                set_lead(st, &ev.agent, AgentStatus::Waiting, ev.tool_name.clone())
+                if st.agents.lead.as_ref().map(|l| l.source) != Some(AgentSource::Hook) {
+                    set_lead(st, &ev.agent, AgentStatus::Working, None);
+                }
+                st.asking.push(Request {
+                    agent: sub_id.map(str::to_string),
+                    tool: ev.tool_name.clone(),
+                });
             }
             "Stop" | "StopFailure" | "PostCompact" => {
                 set_lead(st, &ev.agent, AgentStatus::Done, None)
@@ -197,6 +235,11 @@ impl AgentRegistry {
                 }
             }
             _ => {}
+        }
+        if let (Some(request), Some(lead)) = (st.asking.last(), st.agents.lead.as_mut()) {
+            st.resume = Some((lead.status, lead.tool.take()));
+            lead.status = AgentStatus::Waiting;
+            lead.tool = request.tool.clone();
         }
         self.snapshot() != before
     }
@@ -416,6 +459,171 @@ mod tests {
         reg.apply_hook(&ev(p, "SessionStart"));
         reg.apply_hook(&tool_ev(p, "PermissionRequest", "Bash"));
         assert_eq!(lead(&reg, p).status, AgentStatus::Waiting);
+    }
+
+    fn ask(pane: Uuid, agent: Option<&str>, event: &str, tool: &str) -> HookEvent {
+        HookEvent {
+            agent_id: agent.map(str::to_string),
+            tool_name: (!tool.is_empty()).then(|| tool.to_string()),
+            ..ev(pane, event)
+        }
+    }
+
+    /// The lead's status after each event, from a lead that is working.
+    fn statuses(events: &[(Option<&str>, &str, &str)]) -> Vec<AgentStatus> {
+        let p = Uuid::new_v4();
+        let mut reg = AgentRegistry::default();
+        reg.apply_hook(&ev(p, "UserPromptSubmit"));
+        events
+            .iter()
+            .map(|(agent, event, tool)| {
+                reg.apply_hook(&ask(p, *agent, event, tool));
+                lead(&reg, p).status
+            })
+            .collect()
+    }
+
+    use AgentStatus::{Done, Waiting, Working};
+
+    #[test]
+    fn a_subagents_request_ends_with_its_own_next_event() {
+        const A: Option<&str> = Some("a");
+        for end in [
+            "PreToolUse",
+            "PostToolUse",
+            "PostToolUseFailure",
+            "SubagentStop",
+        ] {
+            assert_eq!(
+                statuses(&[
+                    (A, "PreToolUse", "Bash"),
+                    (A, "PermissionRequest", "Bash"),
+                    (A, end, "Bash"),
+                ]),
+                [Working, Waiting, Working],
+                "{end}"
+            );
+        }
+        // Another agent's events say nothing about it.
+        assert_eq!(
+            statuses(&[
+                (A, "PermissionRequest", "Bash"),
+                (Some("b"), "PostToolUse", "Bash"),
+                (Some("b"), "SubagentStop", ""),
+                (None, "PreToolUse", "Bash"),
+                (None, "PostToolUse", "Bash"),
+                (None, "PostCompact", ""),
+                (A, "PostToolUse", "Bash"),
+            ]),
+            [Waiting, Waiting, Waiting, Waiting, Waiting, Waiting, Done]
+        );
+    }
+
+    #[test]
+    fn another_calls_result_leaves_the_request_open() {
+        const A: Option<&str> = Some("a");
+        for agent in [A, None] {
+            assert_eq!(
+                statuses(&[
+                    (agent, "PermissionRequest", "Bash"),
+                    (agent, "PostToolUse", "Read"),
+                    (agent, "PostToolUseFailure", "Grep"),
+                    (agent, "PostToolUse", "Bash"),
+                ]),
+                [Waiting, Waiting, Waiting, Working]
+            );
+            // Refused: no result comes, the next call shows it moved on.
+            assert_eq!(
+                statuses(&[
+                    (agent, "PermissionRequest", "Bash"),
+                    (agent, "PreToolUse", "Read"),
+                ]),
+                [Waiting, Working]
+            );
+        }
+    }
+
+    #[test]
+    fn every_asker_must_be_answered() {
+        const A: Option<&str> = Some("a");
+        const B: Option<&str> = Some("b");
+        for (first, second) in [(A, B), (B, A)] {
+            assert_eq!(
+                statuses(&[
+                    (A, "PermissionRequest", "Bash"),
+                    (B, "PermissionRequest", "Edit"),
+                    (first, "SubagentStop", ""),
+                    (second, "SubagentStop", ""),
+                ]),
+                [Waiting, Waiting, Waiting, Working]
+            );
+        }
+        assert_eq!(
+            statuses(&[
+                (None, "PermissionRequest", "Bash"),
+                (A, "PermissionRequest", "Edit"),
+                (None, "PostToolUse", "Bash"),
+                (A, "PostToolUse", "Edit"),
+            ]),
+            [Waiting, Waiting, Waiting, Working]
+        );
+    }
+
+    #[test]
+    fn a_finished_lead_goes_back_to_done() {
+        const A: Option<&str> = Some("a");
+        assert_eq!(
+            statuses(&[
+                (None, "Stop", ""),
+                (A, "PermissionRequest", "Bash"),
+                (A, "PostToolUse", "Bash"),
+            ]),
+            [Done, Waiting, Done]
+        );
+    }
+
+    #[test]
+    fn a_turn_or_session_boundary_drops_every_request() {
+        const A: Option<&str> = Some("a");
+        for (boundary, after) in [
+            ("Stop", Done),
+            ("StopFailure", Done),
+            ("UserPromptSubmit", Working),
+            ("SessionStart", AgentStatus::Idle),
+        ] {
+            assert_eq!(
+                statuses(&[
+                    (A, "PermissionRequest", "Bash"),
+                    (None, boundary, ""),
+                    // Nothing is left to bring the waiting back.
+                    (Some("b"), "PostToolUse", "Read"),
+                ]),
+                [Waiting, after, after],
+                "{boundary}"
+            );
+        }
+        let p = Uuid::new_v4();
+        let mut reg = AgentRegistry::default();
+        reg.apply_hook(&ask(p, A, "PermissionRequest", "Bash"));
+        assert_eq!(lead(&reg, p).status, Waiting);
+        reg.apply_hook(&ev(p, "SessionEnd"));
+        reg.apply_hook(&ask(p, None, "PreToolUse", "Bash"));
+        assert_eq!(lead(&reg, p).status, Working);
+    }
+
+    #[test]
+    fn a_request_makes_a_process_lead_hook_sourced() {
+        for agent in [Some("a"), None] {
+            let p = Uuid::new_v4();
+            let mut reg = AgentRegistry::default();
+            reg.apply_scan(&set(&[p]), &found(&[(p, "claude")]));
+            reg.apply_hook(&ask(p, agent, "PermissionRequest", "Bash"));
+            let l = lead(&reg, p);
+            assert_eq!((l.source, l.status), (AgentSource::Hook, Waiting));
+            reg.apply_hook(&ask(p, agent, "PostToolUse", "Bash"));
+            let l = lead(&reg, p);
+            assert_eq!((l.source, l.status), (AgentSource::Hook, Working));
+        }
     }
 
     #[test]

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { detectBlockingScreen, dropEchoRows } from "./blockingScreen";
+import { menuIsPending, screenShowsDialog } from "../remote/dialogState";
+import { detectBlockingScreen, dialogOnly, dropEchoRows } from "./blockingScreen";
 
 const claudeTrust = [
   "╭──────────────────────────────────────────────╮",
@@ -169,5 +170,75 @@ describe("echo of our own pasted prompt", () => {
   it("a too-short first line drops nothing", () => {
     expect(dropEchoRows(["❯ 1. Yes"], "1")).toEqual(["❯ 1. Yes"]);
     expect(dropEchoRows(["a"], "   ")).toEqual(["a"]);
+  });
+});
+
+describe("a slash command's completion list", () => {
+  const rule = "─".repeat(60);
+  const agy = (input: string, hint = ["  ↑/↓ Navigate · enter Select · tab Complete"]): string[] => [
+    rule,
+    input,
+    rule,
+    "> Gemini Hydrogen (High)  gemini-4-hydrogen-high",
+    "",
+    ...hint,
+    "esc to cancel                         auto · Gemini Neon · high",
+  ];
+  const command = "/model gemini-4-hydrogen-high";
+  const typed = `> ${command}`;
+
+  it("lets Enter follow the command we just pasted", () => {
+    expect(detectBlockingScreen(agy(typed), command, true)).toBeNull();
+  });
+
+  it("reads the input row, not a highlighted row of the list", () => {
+    const list = (input: string, row: string): string[] => [rule, input, rule, row, "", "  enter Select · tab Complete"];
+    expect(detectBlockingScreen(list("> /clear", "> /clear   Clear the conversation"), "/clear", true)).toBeNull();
+    expect(detectBlockingScreen(list("> /mod", "> /model   Set the model"), "/model", true)).toBe("completion");
+  });
+
+  it("holds Enter while the list highlights another command", () => {
+    const list = (row: string): string[] => [rule, "> /mod", rule, row, "", "  enter Select · tab Complete"];
+    expect(detectBlockingScreen(list("> /model   Set the model"), "/mod", true)).toBe("completion");
+    expect(detectBlockingScreen(list("> /mod   Moderate"), "/mod", true)).toBeNull();
+    expect(detectBlockingScreen(list("  /model   Set the model"), "/mod", true)).toBeNull();
+  });
+
+  it("is in the way of a paste, over someone's typed command or our old one", () => {
+    expect(detectBlockingScreen(agy("> /mod"))).toBe("completion");
+    expect(detectBlockingScreen(agy(typed), command)).toBe("completion");
+    expect(detectBlockingScreen(agy("> /mod"), command, true)).toBe("completion");
+    expect(detectBlockingScreen(agy("> /model"), "/mod", true)).toBe("completion");
+  });
+
+  it("is found with the footer wrapped onto two rows", () => {
+    const wrapped = agy(typed, ["  ↑/↓ Navigate · enter Select", "  · tab Complete"]);
+    expect(detectBlockingScreen(wrapped, command, true)).toBeNull();
+    expect(detectBlockingScreen(wrapped)).toBe("completion");
+  });
+
+  it("is nothing the phone or the chat would call a question", () => {
+    expect(dialogOnly(detectBlockingScreen(agy("> /mod")))).toBeNull();
+    expect(screenShowsDialog(agy(typed))).toBe(false);
+    expect(menuIsPending(agy(typed))).toBe(false);
+  });
+
+  it("a picker without `tab Complete` still blocks under an old command", () => {
+    expect(detectBlockingScreen(agy(typed, ["  ↑/↓ Navigate · enter Select"]), command, true)).toBe("select");
+  });
+
+  it("a dialog below an echoed command still blocks", () => {
+    const history = ["❯ /model sonnet", "", "Switch model?"];
+    expect(detectBlockingScreen([...history, "❯ 1. Yes", "  2. No"], "/model sonnet", true)).toBe("select");
+    expect(detectBlockingScreen([...history, "  Enter to confirm · Esc to cancel"], "/model sonnet", true)).toBe("select");
+  });
+
+  it("a trust phrase wins over the list", () => {
+    expect(detectBlockingScreen(["Do you trust this folder?", ...agy(typed)], command, true)).toBe("trust");
+  });
+
+  it("Claude's and Codex's popups carry no dialog footer", () => {
+    expect(detectBlockingScreen(["❯ /mod", "  /model   Set the AI model", "  /mcp     Manage MCP servers"])).toBeNull();
+    expect(detectBlockingScreen(["› $rev", "", "  $review   Review changes", "  tab to complete · esc to close"])).toBeNull();
   });
 });

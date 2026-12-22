@@ -109,6 +109,18 @@ pub struct Config {
     /// `chat_ui`.
     #[serde(default)]
     pub chat_default_agents: Vec<String>,
+    /// The chat view's colours for the user's messages, the agent's, commands
+    /// and code, as `#rrggbb`; empty = the design's own. `String`s (rule 3).
+    /// User settings, copied in `merge_layouts_from` (anything else becomes
+    /// empty there); additive, no `CONFIG_VERSION` bump.
+    #[serde(default)]
+    pub chat_color_user: String,
+    #[serde(default)]
+    pub chat_color_agent: String,
+    #[serde(default)]
+    pub chat_color_command: String,
+    #[serde(default)]
+    pub chat_color_code: String,
     #[serde(default = "default_paste_image_retention_hours")]
     pub paste_image_retention_hours: u32,
     /// Base directory under which ymux creates git worktrees for panes opened
@@ -445,6 +457,10 @@ impl Default for Config {
             default_layout_mode: String::new(),
             chat_ui: false,
             chat_default_agents: Vec::new(),
+            chat_color_user: String::new(),
+            chat_color_agent: String::new(),
+            chat_color_command: String::new(),
+            chat_color_code: String::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: default_font_size(),
@@ -460,6 +476,18 @@ impl Default for Config {
             manager: ManagerConfig::default(),
             first_run_dismissed: false,
         }
+    }
+}
+
+/// `color` when it is exactly `#rrggbb`, else empty.
+fn hex_color_or_empty(color: String) -> String {
+    let ok = color
+        .strip_prefix('#')
+        .is_some_and(|h| h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit()));
+    if ok {
+        color
+    } else {
+        String::new()
     }
 }
 
@@ -566,6 +594,10 @@ impl Config {
         self.default_layout_mode = incoming.default_layout_mode;
         self.chat_ui = incoming.chat_ui;
         self.chat_default_agents = incoming.chat_default_agents;
+        self.chat_color_user = hex_color_or_empty(incoming.chat_color_user);
+        self.chat_color_agent = hex_color_or_empty(incoming.chat_color_agent);
+        self.chat_color_command = hex_color_or_empty(incoming.chat_color_command);
+        self.chat_color_code = hex_color_or_empty(incoming.chat_color_code);
         self.paste_image_retention_hours = incoming.paste_image_retention_hours;
         self.worktree_base_dir = incoming.worktree_base_dir;
         self.font_size = incoming.font_size;
@@ -2036,6 +2068,10 @@ mod tests {
             default_layout_mode: String::new(),
             chat_ui: false,
             chat_default_agents: Vec::new(),
+            chat_color_user: String::new(),
+            chat_color_agent: String::new(),
+            chat_color_command: String::new(),
+            chat_color_code: String::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -2068,6 +2104,10 @@ mod tests {
             default_layout_mode: String::new(),
             chat_ui: false,
             chat_default_agents: Vec::new(),
+            chat_color_user: String::new(),
+            chat_color_agent: String::new(),
+            chat_color_command: String::new(),
+            chat_color_code: String::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -2168,6 +2208,10 @@ mod tests {
             default_layout_mode: String::new(),
             chat_ui: false,
             chat_default_agents: Vec::new(),
+            chat_color_user: String::new(),
+            chat_color_agent: String::new(),
+            chat_color_command: String::new(),
+            chat_color_code: String::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -2220,6 +2264,10 @@ mod tests {
             default_layout_mode: String::new(),
             chat_ui: false,
             chat_default_agents: Vec::new(),
+            chat_color_user: String::new(),
+            chat_color_agent: String::new(),
+            chat_color_command: String::new(),
+            chat_color_code: String::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -2375,6 +2423,10 @@ shell = "PowerShell 7"
             default_layout_mode: String::new(),
             chat_ui: false,
             chat_default_agents: Vec::new(),
+            chat_color_user: String::new(),
+            chat_color_agent: String::new(),
+            chat_color_command: String::new(),
+            chat_color_code: String::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -2424,6 +2476,10 @@ shell = "PowerShell 7"
             default_layout_mode: String::new(),
             chat_ui: false,
             chat_default_agents: Vec::new(),
+            chat_color_user: String::new(),
+            chat_color_agent: String::new(),
+            chat_color_command: String::new(),
+            chat_color_code: String::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -2522,6 +2578,10 @@ shell = "PowerShell 7"
             default_layout_mode: String::new(),
             chat_ui: false,
             chat_default_agents: Vec::new(),
+            chat_color_user: String::new(),
+            chat_color_agent: String::new(),
+            chat_color_command: String::new(),
+            chat_color_code: String::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -2577,6 +2637,35 @@ shell = "PowerShell 7"
         backend.merge_layouts_from(loaded);
         assert!(backend.chat_ui);
         assert_eq!(backend.chat_default_agents, page.chat_default_agents);
+    }
+
+    #[test]
+    fn chat_colors_roundtrip_merge_and_default() {
+        let old: Config = toml::from_str("version = 1\nactive_workspace = 1\nworkspaces = []\n")
+            .expect("a file from before the colours");
+        assert_eq!(old.chat_color_user, "");
+        let page = Config {
+            chat_color_user: "#A1b2C3".into(),
+            chat_color_agent: "#000000".into(),
+            chat_color_command: "#ffffff".into(),
+            chat_color_code: "#123abc".into(),
+            ..Config::default()
+        };
+        let text = toml::to_string_pretty(&page).expect("serialize");
+        let loaded: Config = toml::from_str(&text).expect("deserialize");
+        let mut backend = Config::default();
+        backend.merge_layouts_from(loaded);
+        assert_eq!(backend.chat_color_user, "#A1b2C3");
+        assert_eq!(backend.chat_color_agent, "#000000");
+        assert_eq!(backend.chat_color_command, "#ffffff");
+        assert_eq!(backend.chat_color_code, "#123abc");
+        for bad in ["red", "#fff", "#gggggg", "123456", "#1234567", "#12345;"] {
+            backend.merge_layouts_from(Config {
+                chat_color_code: bad.into(),
+                ..page.clone()
+            });
+            assert_eq!(backend.chat_color_code, "", "{bad}");
+        }
     }
 
     /// `Config.accounts` and `Workspace.account` survive TOML, a pane's
@@ -3023,6 +3112,10 @@ shell = "PowerShell 7"
             default_layout_mode: String::new(),
             chat_ui: false,
             chat_default_agents: Vec::new(),
+            chat_color_user: String::new(),
+            chat_color_agent: String::new(),
+            chat_color_command: String::new(),
+            chat_color_code: String::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,

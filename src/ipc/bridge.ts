@@ -40,7 +40,8 @@ import type { Eol } from "../editor/eol";
 import type { DiffSummary, FileDiff } from "../diff/types";
 import { forgetPane, type AutoAnswerEvent } from "../autocontinue/model";
 import { bumpInput } from "../remote/inputGen";
-import type { ChatDetail, ChatPicture, ChatReply } from "../chat/host";
+import { noteWrite } from "../terminal/inputDraft";
+import type { ChatCommand, ChatDetail, ChatPicture, ChatReply, ChatSubagent, ModelState } from "../chat/host";
 
 export interface SpawnArgs {
   id: Uuid;
@@ -451,12 +452,19 @@ export const summarizerApi = {
 /// The chat view (experimental): a pane's own agent conversation, read by the
 /// desktop from the transcript. Local only.
 export const chatApi = {
-  read: (paneId: Uuid, pos: { conv: string; after?: number; before?: number }): Promise<ChatReply> =>
-    call("agent_chat", { paneId, conv: pos.conv, after: pos.after ?? null, before: pos.before ?? null }),
-  detail: (paneId: Uuid, conv: string, id: string): Promise<ChatDetail> =>
-    call("agent_chat_detail", { paneId, conv, id }),
-  image: (paneId: Uuid, conv: string, id: string): Promise<ChatPicture> =>
-    call("agent_chat_image", { paneId, conv, id }),
+  /// `sub`: a subagent's own conversation instead of the pane's.
+  read: (paneId: Uuid, pos: { conv: string; after?: number; before?: number }, sub?: string): Promise<ChatReply> =>
+    call("agent_chat", { paneId, conv: pos.conv, after: pos.after ?? null, before: pos.before ?? null, sub: sub ?? null }),
+  detail: (paneId: Uuid, conv: string, id: string, sub?: string): Promise<ChatDetail> =>
+    call("agent_chat_detail", { paneId, conv, id, sub: sub ?? null }),
+  image: (paneId: Uuid, conv: string, id: string, sub?: string): Promise<ChatPicture> =>
+    call("agent_chat_image", { paneId, conv, id, sub: sub ?? null }),
+  subagents: (paneId: Uuid): Promise<ChatSubagent[]> => call("agent_chat_subagents", { paneId }),
+  /// The slash commands the pane's agent CLI offers.
+  commands: (paneId: Uuid, agent: string): Promise<ChatCommand[]> => call("agent_chat_commands", { paneId, agent }),
+  /// The models the pane's agent CLI offers and what it runs now.
+  models: (paneId: Uuid, agent: string): Promise<ModelState | null> =>
+    call("agent_chat_models", { paneId, agent }),
   /// Files to attach; empty when the dialog was cancelled.
   pickFiles: (): Promise<string[]> => call("agent_chat_pick_files"),
 };
@@ -490,6 +498,7 @@ export const api = {
     // The one place every write to a terminal passes through: advance the
     // pane's input generation first (remote menu ids, src/remote/inputGen.ts).
     bumpInput(id);
+    noteWrite(id, new TextDecoder().decode(data));
     try {
       await tauriInvoke("write_pane", data, { headers: { [PANE_HEADER]: id } });
     } catch (e) {

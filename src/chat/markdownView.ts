@@ -1,9 +1,10 @@
 // Assistant text as markdown, safe to put in the main webview: the editor's
 // sanitiser, then everything that could fetch is taken out before the nodes
-// are adopted into the document, code blocks get a bar and tables scroll.
+// are adopted into the document, code blocks get a bar (and colours once they
+// are seen) and tables scroll.
 
 import { codePath } from "./fileLink";
-import { button, h, icon, setLabel, tr } from "./dom";
+import { h, iconButton, setLabel, tr } from "./dom";
 
 export type Markdown = typeof import("../editor/markdown");
 
@@ -31,15 +32,36 @@ export function scrub(root: ParentNode): void {
   }
 }
 
+/// A longer block stays plain.
+const HIGHLIGHT_MAX = 20_000;
+const waiting = new WeakMap<Element, string>();
+let seen: IntersectionObserver | null = null;
+
+function highlightWhenSeen(code: HTMLElement, lang: string): void {
+  if (!lang || (code.textContent ?? "").length > HIGHLIGHT_MAX || typeof IntersectionObserver === "undefined") return;
+  seen ??= new IntersectionObserver(
+    (entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        seen!.unobserve(e.target);
+        void import("./highlight").then((m) => m.highlight(e.target as HTMLElement, waiting.get(e.target) ?? ""), () => undefined);
+      }
+    },
+    { rootMargin: "200px" },
+  );
+  waiting.set(code, lang);
+  seen.observe(code);
+}
+
 function codeBlock(pre: HTMLPreElement, lang: string, copy: (text: string) => void): HTMLElement {
   const box = h("div", "chat-code");
   const bar = h("div", "chat-code__bar");
   bar.appendChild(h("span", "chat-code__lang", lang));
-  const b = button("", "chat-code__copy");
-  b.append(icon("copy"), h("span", undefined, tr("chat.copy")));
+  const b = iconButton("copy", tr("chat.copy"), "chat-iconbtn chat-code__copy");
   b.addEventListener("click", () => copy(pre.textContent ?? ""));
   bar.appendChild(b);
   box.append(bar, pre);
+  highlightWhenSeen(pre.querySelector("code") ?? pre, lang);
   return box;
 }
 
@@ -50,10 +72,21 @@ const CODE = /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]*`)/;
 const TARGET = /(\]\(\s*<?)(?=[A-Za-z]:[\\/]|[^\s()<>/\\:#]+\.[A-Za-z0-9]+:\d)/g;
 
 function keepFileTargets(text: string): string {
-  return text
+  return text.replace(/\r\n?/g, "\n")
     .split(CODE)
-    .map((part, i) => (i % 2 ? part : part.replace(TARGET, "$1./")))
+    .map((part, i) => (i % 2 ? part : part.replace(TARGET, "$1./").replace(TAG_LINE, ownTag)))
     .join("");
+}
+
+/// Agents wrap sections in tags of their own (`<analysis>`, `<results>`) on
+/// lines of their own. Markdown would take such a line as the start of an HTML
+/// block and leave all that follows as raw text, so it is shown as written, in
+/// a paragraph of its own.
+const TAG_LINE = /^ {0,3}<\/?([A-Za-z][\w-]*)\s*>[ \t]*$/gm;
+
+function ownTag(line: string, name: string): string {
+  const known = !name.includes("-") && !(document.createElement(name) instanceof HTMLUnknownElement);
+  return known ? line : `\n${line.trim().replace("<", "&lt;").replace(">", "&gt;")}\n`;
 }
 
 /// Inline code that is one file path opens it.

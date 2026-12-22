@@ -20,11 +20,14 @@ import { api, describeError, onPaneCwd, onPaneData, onPaneExit } from "../ipc/br
 import { registerResubscriber, reportWriteFailure } from "../ipc/ipcFallback";
 import { HotKeyBar } from "./HotKeyBar";
 import { arrowKeyBytes } from "./arrowKey";
+import { forgetDraft, hasDraft, noteShellPrompt, resetInput } from "./inputDraft";
+import { menuIsPending } from "../remote/dialogState";
 import { t, onLangChange } from "../i18n/i18n";
 import { onAppearanceChange, resolvedAppearance } from "../appearance/appearance";
 import { terminalMinContrast, terminalTheme } from "../appearance/palette";
 import { PaneStatusMachine, type PaneStatus } from "./paneStatus";
 import {
+  dropSavedModes,
   restoreScrollGuard,
   restoreGuardTail,
   restoreRevealLines,
@@ -362,7 +365,7 @@ export class TerminalPane implements Pane {
     // (the search bar) keep the native one, where cut/copy/paste on an input
     // is what the user expects.
     this.element.addEventListener("contextmenu", (ev) => {
-      if ((ev.target as HTMLElement | null)?.closest("input, textarea")) return;
+      if ((ev.target as HTMLElement | null)?.closest("input, textarea:not(.xterm-helper-textarea)")) return;
       ev.preventDefault();
       this.opts.onContextMenu?.(ev);
     });
@@ -565,6 +568,13 @@ export class TerminalPane implements Pane {
     // notification. Windows Terminal / ConEmu reuse OSC 9 for progress
     // (`9;4;…`), cwd (`9;9;…`), etc., whose payload starts with "<digit>;" —
     // swallow those without alerting so long-running tools don't spam beeps.
+    // One per prompt, unlike the backend's cwd event, which only reports
+    // changes. False: nothing else is affected.
+    this.term.parser.registerOscHandler(7, (data) => {
+      noteShellPrompt(this.id, data);
+      return false;
+    });
+
     this.term.parser.registerOscHandler(9, (data) => {
       if (!/^\d+;/.test(data)) {
         opts.onAttention?.(data || null);
@@ -591,7 +601,9 @@ export class TerminalPane implements Pane {
       if (data.includes("\r")) this.markSubmit();
       if (!this.spawned) return;
       const bytes = ENCODER.encode(data);
+      const menuDigit = this.menuDigit(data);
       void api.writePane(this.id, bytes).catch((e) => reportWriteFailure(this.id, e));
+      if (menuDigit) forgetDraft(this.id);
       if (mirrorableInput(data)) {
         this.userInputAt = Date.now();
         // Enter, Escape, Ctrl+C and Ctrl+U leave no half-typed line behind.
@@ -723,6 +735,7 @@ export class TerminalPane implements Pane {
     // What the previous shell printed says nothing about this one's prompt.
     this.lastOutputAt = 0;
     this.cwdEvents = 0;
+    resetInput(this.id);
     // Fit *synchronously* before reading dims so the PTY is spawned with the
     // actual rendered size instead of xterm.js's default 80×24. `scheduleFit`
     // (which queues a RAF) would race against `currentDims()` below and
@@ -793,7 +806,7 @@ export class TerminalPane implements Pane {
         const prior = await api.loadScrollback(this.id);
         if (this.disposed) return;
         if (prior) {
-          this.term.write(prior);
+          this.term.write(dropSavedModes(prior));
           this.term.write(`\r\n\x1b[2m${t("terminal.sessionRestored")}\x1b[0m\r\n`);
           // ConPTY opens every session by emitting `\x1b[2J\x1b[H` (clear
           // screen + home). That erases the viewport rows — and if the
@@ -1165,7 +1178,7 @@ export class TerminalPane implements Pane {
   /// scrollback, so a menu that scrolled away is not mistaken for a live one.
   /// `echoOf`: text we pasted ourselves; rows echoing its start are ignored
   /// (Codex shows a pasted `1. do x` as `› 1. do x`, which looks like a menu).
-  screenBlock(echoOf: string | undefined = this.echoHint()): BlockKind | null {
+  screenBlock(echoOf: string | undefined = this.echoHint(), submitting = false): BlockKind | null {
     if (!this.spawned) return null;
     const buf = this.term.buffer.active;
     const lines: string[] = [];
@@ -1173,7 +1186,7 @@ export class TerminalPane implements Pane {
     for (let y = buf.baseY; y < end; y++) {
       lines.push(buf.getLine(y)?.translateToString(true) ?? "");
     }
-    return detectBlockingScreen(lines, echoOf);
+    return detectBlockingScreen(lines, echoOf, submitting);
   }
 
   /// The last text this program put into the pane as a prompt (a paste, or
@@ -1233,6 +1246,58 @@ export class TerminalPane implements Pane {
       rows.push({ raw: line?.translateToString(false) ?? "", wrapped: line?.isWrapped ?? false });
     }
     return logicalLines(rows);
+  }
+
+  /// What the agent's input box holds, its rows joined: "" for only the dimmed
+  /// placeholder and the drawn cursor, null when no input row is found.
+  inputBoxText(): string | null {
+    if (!this.spawned) return null;
+    const buf = this.term.buffer.active;
+    const last = buf.baseY + this.term.rows - 1;
+    const text = (y: number): string => buf.getLine(y)?.translateToString(true) ?? "";
+    const POINTER = /^[\s│┃|]*[❯›>]/;
+    const RULE = /^[\s│┃|╰╯╭╮└┘┌┐]*[─━═]{3,}/;
+    // Rules above and below tell the box from a list or status row under it.
+    // The row of the box's lower rule, or -1 for a row in no box.
+    const boxEnd = (y: number): number => {
+      if (y === 0 || !RULE.test(text(y - 1))) return -1;
+      for (let end = y + 1; end <= last; end++) if (RULE.test(text(end))) return end;
+      return -1;
+    };
+    let at = -1;
+    let end = -1;
+    for (let y = last; y >= buf.baseY; y--) {
+      if (!POINTER.test(text(y))) continue;
+      if (at < 0) at = y;
+      if (boxEnd(y) >= 0) {
+        end = boxEnd(y);
+        at = y;
+        break;
+      }
+    }
+    if (at < 0) return null;
+    let typed = false;
+    let out = "";
+    for (let y = at; y <= last; y++) {
+      // Without rules (Codex) a blank row ends the box; inside them it is text.
+      if (y > at && (y === end || (end < 0 && (text(y).trim() === "" || RULE.test(text(y)))))) break;
+      const line = buf.getLine(y)!;
+      for (let x = y === at ? POINTER.exec(text(y))![0].length : 0; x < line.length; x++) {
+        const cell = line.getCell(x);
+        const chars = cell?.getChars() || " ";
+        if (!cell || cell.isDim() || /[│┃]/.test(chars)) continue;
+        // The drawn cursor is inverse, on a typed character or a placeholder's.
+        if (!cell.isInverse() && chars.trim() !== "") typed = true;
+        out += chars;
+      }
+      out += "\n";
+    }
+    return typed ? out.trim() : "";
+  }
+
+  /// A full-screen program (vim, less, htop) holds the terminal.
+  get altScreen(): boolean {
+    return this.term.buffer.active.type === "alternate";
   }
 
   /// When output last arrived (epoch ms), or null before any.
@@ -1300,6 +1365,17 @@ export class TerminalPane implements Pane {
   /// runs, the same gap `startup_cmd` and the per-pane bar already close.
   noteSubmit(): void {
     this.markSubmit();
+  }
+
+  /// A digit that answers the numbered menu on screen: no text for the input
+  /// box (`inputDraft`). Asked before the digit is written.
+  private menuDigit(data: string): boolean {
+    return /^[1-9]$/.test(data) && !hasDraft(this.id) && menuIsPending(this.screenText(0), this.lastSentText ?? undefined);
+  }
+
+  /// Called before pasting a CLI command (`submitAfterPaste`'s `command`).
+  holdStatus(): void {
+    this.statusMachine.onCommand();
   }
 
   private markSubmit(): void {
@@ -1387,6 +1463,11 @@ export class TerminalPane implements Pane {
     delayMs = 300,
     stillOk: () => boolean = () => true,
     snapshotAt?: () => number,
+    /// A CLI command, not a prompt: nothing is marked submitted
+    /// (`holdStatus` before its paste).
+    command = false,
+    /// Called as the Enter is written: from here it cannot be taken back.
+    onEnter?: () => void,
   ): Promise<boolean> {
     let sent = false;
     this.pasteTail = this.pasteTail
@@ -1405,8 +1486,9 @@ export class TerminalPane implements Pane {
           if (d === "send") break;
           await new Promise<void>((r) => setTimeout(r, 100));
         }
+        onEnter?.();
         await api.writePane(this.id, ENCODER.encode("\r"));
-        this.noteSubmit();
+        if (!command) this.noteSubmit();
         sent = true;
       })
       .catch((e) => console.warn("submitAfterPaste failed:", e));
@@ -1468,7 +1550,7 @@ export class TerminalPane implements Pane {
             l !== null &&
             l.kind === kind &&
             l.status !== "waiting" &&
-            this.screenBlock(text) === null
+            this.screenBlock(text, true) === null
           );
         },
         opts.snapshotAt,
@@ -2260,7 +2342,13 @@ export class TerminalPane implements Pane {
         }
         await api.saveScrollback(
           this.id,
-          this.serializeAddon.serialize({ scrollback: SCROLLBACK_SAVE_LINES }),
+          // The text only: a full-screen program's frame and modes must not
+          // greet the next shell.
+          this.serializeAddon.serialize({
+            scrollback: SCROLLBACK_SAVE_LINES,
+            excludeAltBuffer: true,
+            excludeModes: true,
+          }),
         );
       } catch (e) {
         console.warn("save scrollback failed:", e);

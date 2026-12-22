@@ -78,3 +78,9 @@ export function baseName(path: string): string {
   const parts = path.split(/[\\/]/).filter(Boolean);
   return parts.length ? parts[parts.length - 1] : path;
 }
+
+/// Korean text breaks between words (chat.css), other scripts as they always do.
+export function markLang(el: HTMLElement, text: string): void {
+  if (/[\uac00-\ud7a3]/.test(text)) el.lang = "ko";
+  else el.removeAttribute("lang");
+}

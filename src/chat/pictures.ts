@@ -14,6 +14,7 @@ export class Pictures {
   constructor(
     private host: ChatHost,
     private root: HTMLElement,
+    private sub?: string,
   ) {
     if (typeof IntersectionObserver !== "undefined") {
       this.observer = new IntersectionObserver((entries) => {
@@ -57,7 +58,7 @@ export class Pictures {
     const generation = this.generation;
     let reply;
     try {
-      reply = await this.host.picture(conv, id);
+      reply = await this.host.picture(conv, id, this.sub);
     } catch {
       return;
     }

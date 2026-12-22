@@ -379,8 +379,24 @@ pub fn other_agents(
 ) -> Vec<crate::agent_binding::OtherAgent> {
     use crate::agent_sessions::AgentKind;
     let tree = ProcTree::new(procs);
+    // What this app runs to ask a CLI something is nobody's conversation,
+    // even when its command line cannot be read.
+    let own = crate::agent_models::own_runs();
+    let ours = |mut pid: u32| {
+        for _ in 0..32 {
+            if own.contains(&pid) {
+                return true;
+            }
+            match tree.by_pid.get(&pid).and_then(|p| p.parent) {
+                Some(parent) => pid = parent,
+                None => break,
+            }
+        }
+        false
+    };
     tree.root_agents()
         .into_iter()
+        .filter(|(_, p)| !ours(p.pid))
         .filter_map(|(kind, p)| {
             let kind = AgentKind::from_kind(kind)?;
             // A server another app keeps running (no TUI) writes no
@@ -390,7 +406,10 @@ pub fn other_agents(
             }
             // agy's self-update child, orphaned from the agy that spawned it,
             // writes no conversation. Print runs and subcommands may, so stay.
-            if kind == AgentKind::Agy && crate::agent_binding::is_agy_updater(&p.argv) {
+            if kind == AgentKind::Agy
+                && (crate::agent_binding::is_agy_updater(&p.argv)
+                    || crate::agent_binding::is_agy_model_list(&p.argv))
+            {
                 return None;
             }
             let known_id = crate::agent_binding::argv_session_id(kind, &p.argv).or_else(|| {
@@ -853,6 +872,42 @@ mod tests {
         assert_eq!(others[1].known_id.as_deref(), Some(id));
         assert_eq!(others[2].known_id.as_deref(), Some("bbbb-1"));
         assert_eq!(others[2].cwd.as_deref(), Some("/w"));
+    }
+
+    #[test]
+    fn other_agents_skips_the_agy_model_list_run() {
+        let procs = vec![
+            proc(10, Some(1), "agy", &["C:\\x\\agy.exe", "models"]),
+            proc(11, Some(2), "agy", &["agy"]),
+            proc(12, Some(3), "agy", &["agy", "-p", "models"]),
+        ];
+        let pids: Vec<u32> = other_agents(&procs, |_| None)
+            .iter()
+            .map(|o| o.pid)
+            .collect();
+        assert_eq!(pids, vec![11, 12]);
+    }
+
+    #[test]
+    fn other_agents_skips_what_this_app_runs_itself() {
+        let ours = 4_000_000_001;
+        let procs = vec![
+            proc(ours, Some(1), "cmd", &[]),
+            // Its command line could not be read.
+            proc(4_000_000_002, Some(ours), "agy", &[]),
+            proc(11, Some(2), "agy", &["agy"]),
+        ];
+        let pids = |procs: &[ProcEntry]| -> Vec<u32> {
+            other_agents(procs, |_| None)
+                .iter()
+                .map(|o| o.pid)
+                .collect()
+        };
+        let run = crate::agent_models::OwnRun::new(ours);
+        assert_eq!(pids(&procs), vec![11]);
+        // Still ours just after it ended, for a scan already under way.
+        drop(run);
+        assert_eq!(pids(&procs), vec![11]);
     }
 
     #[test]

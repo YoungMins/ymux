@@ -19,6 +19,8 @@ import {
 } from "../terminal/menuDetect";
 import type { AgentPhase } from "../workspace/promptQueue";
 import type { RemoteManagerState, RemotePane, RemoteRequest, Uuid } from "../types";
+import { dialogOnly } from "../fanout/blockingScreen";
+import { forgetDraft, hasDraft } from "../terminal/inputDraft";
 import { MenuIds, menuBlock, menuFingerprint, type Gens } from "./menuId";
 import {
   MAX_PROMPT_CHARS,
@@ -137,8 +139,12 @@ function gensNow(host: RemoteHost, id: Uuid, rows: readonly string[]): Gens | nu
   const key = host.agentKey(id);
   if (input === null || key === null) return null;
   host.menus.noteAgent(id, key);
+  const options = menuOptions(rows);
+  const block = menuBlock(rows);
+  // A menu whose surroundings cannot be read could be any other with its labels.
+  if (options.length > 0 && block.length === 0) return null;
   return {
-    fp: menuFingerprint(menuOptions(rows), menuBlock(rows)),
+    fp: menuFingerprint(options, block),
     input,
     status: host.menus.statusGen(id),
   };
@@ -177,7 +183,7 @@ export function peek(host: RemoteHost, id: Uuid, lines: number | undefined): Pee
     })),
     menu_id: menuId,
     question,
-    blocked: term.screenBlock(),
+    blocked: dialogOnly(term.screenBlock()),
     status,
   };
 }
@@ -215,9 +221,16 @@ export function answer(host: RemoteHost, id: Uuid, n: number, label: string, men
   if (leftoverOn(host, id, rows)) return "failed";
   // One answer per appearance of a menu: retired before the key goes out.
   host.menus.retire(id);
-  term.typeText(o.n);
+  menuKey(id, () => term.typeText(o.n));
   host.answered(id);
   return "sent";
+}
+
+/// A menu key puts no text in the agent's input box (`inputDraft`).
+function menuKey(id: Uuid, type: () => void): void {
+  const drafted = hasDraft(id);
+  type();
+  if (!drafted) forgetDraft(id);
 }
 
 /// Move the agent's question form one step: exactly one Right (`next`) or Left
@@ -243,7 +256,7 @@ export function formStep(host: RemoteHost, id: Uuid, action: unknown, menuId: st
   // A fresh read, through the same detector, still offering the step.
   if (!formSteps(term.screenText(MAX_PEEK_LINES))?.[action]) return "stale";
   host.menus.retireStep(id);
-  term.typeKey(action === "next" ? "right" : "left");
+  menuKey(id, () => term.typeKey(action === "next" ? "right" : "left"));
   return "sent";
 }
 

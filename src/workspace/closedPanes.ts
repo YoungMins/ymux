@@ -3,6 +3,7 @@
 // session are only deleted when its entry expires or falls off the stack.
 // Pure: WorkspaceManager owns the clock and does the deleting.
 
+import type { Rect } from "../canvas/geometry";
 import type { PaneSpec, Uuid } from "../types";
 
 export const MAX_CLOSED = 5;
@@ -14,6 +15,8 @@ export const PENDING_KEY = "ymux.closedPanes.pending";
 export interface ClosedPane {
   spec: PaneSpec;
   closedAt: number;
+  /// Where a chat panel stood: it is reopened there.
+  rect?: Rect;
 }
 
 export class ClosedPaneStack {

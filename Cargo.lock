@@ -6920,7 +6920,7 @@ checksum = "ea6fc2961e4ef194dcbfe56bb845534d0dc8098940c7e5c012a258bfec6701bd"
 
 [[package]]
 name = "ymux"
-version = "2.7.0"
+version = "2.8.0"
 dependencies = [
  "aes-gcm",
  "anyhow",

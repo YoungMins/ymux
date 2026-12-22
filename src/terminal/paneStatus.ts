@@ -69,6 +69,12 @@ export class PaneStatusMachine {
     this.set("running");
   }
 
+  /// ymux is typing one of the CLI's own commands (`/model`): no turn starts,
+  /// so its echo and output must not revoke a `done` into another one.
+  onCommand(): void {
+    this.doneInferred = false;
+  }
+
   /// The PTY produced output — keep the running window alive, and take back a
   /// `done` we only inferred from silence.
   onOutput(now: number): void {

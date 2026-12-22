@@ -67,6 +67,22 @@
   --cm-find-current: rgba(229, 192, 123, 0.45);
   --cm-bracket: rgba(127, 219, 202, 0.18);
   --cm-bracket-edge: rgba(127, 219, 202, 0.45);
+  /* Chat view: your message (filled slab), agent prose, machine text (commands,
+     output, meta), inline code; then its surfaces. The list surface is lighter
+     than --bg on purpose: lightness alone sets lists apart. chatColors.ts lays
+     the user's own colours over user-bg/user-fg, agent-fg, cmd-fg and code-fg. */
+  --chat-user-bg: #1f2d49;
+  --chat-user-fg: #e8eef8;
+  --chat-agent-fg: #e4eaf3;
+  --chat-cmd-fg: #93a4b8;
+  --chat-cmd-strong: #b4c0cd;
+  --chat-code-fg: #e6c08f;
+  --chat-code-bg: #18222f;
+  --chat-list-bg: #1c2735;
+  --chat-list-head: #263448;
+  --chat-row-alt: #151e2a;
+  --chat-edge: #2f3e52;
+  --chat-edge-focus: #7a8ca3;
   /* Type scale (px steps; sizes above 14px are one-offs and stay literal). */
   --fs-xs: 10px;
   --fs-sm: 11px;
@@ -124,50 +140,50 @@
    washes and contrast.test.ts the text/indicator contrast of both sets. */
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #ffffff;
-  --bg-alt: #f3f5f8;
-  --bg-hover: #e4e9f0;
-  --fg: #1c2430;
-  --fg-muted: #4f5b6b;
-  --fg-muted-tint: #424d5c;
+  --bg: #faf9f5;
+  --bg-alt: #f0eee6;
+  --bg-hover: #e6e3d8;
+  --fg: #262521;
+  --fg-muted: #5c594f;
+  --fg-muted-tint: #4d4a41;
   --accent: #0a6b62;
-  --border: #c5cdd8;
+  --border: #d5d1c3;
   --status-ok: #0a6b62;
   --status-warn: #8a5a00;
   --status-critical: #c4202c;
   --status-running: #1d4ed8;
-  --status-done: #15803d;
-  --status-attention: #b45309;
+  --status-done: #127036;
+  --status-attention: #a04807;
   --status-running-bg: rgba(29, 78, 216, 0.2);
-  --status-done-bg: rgba(21, 128, 61, 0.22);
-  --status-attention-bg: rgba(180, 83, 9, 0.2);
-  --status-attention-bg-strong: rgba(180, 83, 9, 0.8);
+  --status-done-bg: rgba(18, 112, 54, 0.22);
+  --status-attention-bg: rgba(160, 72, 7, 0.2);
+  --status-attention-bg-strong: rgba(160, 72, 7, 0.8);
 
   --accent-soft: rgba(10, 107, 98, 0.1);
   --accent-soft-strong: rgba(10, 107, 98, 0.18);
   --accent-edge: rgba(10, 107, 98, 0.45);
   --warn-edge: rgba(138, 90, 0, 0.45);
   --info-soft: rgba(29, 78, 216, 0.1);
-  --status-done-soft: rgba(21, 128, 61, 0.12);
+  --status-done-soft: rgba(18, 112, 54, 0.12);
   --status-critical-soft: rgba(196, 32, 44, 0.1);
-  --hairline: rgba(0, 0, 0, 0.08);
-  --overlay: rgba(20, 28, 40, 0.4);
-  --git-add: #1a7f37;
-  --wash: rgba(0, 0, 0, 0.06);
-  --wash-faint: rgba(0, 0, 0, 0.03);
-  --dim: rgba(0, 0, 0, 0.04);
-  --scrim: rgba(20, 28, 40, 0.35);
-  --diff-hunk-bg: rgba(14, 116, 144, 0.1);
+  --hairline: rgba(38, 37, 33, 0.09);
+  --overlay: rgba(38, 34, 24, 0.4);
+  --git-add: #176f31;
+  --wash: rgba(38, 37, 33, 0.07);
+  --wash-faint: rgba(38, 37, 33, 0.035);
+  --dim: rgba(38, 37, 33, 0.045);
+  --scrim: rgba(38, 34, 24, 0.35);
+  --diff-hunk-bg: rgba(13, 107, 133, 0.1);
 
-  --shadow-sm: 0 1px 4px rgba(20, 28, 40, 0.18);
-  --shadow-pop: 0 4px 16px rgba(20, 28, 40, 0.22);
-  --shadow-modal: 0 8px 32px rgba(20, 28, 40, 0.3);
-  --shadow-canvas: 0 1px 3px rgba(20, 28, 40, 0.18), 0 6px 18px rgba(20, 28, 40, 0.16);
+  --shadow-sm: 0 1px 4px rgba(56, 50, 36, 0.18);
+  --shadow-pop: 0 4px 16px rgba(56, 50, 36, 0.22);
+  --shadow-modal: 0 8px 32px rgba(56, 50, 36, 0.3);
+  --shadow-canvas: 0 1px 3px rgba(56, 50, 36, 0.18), 0 6px 18px rgba(56, 50, 36, 0.14);
 
   --lane-0: #8a5a00;
-  --lane-1: #0e7490;
-  --lane-2: #1a7f37;
-  --lane-3: #8250df;
+  --lane-1: #0d6b85;
+  --lane-2: #176f31;
+  --lane-3: #7645d1;
   --lane-4: #0550ae;
   --lane-5: #c4202c;
 
@@ -179,6 +195,19 @@
   --cm-find-current: rgba(138, 90, 0, 0.38);
   --cm-bracket: rgba(10, 107, 98, 0.16);
   --cm-bracket-edge: rgba(10, 107, 98, 0.5);
+
+  --chat-user-bg: #ebe7da;
+  --chat-user-fg: #262521;
+  --chat-agent-fg: #262521;
+  --chat-cmd-fg: #625f55;
+  --chat-cmd-strong: #4d4a41;
+  --chat-code-fg: #8a4b12;
+  --chat-code-bg: #f0eee6;
+  --chat-list-bg: #f0eee6;
+  --chat-list-head: #e3dece;
+  --chat-row-alt: #f5f4ed;
+  --chat-edge: #d5d1c3;
+  --chat-edge-focus: #77736a;
 }
 /* Thin, theme-coloured scrollbars (WebKit pseudo-elements: the same markup
    styles WebView2 and WKWebView). xterm.css and the Files list style their own
@@ -755,6 +784,46 @@ body,
 .pane:focus-within,
 .pane--focused {
   box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* A panel showing the chat is a reading surface: its frame says what a ring
+   around the text says elsewhere. Selected: a neutral edge, a brighter title
+   and a short accent mark at the start of the bar. Running / done: a line along
+   the bar's top edge (the word is in the pane's tooltip and the workspace
+   list). Only attention keeps its ring, .pane--status-attention::after. The bar
+   is outside .pane, hence :has(); an engine without it (WKWebView before 15.4)
+   keeps the outlines above. */
+@supports selector(:has(*)) {
+  .canvas-panel:not(.canvas-panel--card) > .canvas-panel__body > .pane--chat {
+    box-shadow: none;
+  }
+
+  .canvas-panel:not(.canvas-panel--card):has(> .canvas-panel__body > .pane--chat.pane--status-running) > .canvas-panel__bar {
+    box-shadow: inset 0 2px 0 var(--status-running);
+  }
+
+  .canvas-panel:not(.canvas-panel--card):has(> .canvas-panel__body > .pane--chat.pane--status-done) > .canvas-panel__bar {
+    box-shadow: inset 0 2px 0 var(--status-done);
+  }
+
+  .canvas-panel:not(.canvas-panel--card):has(> .canvas-panel__body > .pane--chat:is(.pane--focused, :focus-within)) {
+    border-color: var(--chat-edge-focus);
+  }
+
+  .canvas-panel:not(.canvas-panel--card):has(> .canvas-panel__body > .pane--chat:is(.pane--focused, :focus-within)) > .canvas-panel__bar {
+    position: relative;
+    background: var(--bg-hover);
+    color: var(--fg);
+  }
+
+  .canvas-panel:not(.canvas-panel--card):has(> .canvas-panel__body > .pane--chat:is(.pane--focused, :focus-within)) > .canvas-panel__bar::before {
+    content: "";
+    position: absolute;
+    inset-block: 5px;
+    inset-inline-start: 0;
+    width: 2px;
+    background: var(--accent);
+  }
 }
 
 .pane__term {

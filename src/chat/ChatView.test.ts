@@ -274,6 +274,53 @@ describe("chat view", () => {
     expect(host.calls).toContainEqual(["interrupt"]);
   });
 
+  it("gives a withdrawn prompt back to the empty box", async () => {
+    host.phaseNow = "working";
+    await start();
+    type("fix the bug");
+    enter();
+    await flush();
+    expect($(".chat-msg--pending")).not.toBeNull();
+    host.restored = "fix the bug";
+    $(".chat-composer__stop").click();
+    await flush();
+    const input = $<HTMLTextAreaElement>(".chat-composer__input");
+    expect($(".chat-msg--pending")).toBeNull();
+    expect([input.value, input.selectionStart]).toEqual(["fix the bug", 11]);
+    expect($(".chat-list").textContent).not.toContain("Not sent");
+  });
+
+  it("marks a withdrawn prompt as not sent when something else is written", async () => {
+    host.phaseNow = "working";
+    await start();
+    type("fix the bug");
+    enter();
+    await flush();
+    type("another thing");
+    host.restored = "fix the bug";
+    $(".chat-composer__stop").click();
+    await flush();
+    expect($<HTMLTextAreaElement>(".chat-composer__input").value).toBe("another thing");
+    expect($(".chat-msg--pending")).toBeNull();
+    expect($(".chat-list").textContent).toContain("Not sent");
+    enter();
+    await flush();
+    expect($(".chat-list").textContent).not.toContain("Not sent");
+  });
+
+  it("stops saying sending once the agent is idle and the transcript went on", async () => {
+    host.phaseNow = "ready";
+    await start([ok([user("0.0")], { start: 0, end: 100 })]);
+    type("lost prompt");
+    enter();
+    await flush();
+    expect($(".chat-msg--pending .chat-msg__meta")).not.toBeNull();
+    host.replies.push(ok([say("100.0", "something else")], { start: 100, end: 200 }));
+    await next();
+    expect($(".chat-msg--pending .chat-bubble").textContent).toBe("lost prompt");
+    expect($(".chat-msg--pending .chat-msg__meta")).toBeNull();
+  });
+
   it("empties on /clear and stays empty until the next conversation", async () => {
     const old = ok([user("0.0"), say("10.0", "old answer")], { start: 0, end: 100 });
     await start([old]);
@@ -302,11 +349,166 @@ describe("chat view", () => {
     expect($(".chat-empty").hidden).toBe(false);
   });
 
-  it("counts from the message when opened in the middle of a turn", async () => {
+  it("never shows the age of an old turn", async () => {
     host.phaseNow = "working";
-    await start([ok([{ ...user("0.0"), ts_ms: Date.now() - 300_000 }])]);
+    await start([ok([{ ...user("0.0"), ts_ms: Date.now() - 1_368_000 }])]);
+    await flush(700);
+    expect($(".chat-status__time").textContent).toBe("0s");
+  });
+
+  it("counts from when the host first saw it working, or a later message", async () => {
+    host.phaseNow = "working";
+    host.since = Date.now() - 300_000;
+    await start([ok([{ ...user("0.0"), ts_ms: Date.now() - 900_000 }], { start: 0, end: 100 })]);
     await flush(700);
     expect($(".chat-status__time").textContent).toMatch(/^5m /);
+    host.replies.push(ok([{ ...user("100.0"), ts_ms: Date.now() - 60_000 }], { start: 100, end: 200 }));
+    await next();
+    expect($(".chat-status__time").textContent).toMatch(/^1m /);
+  });
+
+  it("shows a delivered queued message as sending until the transcript has it", async () => {
+    host.phaseNow = "working";
+    host.queued = ["first", "second"];
+    await start([ok([user("0.0")], { start: 0, end: 100 })]);
+    expect($(".chat-msg--pending")).toBeNull();
+    host.queued = ["second"];
+    host.delivered = { n: 1, text: "first" };
+    host.phaseNow = "ready";
+    host.change();
+    await flush(200);
+    expect($(".chat-msg--pending .chat-bubble").textContent).toBe("first");
+    host.replies.push(ok([user("100.0", "first")], { start: 100, end: 200 }));
+    await next();
+    expect($(".chat-msg--pending")).toBeNull();
+  });
+
+  it("makes no bubble for a message taken off the queue", async () => {
+    host.phaseNow = "working";
+    host.queued = ["first"];
+    await start();
+    $(".chat-chip button").click();
+    host.change();
+    await flush(200);
+    expect(host.queued).toEqual([]);
+    expect($(".chat-msg--pending")).toBeNull();
+  });
+
+  it("drops an unanswered bubble when there is no transcript to read", async () => {
+    host.phaseNow = "ready";
+    await start([{ state: "unbound" }]);
+    host.idle = () => ({ state: "unbound" });
+    type("never recorded");
+    enter();
+    await flush();
+    expect($(".chat-msg--pending")).not.toBeNull();
+    await flush(65_000);
+    expect($(".chat-msg--pending")).toBeNull();
+  });
+
+  it("restores a first prompt although the conversation appeared meanwhile", async () => {
+    host.phaseNow = "working";
+    await start([{ state: "unbound" }]);
+    type("first ever");
+    enter();
+    await flush();
+    let done!: (r: { restored: string }) => void;
+    host.interrupt = () => new Promise((r) => (done = r));
+    $(".chat-composer__stop").click();
+    host.replies.push(ok([], { conv: "c1" }));
+    await next();
+    done({ restored: "first ever" });
+    await flush();
+    expect($<HTMLTextAreaElement>(".chat-composer__input").value).toBe("first ever");
+    expect($(".chat-msg--pending")).toBeNull();
+  });
+
+  it("gives a cancelled send's text back, once and without a note", async () => {
+    host.phaseNow = "ready";
+    let done!: (outcome: SendOutcome) => void;
+    await start();
+    host.send = () => new Promise((r) => (done = r));
+    type("stop me");
+    enter();
+    await flush();
+    host.phaseNow = "working";
+    host.change();
+    await flush(200);
+    host.restored = "stop me";
+    $(".chat-composer__stop").click();
+    await flush();
+    done("stopped");
+    await flush();
+    expect($<HTMLTextAreaElement>(".chat-composer__input").value).toBe("stop me");
+    expect($(".chat-msg--pending")).toBeNull();
+    expect($(".chat-list").textContent).not.toContain("Not sent");
+    expect($<HTMLElement>(".chat-composer [role=status]").hidden).toBe(true);
+  });
+
+  it("shows an option's description, and no working line beside the card", async () => {
+    host.phaseNow = "working";
+    host.peekNow = peekReply({
+      menu_id: "m1",
+      menu: [{ n: 1, label: "Yes", selected: true, input: false, detail: "Runs it once" } as never],
+    });
+    await start();
+    expect($(".chat-option__detail").textContent).toBe("Runs it once");
+    expect($(".chat-status").hidden).toBe(true);
+  });
+
+  it("shows the rows of a question it could not parse, and follows them", async () => {
+    host.phaseNow = "working";
+    host.peekNow = { ...peekReply({}), dialog: ["Pick one <b>", "  a) x"] } as never;
+    await start();
+    const rows = (): HTMLElement => $(".chat-banner__dialog");
+    expect(rows().textContent).toBe("Pick one <b>\n  a) x");
+    expect(rows().children).toHaveLength(0);
+    expect($(".chat-status").hidden).toBe(true);
+    host.peekNow = { ...peekReply({}), dialog: ["Now another"] } as never;
+    host.change();
+    await flush(200);
+    expect(rows().textContent).toBe("Now another");
+    host.peekNow = peekReply({});
+    host.change();
+    await flush(200);
+    expect($(".chat-banner").hidden).toBe(true);
+    expect($(".chat-status").hidden).toBe(false);
+  });
+
+  it("shows a plan open, as markdown, never folded away, and reads the whole of it", async () => {
+    const plan: ChatItem = {
+      id: "10.0",
+      role: "tool",
+      text: "ExitPlanMode",
+      ts_ms: 1,
+      tool: { call: "p", name: "ExitPlanMode", kind: "other", plan: "## Steps\n<img src=x onerror=alert(1)>", more: true },
+    };
+    const calls = [1, 2, 3, 4, 5].map((n) => call(`${10 + n}.0`, `c${n}`));
+    host.detailReply = { result: "ok", text: "## Whole plan", truncated: false };
+    await start([ok([user("0.0"), plan, ...calls])]);
+    await flush(300);
+    const box = (): HTMLElement => $(".chat-plan__content");
+    expect($(".chat-plan").closest("[hidden]")).toBeNull();
+    expect(box().hidden).toBe(false);
+    expect(box().querySelector("[onerror]")).toBeNull();
+    $('[data-action="plan"]').click();
+    await flush(300);
+    expect(box().textContent).toContain("Whole plan");
+    $(".chat-plan__title").click();
+    expect(box().hidden).toBe(true);
+  });
+
+  it("renders markdown inside an agent's own section tags", async () => {
+    const answer = "<analysis>\n**Request**: see `greet.js`\n</analysis>\n\n<results>\n<files>\n- one\n</files>\n\n<details>\nkept as HTML\n</details>\n\n```\n<results>\n```";
+    await start([ok([user("0.0"), say("10.0", answer)])]);
+    await flush(300);
+    const body = $(".chat-msg--assistant .chat-body");
+    expect(body.querySelector("strong")!.textContent).toBe("Request");
+    expect(body.querySelector("li")!.textContent).toBe("one");
+    expect(body.textContent).toContain("<analysis>");
+    expect(body.querySelector("details")).not.toBeNull();
+    expect(body.querySelector("pre")!.textContent).toContain("<results>");
+    expect(body.textContent).not.toContain("&lt;");
   });
 
   it("draws the result that arrives after Show all", async () => {
@@ -409,5 +611,39 @@ describe("chat rendering", () => {
         expect(holes(entry[code]!), `${key}:${code}`).toBe(holes(entry.en!));
       }
     }
+  });
+
+  it("lists a turn's changed files, folding beyond six", async () => {
+    const edit = (n: number): ChatItem => ({
+      id: `${n}.0`,
+      role: "tool",
+      text: `Edit: /repo/f${n}.ts`,
+      ts_ms: 1500,
+      tool: { call: `e${n}`, name: "Edit", kind: "edit", path: `/repo/f${n}.ts`, more: false, diff: { hunks: [], added: n, removed: 0, truncated: false } },
+    });
+    const done = (n: number): ChatItem => ({ id: `${n}.40`, role: "result", text: "", ts_ms: 4000, result: { call: `e${n}`, ok: true, preview: "", lines: 0, more: false } });
+    const edits = Array.from({ length: 9 }, (_, i) => i + 1).flatMap((n) => [edit(n), done(n)]);
+    await start([ok([user("0.0"), ...edits, say("50.0")])]);
+    const shown = (): HTMLElement[] => all(".chat-files__row").filter((r) => !r.hidden);
+    expect(shown()).toHaveLength(6);
+    expect(shown()[0].textContent).toContain("f1.ts");
+    shown()[1].click();
+    expect(host.calls).toContainEqual(["openFile", "/repo/f2.ts"]);
+    $(".chat-files__more").click();
+    expect(shown()).toHaveLength(9);
+    expect(document.activeElement).toBe(shown()[6]);
+    expect($(".chat-files__more")).toBeNull();
+  });
+
+  it("shows a tool's name and argument apart, its time, and only a failure in words", async () => {
+    const bash = (id: string, c: string): ChatItem => ({ ...call(id, c), text: "Bash: npm test", tool: { call: c, name: "Bash", kind: "shell", more: false } });
+    const end = (id: string, c: string, good: boolean): ChatItem => ({ id, role: "result", text: "", ts_ms: 3700, result: { call: c, ok: good, preview: "boom", lines: 1, more: false } });
+    await start([ok([user("0.0"), bash("10.0", "a"), end("20.0", "a", true), bash("30.0", "b"), end("40.0", "b", false)])]);
+    const [good, bad] = all(".chat-tool");
+    expect(good.querySelector(".chat-tool__name")!.textContent).toBe("Bash");
+    expect(good.querySelector(".chat-tool__summary")!.textContent).toBe("npm test");
+    expect(good.querySelector(".chat-tool__time")!.textContent).toBe("2.2s");
+    expect(good.querySelector(".chat-tool__state .chat-icon")).toBeNull();
+    expect(bad.querySelector(".chat-tool__state")!.textContent).not.toBe("");
   });
 });

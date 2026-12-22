@@ -18,6 +18,11 @@ export const FALLBACK_AREA: Size = { w: 1600, h: 900 };
 export const DEFAULT_PANEL: Size = { w: 800, h: 500 };
 /** A new memo panel (a sticky note, not a terminal). */
 export const MEMO_PANEL: Size = { w: 260, h: 220 };
+/** The chat view's column (`.chat-col` in chat.css), in ems of its font. */
+export const CHAT_COLUMN_EM = 52;
+/** What stands beside that column: scrollbar, the pane's padding, the frame's border. */
+export const CHAT_SIDES_PX = 10 + 2 * 4 + 2;
+export const CHAT_PANEL_H = 760;
 
 const MAX_STEPS = 64;
 
@@ -295,6 +300,13 @@ export function shrinkToArea(r: Rect, area: Size, margin: number): Rect {
   const w = Math.min(r.w, Math.max(1, area.w - 2 * margin));
   const h = Math.min(r.h, Math.max(1, area.h - 2 * margin));
   return { x: r.x + (r.w - w) / 2, y: r.y + (r.h - h) / 2, w, h };
+}
+
+/** A new panel that opens as a chat: its text column exactly full, cut to `area`. */
+export function chatPanelSize(fontPx: number, area: Size, height = CHAT_PANEL_H): Size {
+  const r = { x: 0, y: 0, w: Math.ceil(CHAT_COLUMN_EM * fontPx) + CHAT_SIDES_PX, h: height };
+  const { w, h } = shrinkToArea(r, area, 24);
+  return { w, h };
 }
 
 /** Fully inside (the native browser rule). */

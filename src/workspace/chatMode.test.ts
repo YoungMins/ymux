@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   ChatReadyLatch,
+  startChatRow,
   LEAD_GRACE_MS,
   LeadGrace,
   chatAvailable,
@@ -119,5 +120,46 @@ describe("chatOpenTarget", () => {
     const probe = vi.fn(at("/x"));
     expect((await chatOpenTarget("a\u0007b", probe)).kind).toBe("missing");
     expect(probe).not.toHaveBeenCalled();
+  });
+});
+
+describe("startChatRow", () => {
+  const agent = (id: string) => ({ id, name: id, program: id, path: "", bypass_args: [`--${id}`], powershell_only: false, note: "" });
+  const base = {
+    switchOn: true,
+    isTerminal: true,
+    isManager: false,
+    lead: null,
+    running: true,
+    busy: false,
+    prompt: "free" as const,
+    detected: [agent("gemini"), agent("codex"), agent("claude")],
+    family: "posix" as const,
+  };
+
+  it("offers the installed chat agents with the launcher's command", () => {
+    expect(startChatRow(base)).toEqual({
+      kind: "agents",
+      agents: [
+        { id: "claude", label: "Claude", command: "claude --claude" },
+        { id: "codex", label: "GPT (Codex)", command: "codex --codex" },
+      ],
+    });
+  });
+
+  it("hides or greys the row", () => {
+    for (const o of [{ switchOn: false }, { isTerminal: false }, { isManager: true }, { lead: "claude" }]) {
+      expect(startChatRow({ ...base, ...o })).toEqual({ kind: "hidden" });
+    }
+    const cases = [
+      [{ lead: "gemini" }, "otherAgent"],
+      [{ running: false }, "notRunning"],
+      [{ busy: true }, "busy"],
+      [{ prompt: "taken" }, "notAtPrompt"],
+      [{ prompt: "unknown" }, "noPrompt"],
+      [{ detected: null }, "wait"],
+      [{ detected: [agent("gemini")] }, "noAgent"],
+    ] as const;
+    for (const [o, reason] of cases) expect(startChatRow({ ...base, ...o })).toEqual({ kind: "disabled", reason });
   });
 });

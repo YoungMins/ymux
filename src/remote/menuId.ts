@@ -18,7 +18,7 @@
 // Pure (the random source is injectable): `remoteOps.ts` / `remoteWiring.ts`
 // and `WorkspaceManager` call it.
 
-import { menuOptions } from "../terminal/menuDetect";
+import { TALL_ROWS, menuOptions } from "../terminal/menuDetect";
 import type { Agent, AgentSnapshot } from "../types";
 
 /// 22 chars of `[A-Za-z0-9_-]`, from the OS random source. Fits the
@@ -34,10 +34,10 @@ export function randomMenuId(): string {
 /// How long a form step's id stays retired when the screen does not change.
 export const STEP_RETIRE_MS = 1500;
 
-/// Most rows of a menu block.
+/// Most rows of a menu block, but that a tall menu keeps `ABOVE_ROWS` above
+/// its first option (the command or question it is about).
 export const BLOCK_ROWS = 60;
-/// Rows from the bottom of the screen the detector looks at.
-const DETECT_ROWS = 30;
+const ABOVE_ROWS = 30;
 
 const OPTION = /^[│┃║|\s]*([❯›>→▶])?\s*(\d{1,2})[.)]\s+(\S.*?)[│┃║|\s]*$/;
 
@@ -63,32 +63,22 @@ export function menuBlock(rows: readonly string[]): string[] {
   const opts = menuOptions(rows);
   if (opts.length === 0) return [];
   // Indices are into `rows`; the options themselves are found in the rows
-  // the detector reads (its last DETECT_ROWS), the block reaches further up.
-  const base = Math.max(0, rows.length - DETECT_ROWS);
+  // the detector reads (its last TALL_ROWS), the block reaches further up.
+  const base = Math.max(0, rows.length - TALL_ROWS);
   const isOption = (l: string, o: { n: string; label: string }): boolean => {
     const m = OPTION.exec(l);
     return m !== null && m[2] === o.n && l.includes(o.label);
   };
-  let first = -1;
-  for (let i = base; i < rows.length; i++) {
-    if (isOption(rows[i], opts[0])) {
-      first = i;
-      break;
-    }
-  }
-  if (first < 0) return [];
   const last = opts[opts.length - 1];
-  let end = first;
-  for (let i = rows.length - 1; i >= first; i--) {
-    if (isOption(rows[i], last)) {
-      end = i;
-      break;
-    }
-  }
+  let end = rows.length - 1;
+  while (end >= base && !isOption(rows[end], last)) end--;
+  let first = end;
+  while (first >= base && !isOption(rows[first], opts[0])) first--;
+  if (first < base) return [];
   // Up from the first option until two blank rows in a row (kept out of the
   // block), the top of the screen, or the row budget.
   let start = first;
-  const floor = Math.max(0, end + 1 - BLOCK_ROWS);
+  const floor = Math.max(0, Math.min(end + 1 - BLOCK_ROWS, first - ABOVE_ROWS));
   while (start > floor) {
     if (blank(rows[start - 1]) && start - 2 >= 0 && blank(rows[start - 2])) break;
     start--;

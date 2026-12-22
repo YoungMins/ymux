@@ -1,15 +1,58 @@
 // Dev server only (`/src/chat/demo.html`; vite builds index.html alone): the
 // chat view over a fake host, for screenshots. Query: ?theme=light, ?w=320,
-// ?state=menu|working (default working), ?open=1 opens some cards, ?dir=rtl.
+// ?state=menu|working|ready (default working), ?open=1 opens some cards,
+// ?dir=rtl, ?h=250, ?lang=de. Model control: ?agent=claude|codex|agy, ?pop=1
+// opens it, ?models=empty|unknown|unset|none (list unread, nothing known, no
+// effort known, chip hidden). Subagents: ?subs=none hides them, ?sub=1 opens
+// one, ?subpop=1 opens the button's list. ?lang=ko has a Korean conversation
+// with every kind of row. ?at=<selector> scrolls to one, ?scale=0.72 draws at a
+// canvas zoom, ?focus=<selector> focuses, ?type= fills the message box.
 
 import "../style.css";
-import type { ChatItem, ToolKind, ChatDiff } from "./host";
+import type { ChatItem, ToolKind, ChatDiff, ModelState } from "./host";
+import { setLang } from "../i18n/i18n";
+import { applyAppearance } from "../appearance/appearance";
 import { createChatView } from "./ChatView";
 import { FakeHost, page, peekReply } from "./fakeHost";
 
 const query = new URLSearchParams(location.search);
-if (query.get("theme") === "light") document.documentElement.dataset.theme = "light";
+applyAppearance(query.get("theme") ?? "dark");
 if (query.get("dir")) document.documentElement.dir = query.get("dir")!;
+
+if (query.get("lang")) setLang(query.get("lang") as Parameters<typeof setLang>[0]);
+
+const agent = query.get("agent") ?? "claude";
+const levels = ["low", "medium", "high", "xhigh", "max"];
+const model = (id: string, label: string, efforts: string[], default_effort = "medium") => ({ id, label, efforts, default_effort });
+const CATALOG: Record<string, ModelState["models"]> = {
+  claude: [
+    model("claude-fable-5-2", "Fable 5.2", levels, "high"),
+    model("claude-opus-5-6", "Opus 5.6", levels, "high"),
+    model("claude-sonnet-5-6", "Sonnet 5.6", levels, "medium"),
+    model("claude-haiku-5-5", "Haiku 5.5", [], ""),
+    ...["Opus 5.5", "Sonnet 5.5", "Fable 5.1", "Opus 5", "Sonnet 5", "Opus 4.8", "Sonnet 4.6", "Haiku 4.5", "Opus 4.6", "Sonnet 4.5", "Opus 4.5", "Opus 4.1"].map(
+      (label) => ({ ...model(`claude-${label.toLowerCase().replace(/[ .]/g, "-")}`, label, levels, "high"), older: true }),
+    ),
+  ],
+  codex: [
+    model("gpt-6.1-codex", "GPT-6.1 Codex", ["low", "medium", "high", "xhigh", "ultra"]),
+    model("gpt-6.1-codex-mini", "GPT-6.1 Codex mini", ["low", "medium", "high"]),
+  ],
+  agy: [
+    model("gemini-4-neon", "Gemini 4 Neon", ["low", "high"], "high"),
+    model("gemini-4-flash", "Gemini 4 Flash", [], ""),
+  ],
+};
+function modelState(): ModelState | null {
+  const kind = query.get("models");
+  const models = CATALOG[agent] ?? CATALOG.claude;
+  if (kind === "none") return null;
+  // ?model=<id> runs that one (an older one opens the list expanded).
+  const first = models.find((m) => m.id === query.get("model")) ?? models[agent === "claude" ? 1 : 0];
+  const effort = kind === "unset" ? "" : (query.get("effort") ?? "high");
+  const current = { id: first.id, label: first.label, effort, source: "conversation" as const };
+  return { agent, models: kind === "empty" ? [] : models, current: kind === "unknown" ? null : current, turn: "t1" };
+}
 
 const now = Date.now();
 let line = 0;
@@ -99,11 +142,110 @@ const items: ChatItem[] = [
   tool("g", "Bash", "shell", "pnpm test"),
 ];
 
+const ko: ChatItem[] = [
+  msg("user", "greet.js가 빈 이름을 받으면 이상하게 나와. 고치고 테스트도 돌려줘.", 300_000),
+  msg("assistant", "먼저 파일과 호출하는 곳을 확인하겠습니다.", 290_000),
+  tool("k0", "Glob", "search", "src/**/*.js"),
+  result("k0", "src/greet.js\nsrc/index.js"),
+  tool("k1", "Grep", "search", "greet\\("),
+  result("k1", "src/index.js:12"),
+  tool("k2", "Read", "read", "src/greet.js", { path: "/repo/src/greet.js" }),
+  result("k2", "export function greet(name) {}"),
+  tool("k3", "Edit", "edit", "src/net/backoff.ts", { path: "/repo/src/net/backoff.ts" }),
+  result("k3", "The file has been updated.", true, diff),
+  tool("k4", "Bash", "shell", "NODE_ENV=test npm test -- greet --reporter=dot"),
+  result("k4", "FAIL src/greet.test.js > 빈 이름은 '손님'으로 부른다\n  expected '안녕, !' to be '안녕, 손님!'\n1 failed, 6 passed", false, undefined, true),
+  msg(
+    "assistant",
+    [
+      "`greet`가 빈 이름을 처리하도록 고쳤습니다. 원인은 `name.trim()`을 부르기 전에 값이 있는지 확인하지 않은 것이고, `src/greet.js`와 [관련 문서](https://example.com)를 함께 보면 이해하기 쉽습니다.",
+      "",
+      "## 바뀐 점",
+      "",
+      "- 빈 문자열과 공백은 **손님**으로 부릅니다.",
+      "- 이름 앞뒤의 공백을 지웁니다.",
+      "",
+      "```js",
+      "// 이름이 없으면 손님으로 부른다",
+      "export function greet(name = \"\") {",
+      "  const who = name.trim() || \"손님\";",
+      "  return { text: `안녕, ${who}!`, length: 42 };",
+      "}",
+      "```",
+      "",
+      "| 경우 | 입력 | 이전 결과 | 새 결과 | 시간(ms) |",
+      "|---|---|---|---|--:|",
+      "| 빈 문자열 | `\"\"` | 안녕, ! | 안녕, 손님! | 0.8 |",
+      "| 공백 | `\"  \"` | 안녕,   ! | 안녕, 손님! | 1.2 |",
+      "| 이름 | `\"민수\"` | 안녕, 민수! | 안녕, 민수! | 10.4 |",
+      "| 긴 이름 | `\"Alexandra\"` | 안녕, Alexandra! | 안녕, Alexandra! | 11.0 |",
+      "",
+      "직접 확인하려면:",
+      "",
+      "```bash",
+      "# 테스트만 다시 실행",
+      "cd ~/repo && npm test -- greet --watch | tee \"$HOME/out.log\"",
+      "```",
+    ].join("\n"),
+    200_000,
+  ),
+  ...["src/greet.js", "src/greet.test.js", "src/index.js", "src/net/socket.ts", "docs/guide/ko/인사말.md", "package.json", "CHANGELOG.md", "README.md"].flatMap((f, i) => [
+    tool(`kf${i}`, "Edit", "edit", f, { path: `/repo/${f}` }),
+    result(`kf${i}`, "ok", true, { added: 3 + i * 7, removed: i, truncated: false, hunks: [] }),
+  ]),
+  msg("user", "좋아. 이제 전체 테스트를 실행해줘.", 60_000),
+  tool("k8", "TodoWrite", "todo", "TodoWrite", { todos }),
+  tool("k9", "Task", "agent", "변경 기록 형식 확인"),
+  result("k9", "Keep a Changelog 형식"),
+  tool("k10", "Bash", "shell", "pnpm test"),
+];
+
 const host = new FakeHost();
-host.replies.push({ state: "ok", page: page(items, { start: 0, end: line + 1, older: true }) });
+const running = (id: string, name: string, task: string, ago: number, status: "working" | "waiting" = "working") =>
+  ({ id, name, task, model: "claude-sonnet-5-6", status, started_ms: now - ago, ended_ms: 0 });
+const finished = (id: string, name: string, task: string, took: number) =>
+  ({ id, name, task, model: "claude-haiku-5-5", status: "done" as const, started_ms: now - 600_000, ended_ms: now - 600_000 + took });
+host.subagentList =
+  query.get("subs") === "none"
+    ? []
+    : [
+        running("a1", "Explore", "Find every place that schedules a reconnect", 95_000),
+        running("a2", "executor", "Add exponential backoff with full jitter", 42_000),
+        running("a3", "test-engineer", "Cover the delay function with tests", 12_000, "waiting"),
+        finished("b1", "Explore", "Read the socket code", 31_000),
+        finished("b2", "Explore", "Check the changelog format", 12_000),
+        finished("b3", "code-reviewer", "Review the diff", 140_000),
+        finished("b4", "writer", "Draft the release note", 22_000),
+        finished("b5", "Explore", "Look for other retry loops", 48_000),
+      ];
+host.subRead = (pos) => ({
+  state: "ok",
+  page:
+    pos.after === undefined
+      ? page(
+          [
+            msg("user", "Find every place that schedules a reconnect.", 95_000),
+            tool("s1", "Grep", "search", "reconnect\\("),
+            result("s1", "src/net/socket.ts:88\nsrc/net/stream.ts:41"),
+            msg("assistant", "There are two: `socket.ts` and `stream.ts`. Only the first one backs off.", 50_000),
+          ],
+          { conv: "s1", start: 0, end: 10_000 },
+        )
+      : page([], { conv: "s1", start: pos.after, end: pos.after }),
+});
+host.replies.push({ state: "ok", page: page(query.get("lang") === "ko" ? ko : items, { start: 0, end: line + 1, older: true }) });
 const menu = query.get("state") === "menu";
-host.phaseNow = menu ? "waiting" : "working";
-host.queued = ["then bump the version"];
+host.agentName = agent;
+const korean = query.get("lang") === "ko";
+host.commandList = [
+  { name: "/deploy", description: korean ? "스테이징에 배포하고 상태 확인" : "Deploy to staging and check health", args: "[env]", source: "project" },
+  { name: "/standup", description: korean ? "어제 한 일 정리" : "Summarize yesterday's work", args: "", source: "user" },
+  { name: "/ship:pr", description: korean ? "PR 만들기" : "Open a pull request", args: "[title]", source: "plugin" },
+  { name: agent === "codex" ? "$review-notes" : "/review-notes", description: korean ? "리뷰 메모 작성" : "Write review notes", args: "", source: "skill" },
+];
+host.modelState = modelState();
+host.phaseNow = menu ? "waiting" : query.get("state") === "ready" ? "ready" : "working";
+host.queued = query.get("state") === "ready" ? [] : ["then bump the version"];
 host.peekNow = menu
   ? peekReply({
       menu_id: "m1",
@@ -117,9 +259,11 @@ host.peekNow = menu
   : peekReply({ lines: ["> pnpm test", "", " RUN  v3.2.7", " ✓ src/net/socket.test.ts (9)", " ⠙ src/net/backoff.test.ts"] });
 
 const view = createChatView("demo", host);
+if (query.get("scale")) view.setFontSize(13 * Number(query.get("scale")));
 const frame = document.createElement("div");
 const width = query.get("w");
-frame.style.cssText = `height:100vh;margin:0 auto;${width ? `width:${Number(width)}px;border-inline:1px solid var(--border)` : ""}`;
+const height = query.get("h");
+frame.style.cssText = `height:${height ? `${Number(height)}px` : "100vh"};margin:0 auto;${width ? `width:${Number(width)}px;border-inline:1px solid var(--border)` : ""}`;
 frame.appendChild(view.element);
 document.body.style.margin = "0";
 document.body.appendChild(frame);
@@ -133,3 +277,27 @@ if (query.get("open")) {
   }, 300);
 }
 
+if (query.get("pop")) setTimeout(() => view.element.querySelector<HTMLButtonElement>(".chat-model__chip")?.click(), 500);
+if (query.get("sub") || query.get("subpop")) {
+  setTimeout(() => {
+    const click = (sel: string): void => view.element.querySelector<HTMLButtonElement>(sel)?.click();
+    if (!view.element.querySelector<HTMLElement>(".chat-subs-btn")!.hidden) click(".chat-subs-btn");
+    if (query.get("sub")) click('.chat-subs__row[data-id="a1"]');
+  }, 500);
+}
+const late = (key: string, run: (value: string) => void): void => {
+  const value = query.get(key);
+  if (value) setTimeout(() => run(value), 900);
+};
+late("type", (text) => {
+  const input = view.element.querySelector<HTMLTextAreaElement>(".chat-composer__input")!;
+  input.focus();
+  input.value = text;
+  input.dispatchEvent(new Event("input"));
+  // ?keys=ArrowDown,Enter presses them after the text.
+  for (const key of query.get("keys")?.split(",") ?? []) {
+    input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  }
+});
+late("at", (sel) => view.element.querySelector(sel)?.scrollIntoView({ block: "start" }));
+late("focus", (sel) => view.element.querySelector<HTMLElement>(sel)?.focus());

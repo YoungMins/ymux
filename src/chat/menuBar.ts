@@ -3,14 +3,13 @@
 // key is ever sent without a parsed menu and its id. The nodes are rebuilt
 // only for another question, so a half-typed answer survives new ids.
 
-import type { ChatHost } from "./host";
-import type { PeekReply } from "../remote/remoteOps";
+import type { ChatHost, ChatPeek } from "./host";
 import { button, h, icon, tr } from "./dom";
 
 const CHECK_BOX = /^\[([ ✔✓√×xX])\]\s+(\S.*)$/;
 const FILL_MAX = 500;
 
-type Option = PeekReply["menu"][number];
+type Option = ChatPeek["menu"][number];
 
 export class MenuBar {
   readonly element = h("div", "chat-menu");
@@ -25,7 +24,7 @@ export class MenuBar {
   private fillRow: HTMLElement | null = null;
   private fillInput: HTMLInputElement | null = null;
   private fillSend: HTMLButtonElement | null = null;
-  private form: PeekReply["form"];
+  private form: ChatPeek["form"];
   private note = h("div", "chat-menu__note");
 
   constructor(
@@ -37,7 +36,7 @@ export class MenuBar {
     this.note.setAttribute("role", "status");
   }
 
-  update(peek: PeekReply): void {
+  update(peek: ChatPeek): void {
     if (peek.menu.length === 0) {
       this.element.hidden = true;
       this.signature = "";
@@ -63,7 +62,7 @@ export class MenuBar {
     this.lock();
   }
 
-  private build(peek: PeekReply, signature: string): void {
+  private build(peek: ChatPeek, signature: string): void {
     this.signature = signature;
     this.answered = "";
     this.element.setAttribute("aria-label", tr("chat.menu.label"));
@@ -114,7 +113,7 @@ export class MenuBar {
   private paint(el: HTMLButtonElement, option: Option): void {
     const box = CHECK_BOX.exec(option.label);
     const checked = box !== null && box[1] !== " ";
-    const key = `${option.n}|${option.label}|${option.selected}|${option.input}`;
+    const key = `${option.n}|${option.label}|${option.selected}|${option.input}|${option.detail ?? ""}`;
     if (el.dataset.key === key) return;
     el.dataset.key = key;
     el.classList.toggle("chat-option--selected", option.selected);
@@ -123,7 +122,10 @@ export class MenuBar {
     if (box) el.setAttribute("aria-pressed", String(checked));
     const mark = h("span", box ? "chat-option__box" : "chat-option__n", box ? "" : String(option.n));
     if (box && checked) mark.appendChild(icon("check"));
-    el.replaceChildren(mark, h("span", "chat-option__label", box ? box[2] : option.label));
+    const text = h("span", "chat-option__text");
+    text.appendChild(h("span", "chat-option__label", box ? box[2] : option.label));
+    if (option.detail) text.appendChild(h("span", "chat-option__detail", option.detail));
+    el.replaceChildren(mark, text);
   }
 
   private lock(): void {

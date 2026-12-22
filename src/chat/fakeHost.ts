@@ -1,7 +1,7 @@
 // A ChatHost with a scripted conversation, for the tests and the dev demo
 // (demo.html). Not imported by the app.
 
-import type { ChatHost, ChatItem, ChatPage, ChatReply, SendOutcome } from "./host";
+import type { ChatCommand, ChatHost, ChatItem, ChatPage, ChatReply, ChatSubagent, ModelChange, ModelOutcome, ModelState, SendOutcome } from "./host";
 import type { PeekReply } from "../remote/remoteOps";
 import type { AgentPhase } from "../workspace/promptQueue";
 
@@ -28,7 +28,40 @@ export class FakeHost implements ChatHost {
   detailReply: Awaited<ReturnType<ChatHost["detail"]>> = { result: "gone" };
   pictureReply: Awaited<ReturnType<ChatHost["picture"]>> = { result: "gone" };
 
-  async read(pos: { conv: string; after?: number; before?: number }): Promise<ChatReply> {
+  commandList: ChatCommand[] = [];
+  async commands() {
+    return this.commandList;
+  }
+  subagentList: ChatSubagent[] = [];
+  async subagents() {
+    this.subagentReads++;
+    return this.subagentList;
+  }
+  modelState: ModelState | null = null;
+  /// Replies handed out in order; then `modelState`.
+  modelReplies: Array<Promise<ModelState | null>> = [];
+  modelReads = 0;
+  modelOutcome: ModelOutcome | Promise<ModelOutcome> = "sent";
+
+  async models(): Promise<ModelState | null> {
+    this.modelReads++;
+    return this.modelReplies.shift() ?? this.modelState;
+  }
+  async setModel(change: ModelChange): Promise<ModelOutcome> {
+    this.calls.push(["setModel", change]);
+    return this.modelOutcome;
+  }
+
+  /// Answers reads of a subagent's conversation.
+  subRead: ((pos: { conv: string; after?: number }, sub: string) => ChatReply | Promise<ChatReply>) | null = null;
+  subReads: string[] = [];
+  subagentReads = 0;
+
+  async read(pos: { conv: string; after?: number; before?: number }, sub?: string): Promise<ChatReply> {
+    if (sub !== undefined) {
+      this.subReads.push(sub);
+      return this.subRead?.(pos, sub) ?? { state: "unbound" };
+    }
     this.reads.push(pos);
     const next = this.replies.shift();
     if (next) return next;
@@ -36,12 +69,12 @@ export class FakeHost implements ChatHost {
     const at = pos.after ?? 100;
     return { state: "ok", page: page([], { conv: pos.conv || "c1", start: at, end: at }) };
   }
-  async detail(conv: string, id: string) {
-    this.calls.push(["detail", conv, id]);
+  async detail(conv: string, id: string, sub?: string) {
+    this.calls.push(["detail", conv, id, ...(sub ? [sub] : [])]);
     return this.detailReply;
   }
-  async picture(conv: string, id: string) {
-    this.calls.push(["picture", conv, id]);
+  async picture(conv: string, id: string, sub?: string) {
+    this.calls.push(["picture", conv, id, ...(sub ? [sub] : [])]);
     return this.pictureReply;
   }
   agent() {
@@ -65,12 +98,22 @@ export class FakeHost implements ChatHost {
     this.calls.push(["fill", text, menuId]);
     return "sent" as const;
   }
-  interrupt() {
+  restored: string | null = null;
+  async interrupt() {
     this.calls.push(["interrupt"]);
+    return { restored: this.restored };
   }
   async send(text: string, attachments: readonly string[]) {
     this.calls.push(["send", text, [...attachments]]);
     return this.outcome;
+  }
+  since: number | null = null;
+  workingSince() {
+    return this.since;
+  }
+  delivered: { n: number; text: string } | null = null;
+  queueDelivered() {
+    return this.delivered;
   }
   queue() {
     return this.queued;

@@ -80,8 +80,9 @@ describe("a menu counts only while it is the last thing on the screen", () => {
 
   it("the same menus followed by the agent's output do not", () => {
     expect(screenShowsDialog([...claudeBox, "", "● Ran rm -rf build", "  ⎿ done"])).toBe(false);
-    expect(screenShowsDialog([...claudeAsk, "", "● Going with option A."])).toBe(false);
-    expect(screenShowsDialog([...codexApproval, "", "• Ran rm -rf build"])).toBe(false);
+    // After the dialog's hint only an input line or a working indicator tells.
+    expect(screenShowsDialog([...claudeAsk, "", "● Going with option A.", "", "❯ "])).toBe(false);
+    expect(screenShowsDialog([...codexApproval, "", "• Ran rm -rf build", "", "› Ask Codex to do anything"])).toBe(false);
     expect(screenShowsDialog([...codexApproval, "", "• Working (2s • esc to interrupt)"])).toBe(false);
     expect(screenShowsDialog([...claudeBox, "╭────╮", "│ > │", "╰────╯", "  ? for shortcuts"])).toBe(false);
   });

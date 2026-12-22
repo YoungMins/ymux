@@ -44,8 +44,10 @@
 pub mod fileimg;
 pub mod json;
 pub mod last;
+pub mod model;
 pub mod pics;
 pub mod rich;
+pub mod subagents;
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -279,6 +281,7 @@ pub fn answer(
                 big,
                 redact: true,
                 rich: false,
+                sub: false,
             },
             b.session_id,
             opened,
@@ -318,6 +321,7 @@ pub fn answer_local(
                 big: true,
                 redact: false,
                 rich: false,
+                sub: false,
             },
             b.session_id,
             opened,
@@ -585,6 +589,27 @@ fn is_wrapper(agent: AgentKind, text: &str) -> bool {
     prefixes.iter().any(|p| t.starts_with(p))
 }
 
+/// The arguments that say who a Codex subagent call is about.
+fn codex_who(name: &str) -> &'static [&'static str] {
+    match name {
+        "spawn_agent" => &["task_name", "agent_type"],
+        "send_message" | "send_input" | "followup_task" => &["target"],
+        _ => &[],
+    }
+}
+
+/// [`summarize`], but a subagent call shows who and never its `message`.
+fn codex_summary(name: &str, args: &J<'_>) -> String {
+    let who = codex_who(name);
+    if who.is_empty() {
+        return summarize(args);
+    }
+    who.iter()
+        .find_map(|k| args.get(k)?.as_str().filter(|s| !s.trim().is_empty()))
+        .unwrap_or("")
+        .to_string()
+}
+
 /// The main input of a tool call, as one short string.
 fn summarize(input: &J<'_>) -> String {
     const KEYS: [&str; 9] = [
@@ -687,6 +712,17 @@ fn command_end<'a>(rest: &'a str, enders: &[&str]) -> &'a str {
 fn is_teammate_block(text: &str) -> bool {
     let t = text.trim_start();
     t.starts_with("Another Claude session sent a message:") || t.starts_with("<teammate-message")
+}
+
+/// The text inside a `<teammate-message …>` wrapper.
+fn teammate_body(text: &str) -> Option<&str> {
+    let rest = text.trim().strip_prefix("<teammate-message")?;
+    let body = rest.split_once('>')?.1;
+    Some(
+        body.strip_suffix("</teammate-message>")
+            .unwrap_or(body)
+            .trim(),
+    )
 }
 
 /// The value of `key="…"` (or `'…'`) in a tag's attribute text.
@@ -819,6 +855,16 @@ fn agy_summary(name: &str, args: &J<'_>) -> String {
             .and_then(|(_, v)| v.as_str())
             .filter(|s| !s.trim().is_empty())
     };
+    // A subagent call: who, never the `Prompt` or `Message`.
+    let who: &[&str] = match name {
+        "invoke_subagent" => &["Role", "TypeName"],
+        "send_message" => &["Recipient"],
+        "manage_subagents" => &["Action"],
+        _ => &[],
+    };
+    if !who.is_empty() {
+        return who.iter().find_map(|k| field(k)).unwrap_or("").to_string();
+    }
     if name == "call_mcp_tool" {
         return match (field("ServerName"), field("ToolName")) {
             (Some(s), Some(t)) => format!("{s}.{t}"),
@@ -835,11 +881,21 @@ fn agy_summary(name: &str, args: &J<'_>) -> String {
 /// One `transcript_full.jsonl` line of agy: the user's request, the planner's
 /// text and one line per tool call. `thinking`, tool output, system messages
 /// and a response still in progress are never shown.
-fn agy_raw<'t>(v: &'t J<'_>) -> Vec<Raw<'t>> {
+fn agy_raw<'t>(v: &'t J<'_>, sidechain: bool) -> Vec<Raw<'t>> {
     let status = v.get("status").map(|s| s.as_str());
     let done = matches!(status, None | Some(Some("DONE")));
     let content = v.get("content").and_then(J::as_str);
     match v.get("type").and_then(J::as_str) {
+        // A subagent's task: the parent's message that opens its transcript.
+        Some("SYSTEM_MESSAGE")
+            if sidechain && v.get("step_index").and_then(J::as_i64) == Some(0) =>
+        {
+            content
+                .and_then(subagents::agy_message)
+                .map(|(_, body)| Raw::Text("user", body.to_string(), Vec::new()))
+                .into_iter()
+                .collect()
+        }
         Some("USER_INPUT") if done => content
             .and_then(agy_user_text)
             .map(|t| Raw::Text("user", t.to_string(), Vec::new()))
@@ -866,8 +922,10 @@ fn agy_raw<'t>(v: &'t J<'_>) -> Vec<Raw<'t>> {
 }
 
 /// `images`: look for pictures (picture sharing is on).
-fn claude_raw<'t>(v: &'t J<'_>, images: bool) -> Vec<Raw<'t>> {
-    if flag(v, "isSidechain") {
+/// `sidechain`: the file is a subagent's own transcript, where every line is
+/// marked a sidechain (local view only).
+fn claude_raw<'t>(v: &'t J<'_>, images: bool, sidechain: bool) -> Vec<Raw<'t>> {
+    if flag(v, "isSidechain") && !sidechain {
         return Vec::new();
     }
     let content = v.get("message").and_then(|m| m.get("content"));
@@ -916,8 +974,14 @@ fn claude_raw<'t>(v: &'t J<'_>, images: bool) -> Vec<Raw<'t>> {
                 _ => return Vec::new(),
             };
             // A `!cmd` the user ran is a tool item; its output is a wrapper.
-            let (mates, texts): (Vec<&str>, Vec<&str>) =
-                texts.into_iter().partition(|t| is_teammate_block(t));
+            // In a subagent's own transcript a teammate block is its task.
+            let (mates, texts): (Vec<&str>, Vec<&str>) = texts
+                .into_iter()
+                .partition(|t| !sidechain && is_teammate_block(t));
+            let texts: Vec<&str> = texts
+                .into_iter()
+                .map(|t| sidechain.then(|| teammate_body(t)).flatten().unwrap_or(t))
+                .collect();
             let (shell, plain): (Vec<&str>, Vec<&str>) =
                 texts.into_iter().partition(|t| bash_input(t).is_some());
             let text = join_texts(AgentKind::Claude, plain.into_iter());
@@ -1042,10 +1106,12 @@ fn codex_raw<'t>(v: &'t J<'_>, images: bool) -> Vec<Raw<'t>> {
             let name = p.get("name").and_then(J::as_str).unwrap_or("");
             let summary = match p.get("arguments") {
                 Some(J::Str(s)) => match json::parse_str(s) {
-                    Some(args) => summarize(&args),
-                    None => shell_words(s),
+                    Some(args) => codex_summary(name, &args),
+                    // Unreadable arguments could hold the message.
+                    None if codex_who(name).is_empty() => shell_words(s),
+                    None => String::new(),
                 },
-                Some(args) => summarize(args),
+                Some(args) => codex_summary(name, args),
                 None => String::new(),
             };
             vec![tool(name, &summary)]
@@ -1158,9 +1224,9 @@ fn with_items_r<R>(
         .and_then(rfc3339_ms)
         .unwrap_or(0);
     let raw = match agent {
-        AgentKind::Claude => claude_raw(&v, images),
+        AgentKind::Claude => claude_raw(&v, images, caps.is_some_and(|c| c.sidechain)),
         AgentKind::Codex => codex_raw(&v, images),
-        AgentKind::Agy => agy_raw(&v),
+        AgentKind::Agy => agy_raw(&v, caps.is_some_and(|c| c.sidechain)),
     };
     let mut calls = caps
         .map(|c| rich::calls(agent, &v, c))
@@ -1311,6 +1377,8 @@ struct Rd {
     /// The local chat view ([`rich`]): tool calls, results and whole texts.
     /// Never for a device.
     rich: bool,
+    /// With `rich`: a subagent's own transcript.
+    sub: bool,
 }
 
 struct Src {
@@ -1500,7 +1568,9 @@ fn items_of(
     let mut items = buf
         .get(a..b)
         .and_then(|l| {
-            let caps = rd.rich.then_some(&rich::PAGE);
+            let caps = rd
+                .rich
+                .then_some(if rd.sub { &rich::SUB_PAGE } else { &rich::PAGE });
             with_items_r(rd.agent, l, rd.images, rd.redact, caps, |items| {
                 items.into_iter().map(|i| i.item).collect::<Vec<_>>()
             })
@@ -1900,6 +1970,7 @@ pub fn read_with(
                 big: true,
                 redact: true,
                 rich: false,
+                sub: false,
             };
             read_opened(rd, session_id, o, conv, pos, &mut 0).ok()
         })

@@ -1,6 +1,7 @@
 // The message box: auto-growing text, attachments, queued messages, send and
 // stop. Built once and never re-rendered; the draft is kept per panel.
 
+import { CommandHint } from "./commandHint";
 import type { ChatHost, SendOutcome } from "./host";
 import { baseName, button, h, icon, iconButton, setLabel, tr } from "./dom";
 
@@ -29,11 +30,21 @@ export interface ComposerOptions {
   /// The last message sent or said, for the up arrow.
   lastMessage: () => string;
   resized: () => void;
+  /// The Stop button.
+  stop: () => void;
+  /// The model control, in the row under the text.
+  footer: HTMLElement;
+  /// The view's root, where the command list is mounted.
+  root: HTMLElement;
+  /// Opens the model popover; false when there is none.
+  openModels: () => boolean;
 }
 
 export class Composer {
   readonly element = h("div", "chat-composer");
   readonly input = h("textarea", "chat-composer__input");
+  /// Slash command suggestions; `commands.popup` is mounted by the view.
+  readonly commands: CommandHint;
   private queueList = h("div", "chat-chips chat-chips--queue");
   private files = h("div", "chat-chips chat-chips--files");
   private note = h("div", "chat-composer__note");
@@ -69,7 +80,7 @@ export class Composer {
     });
     this.stopButton = iconButton("stop", "", "chat-iconbtn chat-composer__stop");
     this.stopButton.hidden = true;
-    this.stopButton.addEventListener("click", () => this.opts.host.interrupt());
+    this.stopButton.addEventListener("click", () => this.opts.stop());
     this.sendButton = iconButton("send", "", "chat-iconbtn chat-composer__send");
     this.sendButton.addEventListener("click", () => void this.submit());
 
@@ -79,9 +90,19 @@ export class Composer {
     this.note.append(this.noteText, this.noteTerminal);
     this.note.hidden = true;
 
+    const row = h("div", "chat-composer__row");
+    row.append(this.attachButton, opts.footer, h("span", "chat-composer__space"), this.stopButton, this.sendButton);
     const box = h("div", "chat-composer__box");
-    box.append(this.attachButton, this.input, this.stopButton, this.sendButton);
-    this.element.append(this.queueList, this.note, this.files, box);
+    box.append(this.files, this.input, row);
+    this.commands = new CommandHint({
+      input: this.input,
+      anchor: box,
+      root: opts.root,
+      commands: () => opts.host.commands(),
+      agent: () => opts.host.agent(),
+      openModels: opts.openModels,
+    });
+    this.element.append(this.queueList, this.note, this.commands.hint, box);
     this.relabel();
     this.paintFiles();
   }
@@ -93,6 +114,7 @@ export class Composer {
     setLabel(this.attachButton, tr("chat.attach"));
     setLabel(this.stopButton, tr("chat.stop"));
     setLabel(this.sendButton, tr("chat.send"));
+    this.commands.relabel();
     this.noteTerminal.lastElementChild!.textContent = tr("chat.openTerminal");
   }
 
@@ -160,7 +182,9 @@ export class Composer {
     const chips = queue.map((text, i) => {
       const chip = this.chip(text, text, tr("chat.unqueue"), () => {
         // The queue may have moved since these chips were drawn.
-        if (this.opts.host.queue()[i] === text) this.opts.host.unqueue(i);
+        if (this.opts.host.queue()[i] === text) {
+          this.opts.host.unqueue(i);
+        }
         this.queueKey = "";
         this.paintQueue();
       });
@@ -174,6 +198,7 @@ export class Composer {
   private key(e: KeyboardEvent): void {
     // An IME's Enter commits the composition, it does not send.
     if (e.isComposing || e.keyCode === 229) return;
+    if (this.commands.keydown(e)) return;
     if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
       e.preventDefault();
       void this.submit();
@@ -183,7 +208,22 @@ export class Composer {
       e.preventDefault();
       this.setText(last);
       this.input.setSelectionRange(last.length, last.length);
+      // A recalled command is not being typed.
+      this.commands.hold();
     }
+  }
+
+  /// Puts a text that was not sent into the empty box, caret at its end;
+  /// false when something else is written there.
+  restore(text: string): boolean {
+    // A cancelled send's text is still there, perhaps with more typed after it.
+    if (this.input.value.trim() === text.trim()) return true;
+    if (this.sending && this.input.value.trim().startsWith(text.trim())) return true;
+    if (this.input.value !== "") return false;
+    this.setText(text);
+    this.input.setSelectionRange(text.length, text.length);
+    this.commands.hold();
+    return true;
   }
 
   private setText(text: string): void {
@@ -216,6 +256,13 @@ export class Composer {
     const text = sent.trim();
     const attachments = [...this.draft.attachments];
     if (this.sending || !this.enabled || (text === "" && attachments.length === 0)) return;
+    const route = this.commands.route(text);
+    if (route === "models") {
+      this.setText("");
+      this.commands.update();
+      return;
+    }
+    this.commands.hold();
     this.sending = true;
     this.note.hidden = true;
     this.paintSend();
@@ -232,7 +279,10 @@ export class Composer {
       this.setText(now === sent ? "" : now.startsWith(sent) ? now.slice(sent.length).trimStart() : now);
       this.draft.attachments = this.draft.attachments.filter((p) => !attachments.includes(p));
       this.paintFiles();
+      this.commands.update();
     }
+    // Only the terminal shows what the command prints; a queued one runs there.
+    if (route === "screen" && (outcome === "sent" || outcome === "queued")) this.opts.host.showTerminal();
     this.showNote(outcome);
     this.paintSend();
     this.paintQueue();

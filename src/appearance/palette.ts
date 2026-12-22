@@ -12,7 +12,7 @@ import type { SyntaxColors } from "../settings/types";
 import type { Resolved } from "./appearance";
 
 export const DARK_TERMINAL_BG = "#0b0f14";
-export const LIGHT_TERMINAL_BG = "#ffffff";
+export const LIGHT_TERMINAL_BG = "#faf9f5";
 
 export type TerminalColours = Record<string, string>;
 
@@ -30,30 +30,30 @@ export const DARK_TERMINAL: TerminalColours = {
   white: "#eaeaea",
 };
 
-/// Light preset. Every colour, brights included (xterm's own brights are tuned
-/// for dark and vanish on white), is at least 4.5:1 on `LIGHT_TERMINAL_BG`
+/// Light preset, on the light token set's `--bg`. Every colour, brights included (xterm's own brights are tuned
+/// for dark and vanish on a light ground), is at least 4.5:1 on `LIGHT_TERMINAL_BG`
 /// (contrast.test.ts).
 export const LIGHT_TERMINAL: TerminalColours = {
-  foreground: "#1c2430",
+  foreground: "#262521",
   cursor: "#0a6b62",
-  cursorAccent: "#ffffff",
+  cursorAccent: "#faf9f5",
   selectionBackground: "rgba(10, 107, 98, 0.25)",
-  black: "#1c2430",
+  black: "#262521",
   red: "#c4202c",
   green: "#15803d",
   yellow: "#7d4e00",
   blue: "#0550ae",
   magenta: "#8250df",
   cyan: "#0e7490",
-  white: "#57606a",
-  brightBlack: "#57606a",
+  white: "#5c594f",
+  brightBlack: "#5c594f",
   brightRed: "#a40e26",
   brightGreen: "#116329",
   brightYellow: "#6f4400",
   brightBlue: "#0969da",
   brightMagenta: "#6639ba",
   brightCyan: "#1b7c83",
-  brightWhite: "#3b4350",
+  brightWhite: "#3f3c34",
 };
 
 /// A pane's background when it has no colour of its own.
@@ -78,11 +78,11 @@ export function terminalTheme(bgColor: string | null | undefined, r: Resolved): 
 export const LIGHT_SYNTAX: SyntaxColors = {
   keyword: "#7b3fc4",
   string: "#8a4b08",
-  comment: "#5a6b6b",
+  comment: "#586868",
   number: "#b03d12",
   function: "#1d4ed8",
   type_name: "#7d4e00",
-  variable: "#1c2430",
+  variable: "#262521",
   punctuation: "#0a6b62",
 };
 

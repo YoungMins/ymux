@@ -30,8 +30,10 @@ function unframe(line: string): string {
 }
 
 const OPTION = /^\s*([❯›>→▶])?\s*(\d{1,2})[.)]\s+(\S.*?)\s*$/;
-/// Rows from the bottom of the screen a menu is looked for in.
+/// Rows from the bottom of the screen a menu's last option must be in.
 const MENU_ROWS = 30;
+/// Rows from the bottom its first may be in: a narrow panel makes it tall.
+export const TALL_ROWS = 80;
 
 /// The menu at the bottom of `lines`, if one is up: a run of numbered rows
 /// 1, 2, 3, … one of which carries a pointer (❯ › > → ▶). The pointer is what
@@ -45,7 +47,7 @@ export function menuOptions(lines: readonly string[]): MenuOption[] {
 /// its last option row (-1 when there is no menu) and `pointer` the glyph on
 /// the selected option.
 export function findMenu(lines: readonly string[]): { options: MenuOption[]; end: number; pointer: string } {
-  const base = Math.max(0, lines.length - MENU_ROWS);
+  const base = Math.max(0, lines.length - TALL_ROWS);
   let best: MenuOption[] = [];
   let end = -1;
   let pointer = "";
@@ -67,6 +69,7 @@ export function findMenu(lines: readonly string[]): { options: MenuOption[]; end
       pointer = runPointer;
     }
   }
+  if (end < lines.length - MENU_ROWS) return { options: [], end: -1, pointer: "" };
   return { options: best, end, pointer };
 }
 
@@ -162,7 +165,7 @@ export function questionForm(rows: readonly string[]): QuestionForm | null {
   const multi = options.filter((o) => !o.input && checkBox(o.label) !== null).length >= 2;
   // The first option's row, searching up from the last one.
   let first = -1;
-  for (let i = end; i >= Math.max(0, rows.length - MENU_ROWS); i--) {
+  for (let i = end; i >= Math.max(0, rows.length - TALL_ROWS); i--) {
     const m = OPTION.exec(unframe(rows[i]));
     if (m && m[2] === "1" && m[3] === options[0].label) {
       first = i;
@@ -223,17 +226,17 @@ export function sameOption(lines: readonly string[] | null, o: MenuOption): Menu
 /// just above its first choice, frames and blanks dropped ("Do you want to
 /// run `rm -rf build`?"). Empty when there is no menu.
 export function menuQuestion(lines: readonly string[], max = 3): string[] {
-  const opts = menuOptions(lines);
+  const { options: opts, end } = findMenu(lines);
   if (opts.length === 0) return [];
-  const tail = lines.slice(-30);
-  const first = tail.findIndex((l) => {
-    const m = /^[❯›>→▶]?\s*(\d{1,2})[.)]\s+/.exec(unframe(l));
-    return m !== null && m[1] === opts[0].n && l.includes(opts[0].label);
-  });
+  let first = -1;
+  for (let i = end; i >= 0 && first < 0; i--) {
+    const m = /^[❯›>→▶]?\s*(\d{1,2})[.)]\s+/.exec(unframe(lines[i]));
+    if (m !== null && m[1] === opts[0].n && lines[i].includes(opts[0].label)) first = i;
+  }
   if (first <= 0) return [];
   const out: string[] = [];
   for (let i = first - 1; i >= 0 && out.length < max; i--) {
-    const text = tail[i].replace(/[│┃║╭╮╰╯─━═┌┐└┘|]/g, "").trim();
+    const text = lines[i].replace(/[│┃║╭╮╰╯─━═┌┐└┘|]/g, "").trim();
     if (text === "") {
       if (out.length > 0) break;
       continue;

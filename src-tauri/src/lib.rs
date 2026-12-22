@@ -12,7 +12,9 @@ pub mod accounts;
 pub mod appdirs;
 // Activity log: redaction, hook/Codex extraction, turn tracking, JSONL store (pure).
 pub mod activity;
+pub mod agent_commands;
 pub mod agent_launch;
+pub mod agent_models;
 pub mod agent_scan;
 pub mod agent_scan_disk;
 pub mod agent_sessions;
@@ -90,6 +92,8 @@ pub mod fsops;
 // The chat view's `agent_chat*` commands (experimental).
 #[cfg(feature = "desktop")]
 pub mod agent_chat;
+#[cfg(feature = "desktop")]
+pub mod agent_chat_commands;
 
 // Agent links: the canvas's `canvas_last_answer` command (rule 19).
 #[cfg(feature = "desktop")]

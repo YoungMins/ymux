@@ -42,6 +42,8 @@ describe("settings search", () => {
     expect(sections("language")).toContain("general");
     expect(sections("version")).toContain("about");
     expect(sections("webhook")).toContain("activity");
+    expect(sections("code in text")).toContain("chat");
+    expect(sections("greeting")).not.toContain("chat");
     setLang("ko");
     const ko = buildIndex(SECTIONS, keysWithPrefix, t);
     expect(matchingSections(ko, "언어")).toContain("general");

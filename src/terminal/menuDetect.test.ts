@@ -1,5 +1,6 @@
 // Menu detection: the numbered menu on an agent's screen (remote answer/peek, dialog check).
 import { describe, expect, it } from "vitest";
+import { menuIsPending, screenShowsDialog } from "../remote/dialogState";
 import {
   checkBox,
   fillTarget,
@@ -179,6 +180,13 @@ describe("questionForm", () => {
     expect(fillTarget(Q2_21)).toBeNull();
   });
 
+  it("2.1.347 question screens are pending menus", () => {
+    for (const rows of [Q1_21, Q2_21]) {
+      expect(menuIsPending(rows)).toBe(true);
+      expect(screenShowsDialog(rows)).toBe(true);
+    }
+  });
+
   it("2.1.347 pointer on the free-text row offers no step", () => {
     const rows = Q1_21.map((r) => r.replace("> 1.", "  1.").replace("  3. Type", "> 3. Type"));
     expect(pointerOnText(rows)).toBe(true);
@@ -273,5 +281,14 @@ describe("fillTarget", () => {
   it("is null for a menu of more than nine options", () => {
     expect(fillTarget(Q(1, "Type something.", 10))).toBeNull();
     expect(fillTarget(Q(1, "Type something.", 9))).not.toBeNull();
+  });
+});
+
+describe("a menu taller than the bottom rows", () => {
+  const tall = ["Which one?", "\u276f 1. A", ...Array<string>(34).fill("     more"), "  2. B"];
+  it("keeps its question, and is none once its last option is far up", () => {
+    expect(menuOptions(tall)).toHaveLength(2);
+    expect(menuQuestion(tall)).toEqual(["Which one?"]);
+    expect(menuOptions([...tall, ...Array<string>(35).fill("out")])).toEqual([]);
   });
 });

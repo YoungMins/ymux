@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-2.7.0-7fdbca?style=flat-square" alt="version 2.7.0" />
+  <img src="https://img.shields.io/badge/version-2.8.0-7fdbca?style=flat-square" alt="version 2.8.0" />
 </p>
 
 <p align="center">
@@ -141,7 +141,10 @@ xattr -dr com.apple.quarantine /Applications/ymux.app
   (single- or multi-line commands on labelled buttons above the terminal).
 - **Chat view (experimental, off by default)**: a panel running Claude Code,
   Codex or Antigravity can be shown as a chat (Settings -> Chat view). The agent
-  keeps running in the same terminal; only the view changes.
+  keeps running in the same terminal; only the view changes. Right-click any
+  terminal -> **Show as chat** starts Claude Code, Codex or Antigravity as a
+  chat. The chat has a model list and an effort slider, the agent's subagents
+  and their conversations, `/` command hints and adjustable colours.
 - **Right-click menu**: the terminal's menu keeps copy / paste, queue a prompt,
   restart, switch account, broadcast and split at the top level, and groups the
   rest into submenus: **Open here** (Files, Editor, Git), **Git** (Git panel,
