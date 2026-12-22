@@ -12,6 +12,7 @@ import type {
   RemoteCap,
   RemotePane,
   RemoteStatus,
+  RemoteTerminalPane,
   Uuid,
 } from "../types";
 import { effectiveLeadStatus } from "../workspace/agentTree";
@@ -143,6 +144,28 @@ export function buildPaneList(input: RemoteListInput): RemotePane[] {
   }
   return out;
 }
+
+export const MAX_TERMINALS = 50;
+
+/// Live terminals with no agent, the manager's own pane left out.
+export function buildTerminalList(
+  input: RemoteListInput,
+  managerPane: Uuid | null,
+  free: (id: Uuid) => boolean,
+): RemoteTerminalPane[] {
+  const out: RemoteTerminalPane[] = [];
+  for (const ws of input.workspaces) {
+    for (const spec of ws.panes) {
+      if ((spec.pane_kind ?? "terminal") !== "terminal") continue;
+      if (spec.id === managerPane || input.agents[spec.id]?.lead || !input.live(spec.id)) continue;
+      if (out.length >= MAX_TERMINALS) return out;
+      out.push({ pane: spec.id, ws: ws.label, title: input.title(spec.id), free: free(spec.id) });
+    }
+  }
+  return out;
+}
+
+export type StartAgentResult = "sent" | "already" | "busy" | "missing" | "gone" | "failed";
 
 // ── Result tables ──────────────────────────────────────────────────────────
 

@@ -314,6 +314,7 @@ export async function sendRemoteAttachments(s: RemoteAttachmentSend): Promise<Re
       // A dialog may have come up during the previous gap: a path typed now
       // could answer it.
       if (!s.stillFit()) return "failed";
+      if (!s.inTime()) return "late";
       await s.write(w);
       await s.sleep(IMAGE_GAP_MS);
     }

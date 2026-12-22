@@ -46,7 +46,7 @@ import { MONO_FONT_STACK } from "../ui/fonts";
 import { isWslExecutable, shellFamilyFromExecutable, type ShellFamily } from "./shellQuote";
 import { PathLinks } from "./pathLinks";
 import { pathOpenTarget } from "./pathOpen";
-import { logicalLines, type ScreenRow } from "./logicalLines";
+import { logicalLines, POINTER_RULE, type ScreenRow } from "./logicalLines";
 import { DEFAULT_FONT_SIZE } from "../workspace/fontSize";
 import { pinnedHostSize, type CellMetrics } from "./pinnedGrid";
 import { mirrorableInput } from "../workspace/broadcast";
@@ -1266,10 +1266,16 @@ export class TerminalPane implements Pane {
     };
     let at = -1;
     let end = -1;
+    // The pointer stands on the rule above: the box's text has none.
+    let bare = false;
     for (let y = last; y >= buf.baseY; y--) {
-      if (!POINTER.test(text(y))) continue;
+      const under = y > 0 && POINTER_RULE.test(text(y - 1));
+      // A half-drawn box: an older row must not be read in its place.
+      if (under && boxEnd(y) < 0) return null;
+      if (!under && !POINTER.test(text(y))) continue;
       if (at < 0) at = y;
       if (boxEnd(y) >= 0) {
+        bare = under;
         end = boxEnd(y);
         at = y;
         break;
@@ -1282,7 +1288,7 @@ export class TerminalPane implements Pane {
       // Without rules (Codex) a blank row ends the box; inside them it is text.
       if (y > at && (y === end || (end < 0 && (text(y).trim() === "" || RULE.test(text(y)))))) break;
       const line = buf.getLine(y)!;
-      for (let x = y === at ? POINTER.exec(text(y))![0].length : 0; x < line.length; x++) {
+      for (let x = y === at && !bare ? POINTER.exec(text(y))![0].length : 0; x < line.length; x++) {
         const cell = line.getCell(x);
         const chars = cell?.getChars() || " ";
         if (!cell || cell.isDim() || /[│┃]/.test(chars)) continue;

@@ -18,7 +18,12 @@ import {
   type FillTarget,
 } from "../terminal/menuDetect";
 import type { AgentPhase } from "../workspace/promptQueue";
-import type { RemoteManagerState, RemotePane, RemoteRequest, Uuid } from "../types";
+import type { ChatCommand, ChatModel, ChatSubagent, ModelChange, ModelOutcome, ModelState } from "../chat/host";
+import type { CommandAgent } from "../chat/commandTable";
+import { isChatAgent } from "../workspace/chatMode";
+import { dialogRows, optionDetails } from "./chatDialog";
+import type { Lang } from "../i18n/i18n";
+import type { RemoteManagerState, RemotePane, RemoteRequest, RemoteTerminalPane, Uuid } from "../types";
 import { dialogOnly } from "../fanout/blockingScreen";
 import { forgetDraft, hasDraft } from "../terminal/inputDraft";
 import { MenuIds, menuBlock, menuFingerprint, type Gens } from "./menuId";
@@ -33,6 +38,7 @@ import {
   type ManagerStopResult,
   type PromptResult,
   type RemoteListInput,
+  type StartAgentResult,
 } from "./remoteModel";
 
 /// The slice of a TerminalPane the remote ops use.
@@ -97,6 +103,22 @@ export interface RemoteHost {
   linkStart(id: Uuid, text: string): "started" | "none" | "busy" | "gone" | "failed";
   /// Stop every chain the pane is in.
   linkStop(id: Uuid): "stopped" | "none" | "gone";
+  /// The model list and current choice of the pane's agent, as the chat's.
+  models(id: Uuid): Promise<ModelState | null>;
+  /// Type the CLI's own command (the chat's guards). `deadlineMs`: no Enter in
+  /// the last 1.5 s of it.
+  setModel(id: Uuid, change: ModelChange, deadlineMs: number): Promise<ModelOutcome | "confirm">;
+  subagents(id: Uuid): Promise<ChatSubagent[]>;
+  /// The user's own commands (read from disk).
+  commands(id: Uuid): Promise<ChatCommand[]>;
+  /// Live terminals with no agent, and the chat agents installed here.
+  terminals(): RemoteTerminalPane[];
+  startable(): string[];
+  /// Type the "Show as chat" start line into a bare terminal at an empty
+  /// prompt. Nothing on the PC is switched, focused or resized.
+  startAgent(id: Uuid, agent: string, deadlineMs: number): Promise<StartAgentResult>;
+  /// Whether the agent put the stopped prompt back in its box (watched ~1.5 s).
+  restoredPrompt(id: Uuid, deadlineMs?: number): Promise<boolean>;
   /// The manager agent's state as the phone sees it (its llowed is added
   /// by the backend).
   managerState(): RemoteManagerState;
@@ -111,7 +133,9 @@ export interface RemoteHost {
 
 export interface PeekReply {
   lines: string[];
-  menu: { n: number; label: string; selected: boolean; input: boolean }[];
+  menu: { n: number; label: string; selected: boolean; input: boolean; detail?: string }[];
+  /// The rows of an unnumbered dialog; only beside an empty `menu`.
+  dialog?: string[];
   /// One appearance of one menu; "" when there is none.
   menu_id: string;
   question: string[];
@@ -127,8 +151,18 @@ export interface PeekReply {
 export const DEFAULT_PEEK_LINES = 80;
 export const MAX_PEEK_LINES = 200;
 
-export function list(host: RemoteHost): { panes: RemotePane[]; manager: RemoteManagerState } {
-  return { panes: buildPaneList(host.listInput()), manager: host.managerState() };
+export function list(host: RemoteHost): {
+  panes: RemotePane[];
+  manager: RemoteManagerState;
+  terminals: RemoteTerminalPane[];
+  start: string[];
+} {
+  return {
+    panes: buildPaneList(host.listInput()),
+    manager: host.managerState(),
+    terminals: host.terminals(),
+    start: host.startable(),
+  };
 }
 
 /// What an id is bound to, read now: the menu block, the pane's input
@@ -171,16 +205,20 @@ export function peek(host: RemoteHost, id: Uuid, lines: number | undefined): Pee
   // Always evaluated: it also drops the note of a menu that is gone.
   const leftover = leftoverOn(host, id, rows);
   const fillOk = menuId !== "" && host.agentKind(id) === "claude" && fillTarget(rows) !== null && !leftover;
+  const details = menu.length > 0 ? optionDetails(rows) : [];
+  const dialog = menu.length > 0 ? [] : dialogRows(rows, host.phase(id) === "waiting");
   return {
     ...(form ? { form } : {}),
     ...(fillOk ? { fill: true as const } : {}),
     lines: term.screenLogicalText(MAX_PEEK_LINES).slice(-want),
-    menu: menu.map((o) => ({
+    menu: menu.map((o, i) => ({
       n: Number(o.n),
       label: o.label,
       selected: o.selected,
       input: o.input,
+      ...(details[i] ? { detail: details[i] } : {}),
     })),
+    ...(dialog.length > 0 ? { dialog } : {}),
     menu_id: menuId,
     question,
     blocked: dialogOnly(term.screenBlock()),
@@ -360,13 +398,17 @@ export async function fill(
     for (let i = 0; i < options.length - 1; i++) if (options[i] !== baseOptions[i]) return false;
     return JSON.stringify(menuQuestion(r)) === baseQuestion;
   };
-  /// Poll until `ok(rows)`; `stale` as soon as something else moved.
+  /// Poll until `ok(rows)`; `moved` as soon as something else did. Bounded by
+  /// the clock, not by ticks: a hidden window's timers run up to 1 s late, so
+  /// no new sleep starts with under 1.2 s left of the op.
   const until = async (ok: (r: string[]) => boolean): Promise<"ok" | "moved" | "late"> => {
-    for (let waited = 0; ; waited += FILL_POLL_MS) {
+    const started = now();
+    for (;;) {
       const r = term.screenText(MAX_PEEK_LINES);
       if (!unchanged(r)) return "moved";
       if (ok(r)) return "ok";
-      if (waited >= FILL_POLL_MAX_MS) return "late";
+      const at = now();
+      if (at - started >= FILL_POLL_MAX_MS || (deadlineMs !== undefined && deadlineMs - at < 1200)) return "late";
       await sleep(FILL_POLL_MS);
     }
   };
@@ -491,7 +533,110 @@ export async function manager(
   return { result: "failed" };
 }
 
+/// What `models` last served for a pane: `set_model` types only from it.
+const served = new WeakMap<RemoteHost, Map<Uuid, { agent: string; models: ChatModel[] }>>();
+
+export const MAX_MODELS = 100;
+export const MAX_SUBAGENTS = 100;
+export const MAX_COMMANDS = 500;
+/// A change is not started with less than this left of the request.
+export const SET_MODEL_MIN_MS = 3500;
+
+export async function models(host: RemoteHost, id: Uuid): Promise<ModelState> {
+  let seen = served.get(host);
+  if (!seen) served.set(host, (seen = new Map()));
+  // The last list stays good until a new one replaces it.
+  const state = await host.models(id);
+  if (!state) {
+    seen.delete(id);
+    return { agent: host.agentKind(id) ?? "", turn: "", current: null, models: [] };
+  }
+  const list = state.models.slice(0, MAX_MODELS);
+  seen.set(id, { agent: state.agent, models: list });
+  return { agent: state.agent, turn: state.turn.slice(0, 64), current: state.current, models: list };
+}
+
+export type SetModelResult = "sent" | "confirm" | "busy" | "linked" | "blocked" | "stale" | "gone" | "failed";
+
+/// Change the model or effort of the pane's agent. Only an id and level from
+/// the list last served for this pane; anything in doubt types nothing.
+export async function setModel(
+  host: RemoteHost,
+  req: Pick<RemoteRequest, "pane" | "agent" | "what" | "model" | "effort" | "deadline_ms">,
+  now: () => number = Date.now,
+): Promise<SetModelResult> {
+  const { pane: id = "", agent, what, model, effort, deadline_ms: deadline } = req;
+  if ((what !== "model" && what !== "effort") || typeof model !== "string" || typeof effort !== "string") {
+    return "failed";
+  }
+  if (typeof deadline !== "number") return "failed";
+  const kind = host.agentKind(id);
+  if (!host.terminal(id) || !kind) return "gone";
+  const list = served.get(host)?.get(id);
+  if (kind !== agent || list?.agent !== agent) return "stale";
+  const entry = list.models.find((m) => m.id === model);
+  if (!entry || (effort !== "" && !entry.efforts.includes(effort))) return "stale";
+  if (what === "effort" && effort === "") return "stale";
+  if (deadline - now() < SET_MODEL_MIN_MS) return "busy";
+  const r = await host.setModel(id, { what, id: model, effort }, deadline);
+  return r === "no-agent" ? "gone" : r;
+}
+
+export interface RemoteCommand {
+  name: string;
+  aliases?: string[];
+  args: string;
+  desc: string;
+  source: "builtin" | ChatCommand["source"];
+  screen?: true | "bare";
+}
+
+/// The CLI's built-in commands, described in the phone's language, then (when
+/// `own`) the user's.
+export async function commands(
+  host: RemoteHost,
+  id: Uuid,
+  lang: string,
+  own: boolean,
+): Promise<{ commands: RemoteCommand[]; more: boolean }> {
+  const kind = host.agentKind(id);
+  if (!isChatAgent(kind)) return { commands: [], more: false };
+  const [{ COMMANDS }, { commandList }, { commandString }] = await Promise.all([
+    import("../chat/commandTable"),
+    import("../chat/commandMatch"),
+    import("../i18n/chatCommandStrings"),
+  ]);
+  const all = commandList(COMMANDS[kind as CommandAgent], own ? await host.commands(id) : []);
+  return {
+    commands: all.slice(0, MAX_COMMANDS).map((c) => ({
+      name: c.name,
+      ...(c.aliases.length > 0 ? { aliases: [...c.aliases] } : {}),
+      args: c.args,
+      desc: c.descKey ? (commandString(c.descKey, lang as Lang) ?? commandString(c.descKey, "en") ?? "") : c.desc,
+      source: c.source,
+      ...(c.screen ? { screen: c.screen } : {}),
+    })),
+    more: all.length > MAX_COMMANDS,
+  };
+}
+
+/// Start an agent CLI in a bare terminal. The owner's switch is the backend's.
+export async function startAgent(
+  host: RemoteHost,
+  id: Uuid,
+  agent: unknown,
+  deadlineMs: unknown,
+): Promise<StartAgentResult> {
+  if (typeof agent !== "string" || !isChatAgent(agent) || typeof deadlineMs !== "number") return "failed";
+  return host.startAgent(id, agent, deadlineMs);
+}
+
 const FAILURE: Record<RemoteRequest["op"], unknown> = {
+  start_agent: { result: "failed" },
+  models: { agent: "", turn: "", current: null, models: [] },
+  set_model: { result: "failed" },
+  subagents: { agents: [] },
+  commands: { commands: [], more: false },
   list: { panes: [] },
   peek: { lines: [], menu: [], menu_id: "", question: [], blocked: null, status: "none" },
   answer: { result: "failed" },
@@ -526,8 +671,21 @@ export async function handleRequest(host: RemoteHost, req: RemoteRequest): Promi
             typeof req.deadline_ms === "number" ? req.deadline_ms : undefined,
           ),
         };
-      case "interrupt":
-        return { result: interrupt(host, id) };
+      case "interrupt": {
+        const result = interrupt(host, id);
+        const restored = result === "sent" && (await host.restoredPrompt(id, req.deadline_ms).catch(() => false));
+        return restored ? { result, restored } : { result };
+      }
+      case "models":
+        return await models(host, id);
+      case "set_model":
+        return { result: await setModel(host, req) };
+      case "subagents":
+        return { agents: (await host.subagents(id)).slice(0, MAX_SUBAGENTS) };
+      case "start_agent":
+        return { result: await startAgent(host, id, req.agent, req.deadline_ms) };
+      case "commands":
+        return await commands(host, id, req.lang ?? "en", req.builtin_only !== true);
       case "prompt":
         return {
           result: await prompt(

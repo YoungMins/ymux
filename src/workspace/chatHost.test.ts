@@ -1,3 +1,4 @@
+import { Terminal } from "@xterm/headless";
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import { paneEvents } from "../canvas/events";
@@ -49,6 +50,7 @@ describe("the chat view's host", () => {
       rawAgents: {},
       interrupted: new Set(),
       chatUnsent: new Set(),
+      modelUnsent: new Map(),
       modelBusy: new Set(),
       deliveries: new Map(),
       promptBusy: new Set(),
@@ -137,6 +139,7 @@ describe("the chat view's model control", () => {
       rawAgents: {},
       interrupted: new Set(),
       chatUnsent: new Set(),
+      modelUnsent: new Map(),
       modelBusy: new Set(),
       deliveries: new Map(),
       promptBusy: new Set(),
@@ -159,7 +162,7 @@ describe("the chat view's model control", () => {
     const real = Object.create(WorkspaceManager.prototype) as WorkspaceManager;
     Object.assign(real, { _agents: {}, remoteHostMemo: null, remoteMenus: null, emitUserInput: () => {} });
     const shared = Object.assign(remote, real.remoteHost()) as unknown as RemoteHost;
-    Object.assign(real, { chatUnsent: new Set(), modelBusy: (mgr as unknown as { modelBusy: Set<string> }).modelBusy });
+    Object.assign(real, { chatUnsent: new Set(), modelUnsent: new Map(), modelBusy: (mgr as unknown as { modelBusy: Set<string> }).modelBusy });
     return { mgr, pane, state, sent, held, queues, shared, release: () => release(), host: mgr.chatHostFor(ID) };
   }
 
@@ -255,6 +258,103 @@ describe("the chat view's model control", () => {
     expect(await r.host.subagents()).toMatchObject([{ id: "a1", name: "Explore", status: "working" }]);
   });
 
+  it("gives the phone's model command a last Enter time and its confirm, the PC neither", async () => {
+    const times: unknown[] = [];
+    let asked = false;
+    const r = rig();
+    Object.assign(r.mgr, {
+      sendToPane: async (...a: unknown[]) => {
+        times.push(a[6]);
+        asked = true;
+        return "sent";
+      },
+    });
+    Object.assign(r.pane, {
+      screenText: () => (asked ? ["Switch model?", "\u276f 1. Yes", "  2. No", "", "Enter to select \u00b7 Esc to cancel"] : []),
+    });
+    const phone = (r.mgr as unknown as { changeModel(id: string, c: typeof change, d?: number): Promise<string> }).changeModel.bind(r.mgr);
+    const deadline = Date.now() + 5000;
+    expect(await phone(ID, change, deadline)).toBe("confirm");
+    asked = false;
+    expect(await r.host.setModel(change)).toBe("blocked");
+    expect(times).toEqual([deadline - 1500, undefined]);
+  });
+
+  it("a phone's failed model change with chat_ui off does not block the next phone prompt", async () => {
+    let box = "/model opus";
+    const r = rig();
+    r.state.result = "pasted";
+    Object.assign(r.pane, {
+      inputBoxText: () => box,
+      writeRaw: async (d: string) => {
+        noteWrite(ID, d);
+        box = "";
+      },
+    });
+    const shared = r.mgr.remoteHost();
+    // The phone's own `send`, built for real over the same manager.
+    const real = (r.mgr as unknown as { buildRemoteHost(): RemoteHost }).buildRemoteHost.bind(r.mgr);
+    Object.assign(r.mgr, { _agents: (r.mgr as unknown as { _agents: object })._agents, remoteMenus: null, emitUserInput: () => {} });
+    const phone = real();
+    Object.assign(shared, { setModel: phone.setModel, send: phone.send });
+    // What `sendToPane` leaves behind: the command in the box.
+    Object.assign(r.mgr, {
+      sendToPane: async (_: string, text: string) => {
+        r.pane.lastSentText = text;
+        return r.state.result;
+      },
+    });
+    Object.assign(r.mgr, { deliveries: new Map() });
+    expect(await shared.setModel(ID, change, Date.now() + 5000)).toBe("blocked");
+    expect(box).toBe("");
+    expect((r.mgr as unknown as { chatUnsent: Set<string> }).chatUnsent.size).toBe(0);
+    r.state.result = "sent";
+    expect(await shared.send(ID, "hi")).toBe("sent");
+
+    // A box that cannot be cleared holds prompts until the user types on the PC.
+    r.state.result = "pasted";
+    box = "something else";
+    noteWrite(ID, "\r");
+    expect(await shared.setModel(ID, change, Date.now() + 5000)).toBe("blocked");
+    r.state.result = "sent";
+    expect(await shared.send(ID, "hi")).toBe("waiting");
+    Object.assign(r.pane, { userInputAt: Date.now() + 1 });
+    expect(await shared.send(ID, "hi")).toBe("sent");
+  });
+
+  it("answers a phone inside its deadline when timers fire 1 s late", async () => {
+    vi.useFakeTimers();
+    const fake = globalThis.setTimeout;
+    globalThis.setTimeout = ((fn: () => void, ms = 0) => fake(fn, Math.max(ms, 1000))) as typeof setTimeout;
+    try {
+      const r = rig();
+      Object.assign(r.pane, { inputBoxText: () => null, pasteText: () => expect.fail("typed late") });
+      const m = r.mgr as unknown as {
+        changeModel(id: string, c: typeof change, d: number): Promise<string>;
+        restoredAfterStop(id: string, d: number): Promise<string | null>;
+        sendNow(...a: unknown[]): Promise<string>;
+      };
+      const took = async (op: (deadline: number) => Promise<unknown>): Promise<number> => {
+        const from = Date.now();
+        let done = 0;
+        void op(from + 5000).then(() => (done = Date.now()));
+        await vi.advanceTimersByTimeAsync(20_000);
+        return done - from;
+      };
+      for (const op of [(d: number) => m.restoredAfterStop(ID, d), (d: number) => m.changeModel(ID, change, d)]) {
+        const ms = await took(op);
+        expect(ms).toBeGreaterThan(0);
+        expect(ms).toBeLessThan(5000);
+      }
+      // A prompt whose time is up is not even pasted.
+      Object.assign(r.mgr, { pageLead: () => ({ kind: "claude", status: "done" }) });
+      expect(await m.sendNow({ stopped: false }, ID, "hi", true, undefined, false, Date.now() - 1)).toBe("waiting");
+    } finally {
+      globalThis.setTimeout = fake;
+      vi.useRealTimers();
+    }
+  });
+
   it("remembers a command left unsent", async () => {
     const r = rig();
     r.state.result = "pasted";
@@ -326,6 +426,91 @@ describe("Show as chat on a plain terminal", () => {
   });
 });
 
+describe("a phone starting an agent", () => {
+  const ID = "p1";
+  const claude = { id: "claude", program: "claude", path: null, bypass_args: ["--skip"], powershell_only: false };
+  function rig() {
+    resetInput(ID);
+    const written: string[] = [];
+    const pane = Object.assign(Object.create(TerminalPane.prototype) as TerminalPane, {
+      ptyUp: () => true,
+      screenBlock: () => null,
+      noteSubmit: () => {},
+      writeRaw: async (d: string) => {
+        noteWrite(ID, d);
+        written.push(d);
+      },
+    });
+    Object.defineProperty(pane, "status", { value: "idle" });
+    Object.defineProperty(pane, "altScreen", { value: false });
+    const mgr = Object.create(WorkspaceManager.prototype) as WorkspaceManager;
+    Object.assign(mgr, {
+      _agents: {},
+      managerPane: null,
+      findPaneById: () => pane,
+      paneShellFamily: () => "posix",
+      setViewMode: () => {
+        throw new Error("switched the view");
+      },
+    });
+    vi.spyOn(api, "detectAgents").mockResolvedValue([claude] as never);
+    const run = (agent = "claude", deadline = Date.now() + 5000) =>
+      (mgr as unknown as { startAgentFor(id: string, a: string, d: number): Promise<string> }).startAgentFor(ID, agent, deadline);
+    return { mgr, written, run };
+  }
+  const prompt = () => noteShellPrompt(ID, "file://pc/home");
+
+  it("types the launcher's line into a shell at its prompt, once", async () => {
+    const r = rig();
+    prompt();
+    expect(await r.run()).toBe("sent");
+    expect(r.written).toEqual(["claude --skip\r"]);
+    expect(await r.run()).toBe("busy");
+    expect(r.written).toHaveLength(1);
+  });
+
+  it("lists a shell as free only at a reported prompt", () => {
+    const r = rig();
+    Object.assign(r.mgr, {
+      _agents: {},
+      config: { workspaces: [] },
+      remoteHostMemo: null,
+      remoteMenus: null,
+      chatAgents: null,
+    });
+    const free = () => {
+      const row = (r.mgr as unknown as { startChatRowOf(i: string, on: boolean, d: never[]): { reason?: string } })
+        .startChatRowOf(ID, true, []);
+      return row.reason === "noAgent";
+    };
+    // WSL and Nushell report no prompt.
+    expect(free()).toBe(false);
+    prompt();
+    expect(free()).toBe(true);
+    noteWrite(ID, "l");
+    expect(free()).toBe(false);
+  });
+
+  it("types nothing into a busy shell, an agent's or the manager's pane, or too late", async () => {
+    const r = rig();
+    expect(await r.run()).toBe("busy");
+    prompt();
+    noteWrite(ID, "ls");
+    expect(await r.run()).toBe("busy");
+    resetInput(ID);
+    prompt();
+    expect(await r.run("codex")).toBe("missing");
+    expect(await r.run("claude", Date.now())).toBe("failed");
+    Object.assign(r.mgr, { _agents: { [ID]: { lead: { kind: "gemini" } } } });
+    expect(await r.run()).toBe("already");
+    Object.assign(r.mgr, { _agents: { [ID]: { lead: { kind: "claude" } } } });
+    expect(await r.run()).toBe("already");
+    Object.assign(r.mgr, { _agents: {}, managerPane: ID });
+    expect(await r.run()).toBe("gone");
+    expect(r.written).toEqual([]);
+  });
+});
+
 describe("a model command is no turn", () => {
   it("leaves a finished pane finished: no new running, so no second done", () => {
     let now = 0;
@@ -364,6 +549,7 @@ describe("a prompt the agent put back after a Stop", () => {
     const pane = {
       lastSentText: sent,
       inputBoxText: () => (boxes.length > 1 ? boxes.shift()! : boxes[0]),
+      screenTail: () => [] as string[],
       writeRaw: async (d: string) => {
         keys.push(d);
         noteWrite(ID, d);
@@ -489,7 +675,7 @@ describe("a Stop that overtakes a send", () => {
       queued: () => 0,
       send: (id: string, text: string) => r.mgr.sendToPane(id, text, true, undefined, undefined, false, undefined, undefined, true),
     });
-    Object.assign(r.mgr, { chatUnsent: new Set(), modelBusy: new Set(), promptBusy: new Set() });
+    Object.assign(r.mgr, { chatUnsent: new Set(), modelUnsent: new Map(), modelBusy: new Set(), promptBusy: new Set() });
     const sent = r.host.send("say A", []);
     await vi.advanceTimersByTimeAsync(0);
     void r.host.interrupt();
@@ -554,7 +740,7 @@ describe("a Stop that overtakes a send", () => {
     vi.useFakeTimers();
     const r = rig("claude");
     const modelBusy = new Set([ID]);
-    Object.assign(r.mgr, { modelBusy, chatUnsent: new Set(), promptBusy: new Set() });
+    Object.assign(r.mgr, { modelBusy, chatUnsent: new Set(), modelUnsent: new Map(), promptBusy: new Set() });
     const sent = r.host.send("later", []);
     await vi.advanceTimersByTimeAsync(200);
     const stopped = r.host.interrupt();
@@ -654,11 +840,11 @@ describe("what the chat's peek adds", () => {
     expect(r.dialog).toContain("\u276f No");
   });
 
-  it("adds option descriptions for the chat only", () => {
+  it("adds option descriptions for the chat and the phone", () => {
     const rows = ["Which?", "\u276f 1. A", "     the quick one", "  2. B", "", "  Esc to cancel"];
     const r = rig(rows, "working");
     expect(r.chat().menu[0].detail).toBe("the quick one");
-    expect(r.phone().menu[0]).not.toHaveProperty("detail");
+    expect(r.phone().menu[0].detail).toBe("the quick one");
   });
 });
 
@@ -785,5 +971,102 @@ describe("a panel widened for the chat", () => {
     });
     await mgr.reopenClosedPane();
     expect(seen).toEqual([{ size: { w: 696, h: 760 }, center: { x: 358, y: 400 } }]);
+  });
+});
+
+// Claude Code 2.1.355, 187 columns: after a Stop the pointer is in the last
+// column of the box's upper rule and the prompt starts on the next row.
+describe("a box whose pointer is on the upper rule", () => {
+  const ID = "p11";
+  const PROMPT = "Write a 3000 word story about a lighthouse";
+  const upper = "─".repeat(186) + "❯";
+  const lower = "─".repeat(187);
+
+  async function rig(screen: string[], sent = PROMPT) {
+    resetInput(ID);
+    noteWrite(ID, "\x1b");
+    const term = new Terminal({ rows: 8, cols: 187, allowProposedApi: true });
+    const draw = (rows: string[]) => new Promise<void>((done) => term.write("\x1b[2J\x1b[H" + rows.join(""), done));
+    // Rows that fill the width wrap on their own, so xterm marks the next one.
+    const full = (rows: string[]) => rows.map((r) => (r.length >= 187 ? r : r + "\r\n"));
+    await draw(full(screen));
+    const keys: string[] = [];
+    const pane = Object.assign(Object.create(TerminalPane.prototype) as object, {
+      spawned: true,
+      term,
+      lastSentText: sent,
+      writeRaw: async (d: string) => {
+        keys.push(d);
+        noteWrite(ID, d);
+        await draw(full([upper, "  ", lower]));
+      },
+    }) as unknown as TerminalPane;
+    const mgr = Object.create(WorkspaceManager.prototype) as WorkspaceManager;
+    Object.assign(mgr, { _agents: { [ID]: { lead: { kind: "claude" } } } });
+    const clear = (): Promise<boolean> =>
+      (mgr as unknown as { clearRestored(id: string, p: object): Promise<boolean> }).clearRestored(ID, pane);
+    return { term, pane, keys, clear };
+  }
+
+  it("is read back, and cleared with one Ctrl+C before the next send", async () => {
+    const r = await rig([upper, "  " + PROMPT, lower, "  ? for shortcuts"]);
+    expect(r.term.buffer.active.getLine(1)!.isWrapped).toBe(true);
+    expect(isRestoredPrompt(r.pane.inputBoxText()!, PROMPT)).toBe(true);
+    expect(await r.clear()).toBe(true);
+    expect(r.keys).toEqual(["\x03"]);
+    expect(r.pane.inputBoxText()).toBe("");
+  });
+
+  it("reads empty, with nothing to clear", async () => {
+    const r = await rig([upper, "  ", lower]);
+    expect(r.pane.inputBoxText()).toBe("");
+    expect(await r.clear()).toBe(true);
+    expect(r.keys).toEqual([]);
+  });
+
+  it("reads nothing, not an older row, while the lower rule is not drawn", async () => {
+    const r = await rig(["\u276f older message", upper, "  my draft"]);
+    expect(r.pane.inputBoxText()).toBeNull();
+    expect(await r.clear()).toBe(true);
+    expect(r.keys).toEqual([]);
+  });
+
+  it("is not pasted behind when it cannot be read but still shows our prompt", async () => {
+    // No lower rule: no box to read.
+    const r = await rig([upper, "  " + PROMPT, "  ? for shortcuts"]);
+    expect(r.pane.inputBoxText()).toBeNull();
+    expect(await r.clear()).toBe(false);
+    expect(r.keys).toEqual([]);
+    // Only history above the box's rule: paste as before.
+    const gone = await rig(["  " + PROMPT, lower, "  ? for shortcuts"]);
+    expect(await gone.clear()).toBe(true);
+  });
+});
+
+describe("a phone prompt left unsent", () => {
+  it("keeps the next one out until the box is empty", async () => {
+    let box = "say A";
+    const sent: string[] = [];
+    const pane = Object.assign(Object.create(TerminalPane.prototype) as object, {
+      userInputAt: null,
+      inputBoxText: () => box,
+    });
+    const mgr = Object.create(WorkspaceManager.prototype) as WorkspaceManager;
+    Object.assign(mgr, {
+      _agents: {},
+      chatUnsent: new Set(),
+      modelBusy: new Set(),
+      modelUnsent: new Map(),
+      promptBusy: new Set(),
+      findPaneById: () => pane,
+      emitUserInput: () => {},
+      sendToPane: async (_id: string, text: string) => (sent.push(text), "pasted"),
+    });
+    const host = mgr.remoteHost();
+    expect(await host.send("p12", "say A")).toBe("pasted");
+    expect(await host.send("p12", "say B")).toBe("waiting");
+    box = "";
+    await host.send("p12", "say C");
+    expect(sent).toEqual(["say A", "say C"]);
   });
 });

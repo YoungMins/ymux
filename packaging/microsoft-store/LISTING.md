@@ -89,6 +89,7 @@ What's new in 2.8.0
 - See an agent's subagents and open their conversations.
 - Command hints appear when you type /.
 - New look: text, commands, tables and changed files are easy to tell apart, with adjustable colors and a softer light theme.
+- The phone app (with your own yMux-Server) now has the model list, subagents, command hints and plans too.
 - Fixed: some questions and plan approvals did not show their choices in the chat.
 
 ### Product features (≤20개, 각 ≤200자)
@@ -174,6 +175,7 @@ yMux는 무료 오픈 소스입니다: https://github.com/YoungMins/ymux
 - 에이전트의 서브에이전트 목록을 보고 그 대화를 열 수 있습니다.
 - /를 입력하면 명령어 힌트가 나옵니다.
 - 새 디자인: 글, 명령어, 표, 변경된 파일이 쉽게 구분되고, 색을 조정할 수 있으며, 라이트 테마가 더 편안해졌습니다.
+- 폰 앱(직접 운영하는 yMux-Server 필요)에서도 모델 선택, 서브에이전트, 명령어 힌트, 계획을 볼 수 있습니다.
 - 일부 질문과 계획 승인에서 선택지가 채팅에 나오지 않던 문제를 고쳤습니다.
 
 ### 제품 기능

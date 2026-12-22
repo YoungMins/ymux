@@ -1,6 +1,6 @@
 # yMux Privacy Policy / 개인정보 처리방침
 
-Effective date / 시행일: 2026-12-22
+Effective date / 시행일: 2026-12-23
 
 ---
 
@@ -98,6 +98,18 @@ removes it.
    anyone who has it can post to that channel, so keep it private. Remove a
    destination and its saved URL and secret are deleted.
 
+7. **Your own relay server for a phone (optional, off by default).** If you
+   enter the address of a yMux-Server that you run and pair a phone, yMux keeps
+   a connection to that server. For your paired devices it sends, end-to-end
+   encrypted so that the server cannot read them: the names and states of your
+   agent panels, the screen text of a panel you open, and the agent's
+   conversation (prompts, answers, plans, to-dos, subagent conversations), plus
+   model names and the names and descriptions of your own commands. Secrets are
+   redacted by best-effort pattern matching. You can turn conversations off.
+   Pictures from a conversation are sent only if you allow it. Notification
+   titles (a panel's and a workspace's name) can be read by your server and pass
+   through the push service of your phone's browser. **We receive nothing.**
+
 yMux's web interface runs on Microsoft Edge WebView2, a component of
 Windows. Microsoft may collect diagnostic data from WebView2 according to
 your Windows settings and the Microsoft Privacy Statement.
@@ -122,7 +134,7 @@ If this policy changes, we will update this page and its effective date.
 
 ### Contact
 
-Questions about this policy: [CONTACT EMAIL] or
+Questions about this policy:
 https://github.com/YoungMins/ymux/issues
 
 ---
@@ -214,6 +226,16 @@ yMux는 작업 상태를 복원하기 위해 다음 정보를 사용자 프로�
    처리합니다. 웹훅 URL은 비밀번호와 같아서 가진 사람은 누구나 그 채널에 글을 올릴
    수 있으니 공개하지 마세요. 목적지를 삭제하면 저장된 URL과 비밀값도 삭제됩니다.
 
+7. **폰 연결용 개인 중계 서버(선택 기능, 기본값 꺼짐).** 직접 운영하는
+   yMux-Server의 주소를 입력하고 폰을 연결하면 yMux가 그 서버와 연결을 유지합니다.
+   연결된 기기에는 다음 내용을 서버가 읽을 수 없도록 종단 간 암호화해 보냅니다.
+   에이전트 패널의 이름과 상태, 폰에서 연 패널의 화면 글자, 에이전트와의
+   대화(프롬프트, 답변, 계획, 할 일, 서브에이전트 대화), 모델 이름, 사용자가 만든
+   명령의 이름과 설명입니다. 비밀값은 패턴 매칭으로 최대한 마스킹합니다. 대화
+   전송은 끌 수 있고, 대화 속 사진은 허용한 경우에만 보냅니다. 알림 제목(패널과
+   워크스페이스 이름)은 사용자의 서버가 읽을 수 있으며 폰 브라우저의 푸시 서비스를
+   거칩니다. **개발자는 아무것도 받지 않습니다.**
+
 yMux의 화면은 Windows 구성 요소인 Microsoft Edge WebView2 위에서 동작합니다.
 Microsoft는 Windows 설정과 Microsoft 개인정보 처리방침에 따라 WebView2의 진단
 데이터를 수집할 수 있습니다.
@@ -237,5 +259,5 @@ yMux는 개발자용 도구이며 아동을 대상으로 하지 않습니다. �
 
 ### 문의
 
-이 방침에 관한 문의: [연락처 이메일] 또는
+이 방침에 관한 문의:
 https://github.com/YoungMins/ymux/issues

@@ -3,6 +3,7 @@
 // last thing above the input box is `⎿ Interrupted · What should Claude do
 // instead?`. Pure.
 
+import { POINTER_RULE } from "../terminal/logicalLines";
 import type { AgentSnapshot, Uuid } from "../types";
 
 const MARK = /^\s*[⎿└]\s*Interrupted\b/;
@@ -16,6 +17,7 @@ export function screenInterrupted(rows: readonly string[]): boolean {
   while (at >= 0 && !MARK.test(rows[at])) at--;
   if (at < 0) return false;
   for (let i = at + 1; i < rows.length; i++) {
+    if (POINTER_RULE.test(rows[i])) return true;
     if (BOX.test(rows[i])) return /^\s*[│┃]?\s*[❯>]/.test(rows[i + 1] ?? "");
     if (rows[i].trim() !== "" && !/^ {4,}[^\s✻✽✶✳✢·*]/.test(rows[i])) return false;
   }

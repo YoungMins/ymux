@@ -540,6 +540,8 @@ describe("pictures from a phone's prompt", () => {
       inTime = false;
     };
     expect(await sendRemoteAttachments(s)).toBe("late");
+    // Nor the next path.
+    expect(log.filter((l) => l.startsWith("write:"))).toHaveLength(1);
     expect(log.some((l) => l.startsWith("paste:"))).toBe(false);
   });
 

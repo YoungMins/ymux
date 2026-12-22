@@ -200,7 +200,7 @@ mod tests {
             println!("{pid} {id} last line: {:?}", text.lines().last());
             // The phone's conversation view reads the same file.
             let page = answer(
-                &binding, &root, "", "", None, false, true, &mut None, &mut 0,
+                &binding, &root, "", "", None, None, false, true, &mut None, &mut 0,
             )
             .unwrap();
             assert_ne!(page["conv"], "");

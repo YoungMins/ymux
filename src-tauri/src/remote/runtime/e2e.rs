@@ -89,7 +89,14 @@ impl Host for E2eHost {
             c.registered = true;
         }
     }
-    fn chat(&self, pane: &str, conv: &str, pos: Option<ChatPos>, _big: bool) -> Option<Value> {
+    fn chat(
+        &self,
+        pane: &str,
+        conv: &str,
+        pos: Option<ChatPos>,
+        _sub: Option<&str>,
+        _big: bool,
+    ) -> Option<Value> {
         Some(fake_chat(pane, conv, pos))
     }
     fn image(&self, pane: &str, conv: &str, id: &str, part: u32, _big: bool) -> Option<Value> {
@@ -239,6 +246,10 @@ const WAIT: Duration = Duration::from_secs(90);
 /// What the fake page does with a `remote://request` and what it lists.
 trait PageLogic: Send + Sync {
     fn panes(&self) -> Value;
+    /// What `publish` sends: the pane list, or an object with more beside it.
+    fn published(&self) -> Value {
+        self.panes()
+    }
     fn handle(&self, payload: &Value) -> Value;
 }
 
@@ -584,6 +595,8 @@ impl Fake {
             share_images: true,
             accept_images: true,
             accept_files: false,
+            // And lets the phone start an agent in a bare terminal.
+            allow_start_agent: true,
             ..RemoteConfig::default()
         });
         let secrets = Arc::new(SecretStore::new(&s.dir.join("desktop")));
@@ -675,7 +688,7 @@ impl Fake {
 
     /// Hand the page's current panes to the engine (what the app does on change).
     fn publish(&self) {
-        let panes = self.page.panes();
+        let panes = self.page.published();
         self.sh.with_engine(|e| e.publish_panes(&panes, now_ms()));
     }
 
@@ -1260,6 +1273,8 @@ struct DemoPane {
 struct DemoPage {
     panes: Mutex<Vec<DemoPane>>,
     menu_seq: Mutex<u32>,
+    /// Bare terminals (pane, workspace, title) an agent may be started in.
+    bare: Mutex<Vec<(&'static str, &'static str, &'static str)>>,
 }
 
 const DEMO_MENU: [&str; 3] = [
@@ -1426,6 +1441,15 @@ impl DemoPage {
         Arc::new(Self {
             panes: Mutex::new(panes),
             menu_seq: Mutex::new(1),
+            bare: Mutex::new(vec![if office {
+                (
+                    "d1000000-0000-4000-8000-0000000000e1",
+                    "yMux",
+                    "PowerShell 7",
+                )
+            } else {
+                ("d2000000-0000-4000-8000-0000000000e1", "games", "bash")
+            }]),
         })
     }
 
@@ -1435,6 +1459,17 @@ impl DemoPage {
 }
 
 impl PageLogic for DemoPage {
+    fn published(&self) -> Value {
+        let terminals: Vec<Value> = self
+            .bare
+            .lock()
+            .iter()
+            .map(|(pane, ws, title)| json!({"pane": pane, "ws": ws, "title": title, "free": true}))
+            .collect();
+        json!({"panes": self.panes(), "terminals": terminals,
+               "start": ["claude", "codex", "agy"]})
+    }
+
     fn panes(&self) -> Value {
         Value::Array(
             self.panes
@@ -1464,7 +1499,32 @@ impl PageLogic for DemoPage {
         let op = payload["op"].as_str().unwrap_or("");
         let pane = payload["pane"].as_str().unwrap_or("");
         if op == "list" {
-            return json!({"panes": self.panes()});
+            return self.published();
+        }
+        if op == "start_agent" {
+            let mut bare = self.bare.lock();
+            let Some(i) = bare.iter().position(|(p, _, _)| *p == pane) else {
+                let taken = self.panes.lock().iter().any(|p| p.pane == pane);
+                return json!({"result": if taken { "already" } else { "gone" }});
+            };
+            let (pane, ws, title) = bare.remove(i);
+            let kind = match payload["agent"].as_str() {
+                Some("codex") => "codex",
+                Some("agy") => "agy",
+                _ => "claude",
+            };
+            self.panes.lock().push(DemoPane {
+                pane,
+                ws,
+                title,
+                kind,
+                status: "idle",
+                since_ms: now_ms(),
+                queued: 0,
+                menu: false,
+                lines: vec![format!("> {kind}")],
+            });
+            return json!({"result": "sent"});
         }
         let mut panes = self.panes.lock();
         let Some(p) = panes.iter_mut().find(|p| p.pane == pane) else {
@@ -1550,6 +1610,17 @@ impl PageLogic for DemoPage {
                 p.lines.push(format!("> {text}"));
                 json!({"result": "sent"})
             }
+            "models" => json!({
+                "agent": "claude", "turn": "1", "current": null,
+                "models": [{"id": "opus", "label": "Opus", "efforts": ["low", "high"],
+                            "default_effort": "high"}],
+            }),
+            "set_model" => json!({"result": "sent"}),
+            "subagents" => json!({"agents": []}),
+            "commands" => json!({
+                "commands": [{"name": "/clear", "args": "", "desc": "Clear", "source": "builtin"}],
+                "more": false,
+            }),
             _ => json!({}),
         }
     }
@@ -1592,7 +1663,7 @@ fn demo_fake_desktop() {
     let mut next_window = Instant::now();
     loop {
         // After a reconnect the engine starts empty: keep feeding it the list.
-        let now = page.panes().to_string();
+        let now = page.published().to_string();
         if now != published || !fake.connected() {
             published = now;
             fake.publish();

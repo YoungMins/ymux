@@ -1849,6 +1849,7 @@ fn the_image_op_goes_through_the_same_vetting_as_chat() {
         "/x",
         "",
         None,
+        None,
         true,
         true,
         &mut paths,

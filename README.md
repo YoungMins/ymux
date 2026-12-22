@@ -590,6 +590,14 @@ settings list the page, the server and each computer's yMux, and Settings →
 Remote server shows the server's version. A computer whose yMux is too old for
 the conversation view says so on the phone. Pictures need yMux-Server 0.19.0.
 
+**Models, subagents, commands.** The conversation view has the PC chat's model
+list and effort slider, the agent's subagents and their conversations, `/`
+command hints, plans and to-do progress. Diffs and tool output stay on the PC.
+With **Let a paired device start agents** (Settings → Remote server, off by
+default) a phone can start Claude Code, Codex or Antigravity in a terminal at an
+empty prompt; the agent runs without permission prompts. Needs yMux 2.8.0 and an
+up-to-date yMux-Server.
+
 **Picture attachments, accounts.** The phone can attach up to 4 pictures (JPEG
 or PNG; the phone shrinks them to 2048 px and converts iPhone HEIC) to a prompt.
 ymux checks each file again, strips metadata such as the location, saves it in

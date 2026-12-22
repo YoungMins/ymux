@@ -172,6 +172,7 @@ fn replies(agent: AgentKind, lines: &[Value], out: &mut String) {
             "",
             conv,
             pos,
+            None,
             images,
             true,
             &mut resolve_cached(),

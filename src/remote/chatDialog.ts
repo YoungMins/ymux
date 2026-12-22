@@ -2,6 +2,7 @@
 // under each option, and the dialog's own rows when it cannot be answered by
 // number. Local only. Pure.
 
+import { POINTER_RULE } from "../terminal/logicalLines";
 import { findMenu } from "../terminal/menuDetect";
 import { HINT_ANY, INPUT_ROW, INTERRUPT, isRule, unframe } from "./dialogState";
 
@@ -49,7 +50,7 @@ export function dialogRows(rows: readonly string[], waiting: boolean): string[] 
     const pair = `${unframe(rows[i - 1] ?? "")} ${unframe(rows[i])}`;
     if (HINT_ANY.test(pair)) hint = i;
   }
-  const answered = hint >= 0 && rows.slice(hint + 1).some((r) => INPUT_ROW.test(r) || INTERRUPT.test(r));
+  const answered = hint >= 0 && rows.slice(hint + 1).some((r) => INPUT_ROW.test(r) || POINTER_RULE.test(r) || INTERRUPT.test(r));
   if (!waiting) {
     if (hint < 0 || answered) return [];
     const above = rows.slice(Math.max(0, hint - POINTER_ROWS), hint);

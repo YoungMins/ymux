@@ -114,7 +114,15 @@ trait Host: Send + Sync {
     /// `big`: big transcript lines may be read (the device is inside its work
     /// budget). Without it the reply holds what needs no big line, and is
     /// `chat::busy()` when nothing can be served without one.
-    fn chat(&self, pane: &str, conv: &str, pos: Option<ChatPos>, big: bool) -> Option<Value>;
+    /// `sub`: a subagent's own conversation instead of the pane's.
+    fn chat(
+        &self,
+        pane: &str,
+        conv: &str,
+        pos: Option<ChatPos>,
+        sub: Option<&str>,
+        big: bool,
+    ) -> Option<Value>;
     /// Drop every decoded picture kept for `image` (sharing was switched off).
     fn forget_pictures(&self) {}
     /// The `image` reply data: one part of one picture of the pane's current
@@ -239,7 +247,14 @@ impl Host for TauriHost {
         self.pics.lock().clear();
     }
 
-    fn chat(&self, pane: &str, conv: &str, pos: Option<ChatPos>, big: bool) -> Option<Value> {
+    fn chat(
+        &self,
+        pane: &str,
+        conv: &str,
+        pos: Option<ChatPos>,
+        sub: Option<&str>,
+        big: bool,
+    ) -> Option<Value> {
         // Read now, not when the engine was last set up: switching sharing
         // off holds for the very next request.
         let cfg = self.cfg();
@@ -260,6 +275,7 @@ impl Host for TauriHost {
             &l.pane_cwd,
             conv,
             pos,
+            sub,
             cfg.share_images,
             big,
             &mut cached,
@@ -370,6 +386,7 @@ struct Snapshot {
     accept_images: bool,
     accept_files: bool,
     allow_manager: bool,
+    allow_start_agent: bool,
     set: PairedSet,
 }
 
@@ -494,11 +511,12 @@ impl Shared {
                     pane,
                     conv,
                     pos,
+                    sub,
                     big,
                 } => {
                     // The desktop answers a conversation itself (no lock held
                     // while the file is read), then hands the answer back.
-                    let out = self.host.chat(&pane, &conv, pos, big);
+                    let out = self.host.chat(&pane, &conv, pos, sub.as_deref(), big);
                     let work = self.host.take_work();
                     self.with_engine(|e| e.note_work(id, work, now_ms()));
                     match out {
@@ -786,6 +804,7 @@ impl Shared {
             share_images: cfg.share_images,
             accept_images,
             allow_manager: cfg.allow_manager,
+            allow_start_agent: cfg.allow_start_agent,
             set: self.paired(&cfg.devices),
             origin,
             token,
@@ -805,6 +824,7 @@ impl Shared {
             accept_images,
             accept_files,
             allow_manager,
+            allow_start_agent,
             set:
                 PairedSet {
                     usable: paired,
@@ -838,6 +858,7 @@ impl Shared {
             e.set_accept_images(accept_images);
             e.set_accept_files(accept_files);
             e.set_allow_manager(allow_manager);
+            e.set_allow_start_agent(allow_start_agent);
             e.set_devices(paired);
             e.set_unusable(unreadable);
             // A new engine knows no upload: whatever an older run left half
@@ -857,6 +878,7 @@ impl Shared {
             e.set_accept_images(accept_images);
             e.set_accept_files(accept_files);
             e.set_allow_manager(allow_manager);
+            e.set_allow_start_agent(allow_start_agent);
             e.set_devices(paired);
             e.set_unusable(unreadable);
         }
@@ -1183,6 +1205,7 @@ pub struct RemoteStatus {
     pub accept_images: bool,
     pub accept_files: bool,
     pub allow_manager: bool,
+    pub allow_start_agent: bool,
     /// The server's version from its `ready`, for display only; empty when it
     /// sent none, it was not valid, or the link is down. Never persisted.
     pub server_version: String,
@@ -1226,6 +1249,7 @@ fn status_of(sh: &Shared) -> RemoteStatus {
         accept_images: RemoteConfig::accepts(cfg.accept_images, cfg.accept_files).0,
         accept_files: cfg.accept_files,
         allow_manager: cfg.allow_manager,
+        allow_start_agent: cfg.allow_start_agent,
         server_version,
         devices: cfg
             .devices
@@ -1289,6 +1313,7 @@ pub fn remote_configure(
     accept_images: bool,
     accept_files: bool,
     allow_manager: bool,
+    allow_start_agent: bool,
 ) -> YmuxResult<RemoteStatus> {
     guard_local(&webview, &request, "remote_configure")?;
     let sh = &rt.shared;
@@ -1321,6 +1346,7 @@ pub fn remote_configure(
         r.accept_images = accept_images;
         r.accept_files = accept_files;
         r.allow_manager = allow_manager;
+        r.allow_start_agent = allow_start_agent;
     };
     // Settings changes and the worker's reads of the device set take turns
     // (see `devset.rs`). Pointing the link at another server makes the setup
@@ -1363,7 +1389,10 @@ pub fn remote_configure(
     if !accept_files {
         sh.with_engine(|e| e.set_accept_files(false));
     }
-    sh.with_engine(|e| e.set_allow_manager(allow_manager));
+    sh.with_engine(|e| {
+        e.set_allow_manager(allow_manager);
+        e.set_allow_start_agent(allow_start_agent);
+    });
     sh.active.store(sh.allowed && enabled, Ordering::Relaxed);
     sh.wake();
     if server_changed && !server_url.trim().is_empty() {

@@ -8,10 +8,12 @@
 use serde_json::{json, Map, Value};
 
 use super::chat::pics::{self, IMAGE_MAX, PARTS_MAX, PART_BYTES, PER_ITEM};
+use super::chat::subagents;
 use super::proto::{
     is_menu_id, is_picture_id, is_uuid, ManagerAction, Op, Pane, PaneLinks, LINES_MAX,
 };
 use crate::activity::redact::{clip, redact};
+use crate::agent_models;
 
 /// Longest screen line or question line sent out.
 pub const LINE_MAX: usize = 2000;
@@ -21,6 +23,26 @@ pub const LABEL_MAX: usize = 120;
 pub const PANES_MAX: usize = 200;
 const MENU_MAX: usize = 50;
 const QUESTION_MAX: usize = 40;
+/// Longest option description and most rows of an unnumbered dialog.
+const DETAIL_MAX: usize = 300;
+const DIALOG_MAX: usize = 14;
+const TURN_MAX: usize = 64;
+const MODELS_MAX: usize = 100;
+const EFFORTS_MAX: usize = 8;
+const SUBAGENTS_MAX: usize = 100;
+const COMMANDS_MAX: usize = 500;
+const ALIASES_MAX: usize = 8;
+const COMMANDS_BYTES: usize = 96 * 1024;
+/// Where the producers cut a text before it is redacted here
+/// (`chat::subagents`, `agent_commands`, `agent_models`).
+const SUB_NAME_CUT: usize = 60;
+const SUB_TASK_CUT: usize = 200;
+const SUB_MODEL_CUT: usize = 80;
+const COMMAND_DESC_CUT: usize = 200;
+const COMMAND_ARGS_CUT: usize = 80;
+const MODEL_LABEL_CUT: usize = 60;
+/// Chars a possibly cut text loses from its end.
+const CUT_TAIL: usize = 40;
 
 const STATUSES: [&str; 5] = ["working", "waiting", "done", "idle", "none"];
 
@@ -240,6 +262,35 @@ pub fn chat_tool(s: &str) -> String {
     text(s, CHAT_TOOL_MAX)
 }
 
+/// Longest to-do line of a `chat` item, and most of them.
+pub const TODO_MAX: usize = 200;
+const TODOS_MAX: usize = 50;
+
+/// One to-do as a device may see it: one line, redacted before it is cut (as
+/// [`chat_tool_line`]).
+pub fn chat_todo(s: &str) -> String {
+    let pass = |s: &str| {
+        let cleaned = clean(s);
+        if cleaned.chars().nth(TOOL_PRECUT).is_none() {
+            return clip(&redact(&cleaned), TODO_MAX);
+        }
+        let head: String = cleaned.chars().take(TOOL_PRECUT).collect();
+        let mut t = redact_cut(&head);
+        drop_chars(&mut t, TOOL_TAIL);
+        clip(&format!("{t}…"), TODO_MAX)
+    };
+    // Until stable, like `chat_text`: `reply_data` runs this again.
+    let mut t = pass(s);
+    for _ in 0..3 {
+        let next = pass(&t);
+        if next == t {
+            break;
+        }
+        t = next;
+    }
+    t
+}
+
 /// `<name>: <summary>` for a tool call, one line of at most [`CHAT_TOOL_MAX`]
 /// chars. Name and field are cleaned first, then (the field up to
 /// [`TOOL_PRECUT`] chars) redacted, and only then cut to what fits, so a secret
@@ -430,12 +481,19 @@ fn peek(data: &Value) -> Option<Value> {
             a.iter()
                 .filter_map(|m| {
                     let n = u32::try_from(m.get("n").and_then(Value::as_u64)?).ok()?;
-                    Some(json!({
+                    let mut item = json!({
                         "n": n,
                         "label": label(m.get("label").and_then(Value::as_str).unwrap_or("")),
                         "selected": m.get("selected").and_then(Value::as_bool).unwrap_or(false),
                         "input": m.get("input").and_then(Value::as_bool).unwrap_or(false),
-                    }))
+                    });
+                    // The description under the option.
+                    let detail = m.get("detail").and_then(Value::as_str);
+                    let detail = detail.map(|d| text(d, DETAIL_MAX)).unwrap_or_default();
+                    if !detail.is_empty() {
+                        item["detail"] = Value::String(detail);
+                    }
+                    Some(item)
                 })
                 .take(MENU_MAX)
                 .collect()
@@ -457,6 +515,14 @@ fn peek(data: &Value) -> Option<Value> {
         "lines".into(),
         json!(strings(o.get("lines"), LINES_MAX as usize, true)),
     );
+    // A dialog without numbered options: its last rows.
+    let dialog = match menu.is_empty() {
+        true => strings(o.get("dialog"), DIALOG_MAX, true),
+        false => Vec::new(),
+    };
+    if !dialog.is_empty() {
+        out.insert("dialog".into(), json!(dialog));
+    }
     out.insert("menu".into(), Value::Array(menu));
     // One appearance of one menu; "" when there is none or the page sent
     // something that is not an id.
@@ -663,6 +729,35 @@ fn chat(data: &Value) -> Option<Value> {
         }
         let mut item = json!({"id": id, "role": role, "text": text,
                               "ts_ms": as_count(it.get("ts_ms"))});
+        // Only a tool call carries a plan or a to-do list.
+        if role == "tool" {
+            if let Some(plan) = it.get("plan").and_then(Value::as_str) {
+                let plan = chat_text(plan);
+                total += plan.len();
+                item["plan"] = Value::String(plan);
+            }
+            if let Some(list) = it.get("todos").and_then(Value::as_array) {
+                let todos: Vec<Value> = list
+                    .iter()
+                    .filter_map(|t| {
+                        let status = match str_of(t, "status") {
+                            s @ ("pending" | "in_progress" | "completed") => s,
+                            _ => return None,
+                        };
+                        let text = chat_todo(t.get("text")?.as_str()?);
+                        total += text.len();
+                        Some(json!({"text": text, "status": status}))
+                    })
+                    .take(TODOS_MAX)
+                    .collect();
+                if !todos.is_empty() {
+                    item["todos"] = Value::Array(todos);
+                }
+            }
+            if total > CHAT_BYTES_MAX {
+                return None;
+            }
+        }
         if let Some(images) = it.get("images") {
             let listed = picture_descriptors(images, &mut seen)?;
             if !listed.is_empty() {
@@ -683,18 +778,208 @@ fn chat(data: &Value) -> Option<Value> {
     }))
 }
 
+fn str_of<'v>(v: &'v Value, k: &str) -> &'v str {
+    v.get(k).and_then(Value::as_str).unwrap_or("")
+}
+
+/// `s` as a label when its producer may have cut it at `cut` chars: a secret
+/// cut in half no longer matches its pattern, so a text that long is redacted
+/// as cut text and loses its tail.
+fn cut_label(s: &str, cut: usize) -> String {
+    if s.chars().nth(cut - 1).is_none() {
+        return label(s);
+    }
+    let head: String = s.chars().take(LABEL_MAX * 4).collect();
+    let mut t = redact_cut(&clean(&head));
+    // A run of 40 is redacted by its shape; a shorter one is within this.
+    drop_chars(&mut t, CUT_TAIL);
+    t.push('…');
+    clip(&t, LABEL_MAX)
+}
+
+/// An effort level of a CLI, else empty.
+fn effort_of(s: &str) -> &str {
+    if agent_models::valid_effort(s) {
+        s
+    } else {
+        ""
+    }
+}
+
+/// `models`: ids, efforts and `turn` are what the phone sends back or
+/// compares, so they are kept as they are or dropped, never rewritten.
+fn models(data: &Value) -> Option<Value> {
+    let o = data.as_object()?;
+    let agent = agent_models::agent_kind(o.get("agent")?.as_str()?)?.as_str();
+    let turn = o
+        .get("turn")
+        .and_then(Value::as_str)
+        .filter(|t| t.len() <= TURN_MAX && t.bytes().all(|b| b.is_ascii_graphic()))
+        .unwrap_or("");
+    let id_of = |m: &Value| {
+        Some(str_of(m, "id"))
+            .filter(|id| agent_models::valid_id(id))
+            .map(str::to_string)
+    };
+    let current = o
+        .get("current")
+        .and_then(|c| {
+            let source = match str_of(c, "source") {
+                s @ ("conversation" | "config") => s,
+                _ => return None,
+            };
+            Some(json!({
+                "id": id_of(c)?,
+                "label": cut_label(str_of(c, "label"), MODEL_LABEL_CUT),
+                "effort": effort_of(str_of(c, "effort")),
+                "source": source,
+            }))
+        })
+        .unwrap_or(Value::Null);
+    let list: Vec<Value> = o
+        .get("models")?
+        .as_array()?
+        .iter()
+        .filter_map(|m| {
+            let efforts: Vec<&str> = m
+                .get("efforts")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .filter(|e| agent_models::valid_effort(e))
+                        .take(EFFORTS_MAX)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let mut item = json!({
+                "id": id_of(m)?,
+                "label": cut_label(str_of(m, "label"), MODEL_LABEL_CUT),
+                "efforts": efforts,
+                "default_effort": effort_of(str_of(m, "default_effort")),
+            });
+            if m.get("older") == Some(&Value::Bool(true)) {
+                item["older"] = Value::Bool(true);
+            }
+            Some(item)
+        })
+        .take(MODELS_MAX)
+        .collect();
+    Some(json!({"agent": agent, "turn": turn, "current": current, "models": list}))
+}
+
+fn subagent_list(data: &Value) -> Option<Value> {
+    let agents: Vec<Value> = data
+        .get("agents")?
+        .as_array()?
+        .iter()
+        .filter_map(|a| {
+            let id = Some(str_of(a, "id")).filter(|i| subagents::valid_id(i))?;
+            let status = match str_of(a, "status") {
+                s @ ("working" | "waiting" | "done") => s,
+                _ => return None,
+            };
+            Some(json!({
+                "id": id,
+                "name": cut_label(str_of(a, "name"), SUB_NAME_CUT),
+                "task": cut_label(str_of(a, "task"), SUB_TASK_CUT),
+                "model": cut_label(str_of(a, "model"), SUB_MODEL_CUT),
+                "status": status,
+                "started_ms": as_count(a.get("started_ms")),
+                "ended_ms": as_count(a.get("ended_ms")),
+            }))
+        })
+        .take(SUBAGENTS_MAX)
+        .collect();
+    Some(json!({ "agents": agents }))
+}
+
+/// A command name the phone may send back: as it is, or not at all.
+fn command_name(v: &Value) -> Option<&str> {
+    v.as_str().filter(|n| !n.is_empty() && label(n) == *n)
+}
+
+/// `commands`, capped at [`COMMANDS_BYTES`] of JSON. `builtin_only`
+/// (conversation sharing is off): nothing of the user's own leaves.
+pub fn commands_reply(data: &Value, builtin_only: bool) -> Option<Value> {
+    let o = data.as_object()?;
+    let mut more = o.get("more") == Some(&Value::Bool(true));
+    let mut out: Vec<Value> = Vec::new();
+    let mut bytes = 0usize;
+    for c in o.get("commands")?.as_array()? {
+        let source = match str_of(c, "source") {
+            s @ "builtin" => s,
+            s @ ("user" | "project" | "plugin" | "skill") if !builtin_only => s,
+            _ => continue,
+        };
+        let Some(name) = c.get("name").and_then(command_name) else {
+            continue;
+        };
+        let mut item = json!({
+            "name": name,
+            "args": cut_label(str_of(c, "args"), COMMAND_ARGS_CUT),
+            "desc": cut_label(str_of(c, "desc"), COMMAND_DESC_CUT),
+            "source": source,
+        });
+        if let Some(aliases) = c.get("aliases").and_then(Value::as_array) {
+            let aliases: Vec<&str> = aliases
+                .iter()
+                .filter_map(command_name)
+                .take(ALIASES_MAX)
+                .collect();
+            if !aliases.is_empty() {
+                item["aliases"] = json!(aliases);
+            }
+        }
+        match c.get("screen") {
+            Some(Value::Bool(true)) => item["screen"] = Value::Bool(true),
+            Some(Value::String(s)) if s == "bare" => item["screen"] = json!("bare"),
+            _ => {}
+        }
+        bytes += item.to_string().len() + 1;
+        if out.len() == COMMANDS_MAX || bytes > COMMANDS_BYTES {
+            more = true;
+            break;
+        }
+        out.push(item);
+    }
+    Some(json!({"commands": out, "more": more}))
+}
+
 /// The reply `data` for `op`, rebuilt from the app's answer, or `None` when
 /// the answer does not fit the protocol.
 pub fn reply_data(op: Op, data: &Value) -> Option<Value> {
     match op {
-        Op::List => list_reply(data, false),
+        Op::List => list_reply(data, false, false),
+        // `off` is the engine's own answer (the switch), never the page's.
+        Op::StartAgent => result(
+            data,
+            &["sent", "already", "busy", "missing", "gone", "failed"],
+        ),
         Op::Peek => peek(data),
         Op::Chat => chat(data),
         Op::Image => image(data),
         Op::Answer | Op::Form => result(data, &["sent", "stale", "gone", "failed"]),
         // `refused` is the engine's own answer, as for `Prompt`.
         Op::Fill => result(data, &["sent", "typed", "stale", "gone", "failed"]),
-        Op::Interrupt => result(data, &["sent", "gone", "failed"]),
+        Op::Interrupt => {
+            let mut out = result(data, &["sent", "gone", "failed"])?;
+            // The page put the sent text back into the composer.
+            if out["result"] == "sent" && data.get("restored") == Some(&Value::Bool(true)) {
+                out["restored"] = Value::Bool(true);
+            }
+            Some(out)
+        }
+        Op::Models => models(data),
+        Op::SetModel => result(
+            data,
+            &[
+                "sent", "confirm", "busy", "linked", "blocked", "stale", "gone", "failed",
+            ],
+        ),
+        Op::Subagents => subagent_list(data),
+        // Fails closed; the engine uses `commands_reply`, which knows the switch.
+        Op::Commands => commands_reply(data, true),
         Op::Upload => upload(data),
         Op::File => file(data),
         // `refused` and `missing` are the desktop's own answers, made in the
@@ -734,12 +1019,53 @@ pub fn manager_reply(action: ManagerAction, data: &Value) -> Option<Value> {
     }
 }
 
+/// Bare terminals a phone may start an agent in.
+const TERMINALS_MAX: usize = 50;
+const START_AGENTS: [&str; 3] = ["claude", "codex", "agy"];
+
+/// `terminals` and `start` of a `list` reply or `panes` push, rebuilt; each
+/// only when the page sent it. The engine adds them only while its switch is on.
+pub fn start_extra(v: &Value) -> Value {
+    let mut out = json!({});
+    if let Some(list) = v.get("terminals").and_then(Value::as_array) {
+        let terminals: Vec<Value> = list
+            .iter()
+            .filter_map(|t| {
+                let pane = Some(str_of(t, "pane")).filter(|p| is_uuid(p))?;
+                Some(json!({
+                    "pane": pane,
+                    "ws": label(str_of(t, "ws")),
+                    "title": label(str_of(t, "title")),
+                    "free": t.get("free") == Some(&Value::Bool(true)),
+                }))
+            })
+            .take(TERMINALS_MAX)
+            .collect();
+        out["terminals"] = Value::Array(terminals);
+    }
+    if let Some(list) = v.get("start").and_then(Value::as_array) {
+        let start: Vec<&str> = START_AGENTS
+            .into_iter()
+            .filter(|a| list.iter().any(|v| v.as_str() == Some(a)))
+            .collect();
+        out["start"] = json!(start);
+    }
+    out
+}
+
 /// A `list` reply: the panes, plus the `manager` sibling when the page sent a
 /// usable one. `allowed` is this desktop's own switch, whatever the page says.
-pub fn list_reply(data: &Value, allowed: bool) -> Option<Value> {
+pub fn list_reply(data: &Value, allowed: bool, start: bool) -> Option<Value> {
     let mut out = json!({ "panes": panes(data.get("panes")?)? });
     if let Some(m) = data.get("manager").and_then(|m| manager_state(m, allowed)) {
         out["manager"] = m;
+    }
+    if start {
+        if let Value::Object(extra) = start_extra(data) {
+            for (k, v) in extra {
+                out[k] = v;
+            }
+        }
     }
     Some(out)
 }
@@ -972,15 +1298,20 @@ mod tests {
     #[test]
     fn list_reply_carries_the_manager_only_when_usable() {
         let m = json!({"state":"on","pane":P,"agent":"claude","error":"","allowed":false});
-        let r = list_reply(&json!({"panes": [], "manager": m}), true).unwrap();
+        let r = list_reply(&json!({"panes": [], "manager": m}), true, false).unwrap();
         assert_eq!(r["manager"]["allowed"], json!(true));
         assert_eq!(r["manager"]["pane"], P);
-        let r = list_reply(&json!({"panes": [], "manager": {"state": "x"}}), true).unwrap();
+        let r = list_reply(
+            &json!({"panes": [], "manager": {"state": "x"}}),
+            true,
+            false,
+        )
+        .unwrap();
         assert!(r.get("manager").is_none());
-        let r = list_reply(&json!({"panes": []}), true).unwrap();
+        let r = list_reply(&json!({"panes": []}), true, false).unwrap();
         assert_eq!(r, json!({"panes": []}));
         // An old page's array-less answer is still no answer.
-        assert_eq!(list_reply(&json!({"manager": m}), true), None);
+        assert_eq!(list_reply(&json!({"manager": m}), true, false), None);
     }
 
     #[test]
@@ -1854,5 +2185,187 @@ mod tests {
         assert_eq!(reply_data(Op::Prompt, &json!({"result":"missing"})), None);
         assert_eq!(reply_data(Op::Prompt, &json!({"result":"refused"})), None);
         assert!(reply_data(Op::Prompt, &json!({"result":"waiting"})).is_some());
+    }
+
+    fn sample_replies() -> Vec<(Op, Value)> {
+        vec![
+            (
+                Op::Models,
+                json!({"agent":"claude","turn":"1048576",
+                "current":{"id":"opus","label":"Opus 5.5","effort":"medium","source":"conversation"},
+                "models":[{"id":"opus","label":"Opus 5.5","efforts":["low","medium","high"],
+                           "default_effort":"medium"},
+                          {"id":"claude-opus-4-1","label":"Opus 4.1","efforts":[],
+                           "default_effort":"","older":true}]}),
+            ),
+            (
+                Op::Models,
+                json!({"agent":"agy","turn":"","current":null,"models":[]}),
+            ),
+            (Op::SetModel, json!({"result":"linked"})),
+            (
+                Op::Subagents,
+                json!({"agents":[{"id":"a1b2c3","name":"Explore",
+                "task":"Find the config loader","model":"Haiku 5.5","status":"working",
+                "started_ms":1797946278267u64,"ended_ms":0}]}),
+            ),
+            (Op::Interrupt, json!({"result":"sent","restored":true})),
+        ]
+    }
+
+    #[test]
+    fn the_contract_sample_replies_pass_unchanged() {
+        for (op, data) in sample_replies() {
+            assert_eq!(reply_data(op, &data), Some(data));
+        }
+        let commands = json!({"commands":[
+            {"name":"/model","args":"[model]","desc":"모델 바꾸기","source":"builtin","screen":"bare"},
+            {"name":"/clear","aliases":["/reset"],"args":"","desc":"대화 비우기","source":"builtin"},
+            {"name":"/deploy","args":"","desc":"Ship it","source":"user"}],"more":false});
+        assert_eq!(commands_reply(&commands, false), Some(commands));
+        let peek = json!({"lines":[],"menu":[],"menu_id":"","question":[],"blocked":null,
+            "status":"idle","dialog":["Do you trust this folder?","> Yes","  No"]});
+        assert_eq!(reply_data(Op::Peek, &peek), Some(peek));
+    }
+
+    #[test]
+    fn peek_detail_and_dialog_are_bounded_and_the_dialog_needs_no_menu() {
+        let data = json!({"menu":[{"n":1,"label":"Yes","detail":"x ".repeat(400)}],
+                          "dialog":["a"]});
+        let out = reply_data(Op::Peek, &data).unwrap();
+        assert_eq!(
+            out["menu"][0]["detail"].as_str().unwrap().chars().count(),
+            300
+        );
+        assert!(out.get("dialog").is_none());
+        let rows: Vec<String> = (0..30).map(|i| format!("row {i}")).collect();
+        let out = reply_data(Op::Peek, &json!({ "dialog": rows })).unwrap();
+        let dialog = out["dialog"].as_array().unwrap();
+        assert_eq!((dialog.len(), &dialog[13]), (14, &json!("row 29")));
+    }
+
+    #[test]
+    fn chat_plans_and_to_dos_are_rebuilt_on_tool_items_only() {
+        let item = |id: &str, role: &str| {
+            json!({"id": id, "role": role, "text": "t", "ts_ms": 0,
+                   "plan": "# Plan\n\n- Add a comment",
+                   "todos": [{"text": "Read the file", "status": "completed"},
+                             {"text": "x", "status": "later"}]})
+        };
+        let data = json!({"conv": "c", "agent": "claude", "start": 0, "end": 9,
+            "older": false, "newer": false,
+            "items": [item("0.0", "tool"), item("0.1", "assistant")]});
+        let out = reply_data(Op::Chat, &data).unwrap();
+        assert_eq!(out["items"][0]["plan"], "# Plan\n\n- Add a comment");
+        assert_eq!(
+            out["items"][0]["todos"],
+            json!([{"text": "Read the file", "status": "completed"}])
+        );
+        assert!(out["items"][1].get("plan").is_none());
+        assert!(out["items"][1].get("todos").is_none());
+        // They count toward the page budget.
+        let big = json!({"id": "0.0", "role": "tool", "text": "t", "plan": "p ".repeat(4000)});
+        let items: Vec<Value> = (0..12)
+            .map(|i| {
+                let mut v = big.clone();
+                v["id"] = json!(format!("0.{i}"));
+                v
+            })
+            .collect();
+        let data = json!({"conv": "c", "agent": "claude", "start": 0, "end": 9,
+            "older": false, "newer": false, "items": items});
+        assert_eq!(reply_data(Op::Chat, &data), None);
+        assert!(chat_todo(&"w ".repeat(500)).chars().count() <= TODO_MAX);
+    }
+
+    #[test]
+    fn terminals_and_start_are_rebuilt_and_dropped_while_off() {
+        let data = json!({"panes": [],
+            "terminals": [{"pane": P, "ws": "ymux", "title": "PowerShell 7", "free": true, "cwd": "/x"},
+                          {"pane": "nope", "ws": "", "title": "", "free": true}],
+            "start": ["agy", "claude", "rm"]});
+        assert_eq!(
+            list_reply(&data, false, true),
+            Some(json!({"panes": [],
+                "terminals": [{"pane": P, "ws": "ymux", "title": "PowerShell 7", "free": true}],
+                "start": ["claude", "agy"]}))
+        );
+        assert_eq!(list_reply(&data, false, false), Some(json!({"panes": []})));
+        assert_eq!(reply_data(Op::StartAgent, &json!({"result": "off"})), None);
+    }
+
+    #[test]
+    fn a_secret_cut_by_the_producer_leaves_no_fragment() {
+        // `cut` chars exactly, ending in the front of a key; a long digest
+        // earlier shrinks under redaction and pulls the end into view.
+        let at = |cut: usize| {
+            let head = "a1".repeat((cut.saturating_sub(30)) / 2);
+            let pad = "w ".repeat((cut - head.len() - 8) / 2);
+            let s = format!("{head} {pad}");
+            let s: String = s.chars().take(cut - 7).collect();
+            format!("{s}sk-ant-")
+        };
+        for cut in [SUB_NAME_CUT, COMMAND_ARGS_CUT, COMMAND_DESC_CUT] {
+            assert_eq!(at(cut).chars().count(), cut);
+            assert!(!cut_label(&at(cut), cut).contains("sk-"), "{cut}");
+        }
+        let sub = json!({"agents":[{"id":"a","status":"done",
+            "name": at(60), "task": at(200), "model": at(80)}]});
+        let cmd = json!({"commands":[{"name":"/x","source":"user",
+            "args": at(80), "desc": at(200)}]});
+        for out in [
+            reply_data(Op::Subagents, &sub).unwrap(),
+            commands_reply(&cmd, false).unwrap(),
+        ] {
+            assert!(!out.to_string().contains("sk-"), "{out}");
+        }
+    }
+
+    #[test]
+    fn commands_are_capped_and_a_redacted_name_is_dropped() {
+        let one = |i: usize| {
+            json!({"name": format!("/c{i}"), "args": "", "desc": "d ".repeat(60),
+                   "source": "user"})
+        };
+        let list: Vec<Value> = (0..900).map(one).collect();
+        let out = commands_reply(&json!({ "commands": list }), false).unwrap();
+        assert_eq!(out["more"], true);
+        assert!(out["commands"].to_string().len() <= COMMANDS_BYTES);
+        let short: Vec<Value> = (0..600)
+            .map(|i| json!({"name": format!("/c{i}"), "source": "builtin"}))
+            .collect();
+        let out = commands_reply(&json!({ "commands": short }), false).unwrap();
+        assert!(out["commands"].as_array().unwrap().len() <= COMMANDS_MAX);
+        assert_eq!(out["more"], true);
+
+        let data = json!({"commands":[
+            {"name":"/sk-ant-abcdefgh12345678","source":"user"},
+            {"name":"/a\nb","source":"user"},
+            {"name":"/ok","source":"elsewhere"},
+            {"name":"/kept","source":"skill","screen":"no","extra":1,
+             "aliases":["/sk-ant-abcdefgh12345678"]}]});
+        assert_eq!(
+            commands_reply(&data, false).unwrap()["commands"],
+            json!([{"name":"/kept","args":"","desc":"","source":"skill"}])
+        );
+    }
+
+    #[test]
+    fn unknown_values_drop_the_item_and_bad_ids_are_not_rewritten() {
+        let data = json!({"agent":"claude","turn":"x".repeat(65),
+            "current":{"id":"opus","source":"guess"},
+            "models":[{"id":"bad id"},{"id":"ok","efforts":["High","low"],"default_effort":"X"}]});
+        assert_eq!(
+            reply_data(Op::Models, &data),
+            Some(json!({"agent":"claude","turn":"","current":null,"models":[
+                {"id":"ok","label":"","efforts":["low"],"default_effort":""}]}))
+        );
+        let data = json!({"agents":[{"id":"../a","status":"done"},{"id":"b","status":"asleep"}]});
+        assert_eq!(reply_data(Op::Subagents, &data), Some(json!({"agents":[]})));
+        assert_eq!(reply_data(Op::SetModel, &json!({"result":"off"})), None);
+        assert_eq!(
+            reply_data(Op::Interrupt, &json!({"result":"gone","restored":true})),
+            Some(json!({"result":"gone"}))
+        );
     }
 }

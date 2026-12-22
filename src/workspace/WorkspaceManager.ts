@@ -27,12 +27,13 @@ import { defaultActivity, defaultSummarizer } from "../settings/activityModel";
 import { listen as tauriListen } from "@tauri-apps/api/event";
 import { api, canvasApi, chatApi, describeError, fsApi, gitApi } from "../ipc/bridge";
 import { reportWriteFailure } from "../ipc/ipcFallback";
-import type { ChatHost, ModelChange, ModelOutcome } from "../chat/host";
+import type { ChatCommand, ChatHost, ChatSubagent, ModelChange, ModelOutcome, ModelState } from "../chat/host";
 import { mayBeInterrupted, screenInterrupted, screenRunning, settleInterrupted } from "./interrupted";
 import { MAX_PEEK_LINES, answer, fill as fillForm, formStep, interrupt, peek, prompt } from "../remote/remoteOps";
 import {
   ChatReadyLatch,
   isChatAgent,
+  CHAT_AGENTS,
   startChatRow,
   type StartChatRow,
   LEAD_GRACE_MS,
@@ -179,7 +180,15 @@ import { beginStart, beginStop, managerRunState } from "../manager/managerWiring
 import { movedOn, StaleWaiting } from "../remote/staleWaiting";
 import { dialogRows, optionDetails } from "../remote/chatDialog";
 import { DIALOG_ROWS, DialogDebounce, menuIsPending, screenShowsDialog } from "../remote/dialogState";
-import { answerNotesSubmit, buildPaneList, queuePhase, remotePhase, type RemoteListInput } from "../remote/remoteModel";
+import {
+  answerNotesSubmit,
+  buildPaneList,
+  buildTerminalList,
+  queuePhase,
+  remotePhase,
+  type RemoteListInput,
+  type StartAgentResult,
+} from "../remote/remoteModel";
 import { StatusClock } from "../remote/statusClock";
 import { MenuIds, agentKey } from "../remote/menuId";
 import { inputGeneration } from "../remote/inputGen";
@@ -270,6 +279,26 @@ interface Delivery {
   ended: boolean;
   done: Promise<void>;
   end(): void;
+}
+
+/// Whether `sent` (or its start) stands from the box's upper rule down: the
+/// last rule but one of `rows`, or the only one. History above it is not seen.
+function showsInBox(rows: readonly string[], sent: string | null): boolean {
+  const squash = (s: string): string => s.replace(/\s+/g, "");
+  const needle = squash(sent ?? "").slice(0, 40);
+  const rules = rows.flatMap((r, i) => (/^[\s│┃|╰╯╭╮└┘┌┐]*[─━═]{8,}/.test(r) ? [i] : []));
+  if (!needle || rules.length === 0) return false;
+  const below = rows.slice((rules[rules.length - 2] ?? rules[rules.length - 1]) + 1);
+  return below.some((_, i) => squash(below.slice(i).join("")).replace(/^[│┃|]?[❯›>]?/, "").startsWith(needle));
+}
+
+/// Whether a poll may start another sleep. With a phone op's deadline it goes
+/// by the wall clock (a hidden window's timers tick about once a second); the
+/// PC passes none, and the loop's count alone bounds it.
+function mayPoll(startedMs: number, deadlineMs: number | undefined): boolean {
+  if (deadlineMs === undefined) return true;
+  const now = Date.now();
+  return now < startedMs + 1500 && deadlineMs - now >= 1200;
 }
 
 function newDelivery(): Delivery {
@@ -398,6 +427,10 @@ export class WorkspaceManager {
   private interrupted = new Set<Uuid>();
   /// Panes whose last chat message was typed but not submitted.
   private chatUnsent = new Set<Uuid>();
+  /// A phone's model command left unsent in the box and not clearable: when it
+  /// was pasted, or a phone's prompt left the same way. Holds until the box is
+  /// empty or the user types on the PC (`modelStuck`).
+  private modelUnsent = new Map<Uuid, number>();
   /// Panes with a model command, or a phone / chat prompt, being written:
   /// nothing else may be typed between its paste and its Enter.
   private modelBusy = new Set<Uuid>();
@@ -408,6 +441,7 @@ export class WorkspaceManager {
   private promptBusy = new Set<Uuid>();
   /// The installed agents as last detected (the terminal menu cannot wait).
   private chatAgents: DetectedAgent[] | null = null;
+  private chatAgentsAt = 0;
   private codexTurns = new CodexTurnGate({
     statusOf: (id) => this.paneStatus.get(id),
     delayedEnd: (id) =>
@@ -1870,23 +1904,28 @@ export class WorkspaceManager {
     ];
   }
 
-  private startChatRowOf(id: Uuid): StartChatRow {
+  private startChatRowOf(
+    id: Uuid,
+    switchOn = this.chatEnabled,
+    detected = this.chatAgents,
+  ): StartChatRow {
     const pane = this.findPaneById(id);
     const term = pane instanceof TerminalPane ? pane : null;
     return startChatRow({
-      switchOn: this.chatEnabled,
+      switchOn,
       isTerminal: term !== null,
       isManager: id === this.managerPane,
       lead: this._agents[id]?.lead?.kind ?? null,
       running: term?.ptyUp() === true,
       busy: term !== null && (term.status === "running" || term.altScreen || term.screenBlock() !== null),
       prompt: shellPrompt(id),
-      detected: this.chatAgents,
+      detected,
       family: this.paneShellFamily(id),
     });
   }
 
   private refreshChatAgents(): void {
+    this.chatAgentsAt = Date.now();
     // A failed scan keeps what was known.
     void api.detectAgents().then(
       (agents) => (this.chatAgents = agents),
@@ -1916,6 +1955,44 @@ export class WorkspaceManager {
       });
       reportWriteFailure(id, e);
     });
+  }
+
+  /// The installed chat agents, as last detected (re-read now and then).
+  private startableAgents(): string[] {
+    if (Date.now() - this.chatAgentsAt > 60_000) this.refreshChatAgents();
+    return CHAT_AGENTS.filter((id) => this.chatAgents?.some((a) => a.id === id));
+  }
+
+  /// The phone's "Show as chat" start: the same line, but no view, focus or
+  /// panel size changes, and it works with the chat view off.
+  private async startAgentFor(id: Uuid, agent: string, deadlineMs: number): Promise<StartAgentResult> {
+    const detected = await api.detectAgents().catch((e) => {
+      console.warn("detect_agents failed:", describeError(e));
+      return null;
+    });
+    if (!detected) return "failed";
+    this.chatAgents = detected;
+    // Nothing is awaited between this look at the shell and the write.
+    const pane = this.findPaneById(id);
+    if (!(pane instanceof TerminalPane) || id === this.managerPane) return "gone";
+    const row = this.startChatRowOf(id, true, detected);
+    if (row.kind === "hidden") return this._agents[id]?.lead ? "already" : "gone";
+    if (row.kind === "disabled") {
+      if (row.reason === "otherAgent") return "already";
+      if (row.reason === "notRunning") return "gone";
+      return row.reason === "noAgent" ? "missing" : "busy";
+    }
+    const command = row.agents.find((a) => a.id === agent)?.command;
+    if (!command) return "missing";
+    if (Date.now() > deadlineMs - 500) return "failed";
+    try {
+      pane.noteSubmit();
+      await pane.writeRaw(`${command}\r`);
+    } catch (e) {
+      reportWriteFailure(id, e);
+      return "failed";
+    }
+    return "sent";
   }
 
   /// Align / arrange entries for the active canvas's selection (2+ panels).
@@ -3238,10 +3315,13 @@ export class WorkspaceManager {
         this.emitUserInput(id);
         // A chat message sits unsent in the input, or a command is going in:
         // not behind it.
-        if (this.chatUnsent.has(id) || this.modelBusy.has(id)) return "waiting";
+        if (this.chatUnsent.has(id) || this.modelBusy.has(id) || this.modelStuck(id)) return "waiting";
         this.promptBusy.add(id);
         try {
-          return await this.sendToPane(id, text, true, undefined, { from: null, kind: "prompt" }, false, notAfterMs, attachments);
+          const r = await this.sendToPane(id, text, true, undefined, { from: null, kind: "prompt" }, false, notAfterMs, attachments);
+          // Left in the input with no Enter: nothing may be pasted behind it.
+          if (r === "pasted") this.modelUnsent.set(id, Date.now());
+          return r;
         } finally {
           this.promptBusy.delete(id);
         }
@@ -3251,6 +3331,19 @@ export class WorkspaceManager {
         return r === "full" || r === "empty" ? "failed" : r;
       },
       linkStop: (id) => this.stopLinkChainsOf(id),
+      models: (id) => this.modelsFor(id),
+      setModel: (id, change, deadlineMs) => this.changeModel(id, change, deadlineMs),
+      subagents: (id) => this.subagentsFor(id),
+      commands: (id) => this.commandsFor(id),
+      // No agent installed is the one reason a bare shell at its prompt has.
+      terminals: () =>
+        buildTerminalList(inputOf(), this.managerPane, (id) => {
+          const row = this.startChatRowOf(id, true, []);
+          return row.kind === "disabled" && row.reason === "noAgent";
+        }),
+      startable: () => this.startableAgents(),
+      startAgent: (id, agent, deadlineMs) => this.startAgentFor(id, agent, deadlineMs),
+      restoredPrompt: async (id, deadlineMs) => (await this.restoredAfterStop(id, deadlineMs)) !== null,
       managerState: () => {
         const run = managerRunState();
         const up = run.state === "on" || run.state === "starting";
@@ -3288,6 +3381,133 @@ export class WorkspaceManager {
 
   // ---- Chat view (experimental, src/chat) ------------------------------
 
+  private menuPending(paneId: Uuid): boolean {
+    const p = this.findPaneById(paneId);
+    // The agent's own status, before any screen rule, needs no key hint.
+    const waiting = this.pageLead(paneId)?.status === "waiting";
+    return p instanceof TerminalPane && menuIsPending(p.screenText(MAX_PEEK_LINES), p.lastSentText ?? undefined, waiting);
+  }
+
+  private modelStuck(paneId: Uuid): boolean {
+    const at = this.modelUnsent.get(paneId);
+    if (at === undefined) return false;
+    const p = this.findPaneById(paneId);
+    // An empty box holds nothing a paste could be glued to.
+    const typedSince = p instanceof TerminalPane && p.userInputAt !== null && p.userInputAt > at;
+    if (!typedSince && !(p instanceof TerminalPane && p.inputBoxText() === "")) return true;
+    this.modelUnsent.delete(paneId);
+    return false;
+  }
+
+  private async modelsFor(paneId: Uuid): Promise<ModelState | null> {
+    const kind = this._agents[paneId]?.lead?.kind;
+    if (!kind || !isChatAgent(kind)) return null;
+    const state = await chatApi.models(paneId, kind);
+    const p = this.findPaneById(paneId);
+    const screen = p instanceof TerminalPane ? p.screenText(MODEL_HISTORY_ROWS) : [];
+    return state && withScreenModel(state, screen);
+  }
+
+  private async commandsFor(paneId: Uuid): Promise<ChatCommand[]> {
+    const kind = this._agents[paneId]?.lead?.kind;
+    if (!kind || !isChatAgent(kind)) return [];
+    return chatApi.commands(paneId, kind).catch((e) => {
+      console.warn("agent_chat_commands failed:", describeError(e));
+      return [];
+    });
+  }
+
+  private async subagentsFor(paneId: Uuid): Promise<ChatSubagent[]> {
+    const listed = await chatApi.subagents(paneId).catch((e) => {
+      console.warn("agent_chat_subagents failed:", describeError(e));
+      return null;
+    });
+    // The snapshot as it is now, after the read.
+    const agents = this._agents[paneId];
+    return mergeSubagents(listed, agents?.lead?.kind ?? null, agents?.subagents ?? [], this.interrupted.has(paneId));
+  }
+
+  /// The agent redraws a stopped prompt into its box a little later: it, or null.
+  private async restoredAfterStop(paneId: Uuid, deadlineMs?: number): Promise<string | null> {
+    const started = Date.now();
+    for (let i = 0; i < 10 && mayPoll(started, deadlineMs); i++) {
+      await new Promise<void>((done) => setTimeout(done, 150));
+      const p = this.findPaneById(paneId);
+      if (!(p instanceof TerminalPane)) continue;
+      const box = p.inputBoxText();
+      if (box !== null && isRestoredPrompt(box, p.lastSentText)) return p.lastSentText;
+    }
+    return null;
+  }
+
+  /// Type the CLI's own model / effort command. `deadlineMs`: a phone's (no
+  /// Enter in its last 1.5 s, and nothing left that only the chat view clears).
+  private async changeModel(paneId: Uuid, change: ModelChange, deadlineMs?: number): Promise<ModelOutcome | "confirm"> {
+    const found = this.findPaneById(paneId);
+    const kind = this._agents[paneId]?.lead?.kind;
+    const p = found instanceof TerminalPane ? found : null;
+    if (!kind || !p) return "no-agent";
+    if (this.modelBusy.has(paneId) || this.promptBusy.has(paneId) || this.remoteHost().phase(paneId) !== "ready") return "busy";
+    const held = this.promptQueues.holds(paneId, p.userInputAt);
+    if (held === "pending") return "busy";
+    if (this.linkSummary(paneId).active) return "linked";
+    // Anything left in the box would be submitted along with the command.
+    if (
+      held === "unsent" ||
+      this.chatUnsent.has(paneId) ||
+      this.modelStuck(paneId) ||
+      hasDraft(paneId) ||
+      this.menuPending(paneId) ||
+      p.screenBlock() !== null
+    ) {
+      return "blocked";
+    }
+    // After a Stop the box must be readable: `sendToPane` then clears our own
+    // restored prompt, and refuses any other text.
+    if (afterStop(paneId) && p.inputBoxText() === null) {
+      return "blocked";
+    }
+    const command = modelCommand(kind, change);
+    if (!command) return "failed";
+    const enterBy = deadlineMs === undefined ? undefined : deadlineMs - 1500;
+    // The command is no prompt: keep the echo the screen checks know.
+    const echo = p.lastSentText;
+    this.modelBusy.add(paneId);
+    try {
+      p.holdStatus();
+      const r = await this.sendToPane(paneId, command, true, kind, undefined, false, enterBy, undefined, true, true);
+      // Left unsent by a phone. Not `chatUnsent`: with the chat view off
+      // nothing would ever clear it.
+      if (r === "pasted" && deadlineMs !== undefined) {
+        // `clearCancelled` knows our text by `lastSentText`; never over a dialog.
+        if (this.menuPending(paneId) || p.screenBlock() !== null || !(await this.clearCancelled(paneId, p, deadlineMs))) {
+          this.modelUnsent.set(paneId, Date.now());
+        }
+        return "blocked";
+      }
+      if (p.lastSentText === command) p.lastSentText = echo;
+      if (r === "sent") {
+        // Claude may answer "Switch model?": then nothing has changed yet,
+        // and the question is the user's.
+        const started = Date.now();
+        for (let i = 0; kind === "claude" && i < 6 && mayPoll(started, deadlineMs); i++) {
+          await new Promise<void>((done) => setTimeout(done, 250));
+          if (this.menuPending(paneId)) return "confirm";
+        }
+        return "sent";
+      }
+      if (r === "pasted") {
+        this.chatUnsent.add(paneId);
+        return "blocked";
+      }
+      if (r === "gone") return "no-agent";
+      return r === "failed" ? "failed" : "blocked";
+    } finally {
+      if (p.lastSentText === command) p.lastSentText = echo;
+      this.modelBusy.delete(paneId);
+    }
+  }
+
   /// What the chat view of `paneId` may use: the phone's own operations on the
   /// one shared host, and the desktop's reader of the pane's transcript.
   chatHostFor(paneId: Uuid): ChatHost {
@@ -3296,87 +3516,18 @@ export class WorkspaceManager {
       const p = this.findPaneById(paneId);
       return p instanceof TerminalPane ? p : null;
     };
-    const menuOpen = (): boolean => {
-      const p = pane();
-      // The agent's own status, before any screen rule, needs no key hint.
-      const waiting = this.pageLead(paneId)?.status === "waiting";
-      return p !== null && menuIsPending(p.screenText(MAX_PEEK_LINES), p.lastSentText ?? undefined, waiting);
-    };
-    const setModel = async (change: ModelChange): Promise<ModelOutcome> => {
-      const kind = this._agents[paneId]?.lead?.kind;
-      const p = pane();
-      if (!kind || !p) return "no-agent";
-      if (this.modelBusy.has(paneId) || this.promptBusy.has(paneId) || host.phase(paneId) !== "ready") return "busy";
-      const held = this.promptQueues.holds(paneId, p.userInputAt);
-      if (held === "pending") return "busy";
-      if (this.linkSummary(paneId).active) return "linked";
-      // Anything left in the box would be submitted along with the command.
-      if (held === "unsent" || this.chatUnsent.has(paneId) || hasDraft(paneId) || menuOpen() || p.screenBlock() !== null) {
-        return "blocked";
-      }
-      // After a Stop the box must be readable: `sendToPane` then clears our own
-      // restored prompt, and refuses any other text.
-      if (afterStop(paneId) && p.inputBoxText() === null) {
-        return "blocked";
-      }
-      const command = modelCommand(kind, change);
-      if (!command) return "failed";
-      // The command is no prompt: keep the echo the screen checks know.
-      const echo = p.lastSentText;
-      this.modelBusy.add(paneId);
-      try {
-        p.holdStatus();
-        const r = await this.sendToPane(paneId, command, true, kind, undefined, false, undefined, undefined, true, true);
-        if (p.lastSentText === command) p.lastSentText = echo;
-        if (r === "sent") {
-          // Claude may answer "Switch model?": then nothing has changed yet,
-          // and the question is the user's.
-          for (let i = 0; kind === "claude" && i < 6; i++) {
-            await new Promise<void>((done) => setTimeout(done, 250));
-            if (menuOpen()) return "blocked";
-          }
-          return "sent";
-        }
-        if (r === "pasted") {
-          this.chatUnsent.add(paneId);
-          return "blocked";
-        }
-        if (r === "gone") return "no-agent";
-        return r === "failed" ? "failed" : "blocked";
-      } finally {
-        if (p.lastSentText === command) p.lastSentText = echo;
-        this.modelBusy.delete(paneId);
-      }
-    };
+    const menuOpen = (): boolean => this.menuPending(paneId);
     return {
-      models: async () => {
-        const kind = this._agents[paneId]?.lead?.kind;
-        if (!kind || !isChatAgent(kind)) return null;
-        const state = await chatApi.models(paneId, kind);
-        const screen = pane()?.screenText(MODEL_HISTORY_ROWS) ?? [];
-        return state && withScreenModel(state, screen);
+      models: () => this.modelsFor(paneId),
+      setModel: async (change) => {
+        const r = await this.changeModel(paneId, change);
+        return r === "confirm" ? "blocked" : r;
       },
-      setModel,
-      commands: async () => {
-        const kind = this._agents[paneId]?.lead?.kind;
-        if (!kind || !isChatAgent(kind)) return [];
-        return chatApi.commands(paneId, kind).catch((e) => {
-          console.warn("agent_chat_commands failed:", describeError(e));
-          return [];
-        });
-      },
+      commands: () => this.commandsFor(paneId),
       read: (pos, sub) => chatApi.read(paneId, pos, sub),
       detail: (conv, id, sub) => chatApi.detail(paneId, conv, id, sub),
       picture: (conv, id, sub) => chatApi.image(paneId, conv, id, sub),
-      subagents: async () => {
-        const listed = await chatApi.subagents(paneId).catch((e) => {
-          console.warn("agent_chat_subagents failed:", describeError(e));
-          return null;
-        });
-        // The snapshot as it is now, after the read.
-        const agents = this._agents[paneId];
-        return mergeSubagents(listed, agents?.lead?.kind ?? null, agents?.subagents ?? [], this.interrupted.has(paneId));
-      },
+      subagents: () => this.subagentsFor(paneId),
       agent: () => this._agents[paneId]?.lead?.kind ?? null,
       phase: () => host.phase(paneId),
       workingSince: () => this.remoteClock.read(paneId, "working"),
@@ -3413,19 +3564,12 @@ export class WorkspaceManager {
         // the terminal does.
         if (interrupt(host, paneId) !== "sent") return { restored: null };
         this.emitUserInput(paneId);
-        // The agent redraws the stopped prompt into its box a little later.
-        for (let i = 0; i < 10; i++) {
-          await new Promise<void>((done) => setTimeout(done, 150));
-          const p = pane();
-          const box = p?.inputBoxText() ?? null;
-          if (p && box !== null && isRestoredPrompt(box, p.lastSentText)) return { restored: p.lastSentText };
-        }
-        return { restored: null };
+        return { restored: await this.restoredAfterStop(paneId) };
       },
       send: async (text, attachments) => {
         // An earlier message sits unsent in the agent's input: another one
         // would be pasted behind it and both submitted as one.
-        if (this.chatUnsent.has(paneId)) return "blocked";
+        if (this.chatUnsent.has(paneId) || this.modelStuck(paneId)) return "blocked";
         const split = splitAttachments(attachments);
         if (!split) return "failed";
         // The phone's send, but silent; its raw answer tells "pasted" apart.
@@ -4292,6 +4436,7 @@ export class WorkspaceManager {
   private pumpQueue(paneId: Uuid): void {
     const pane = this.findPaneById(paneId);
     if (!(pane instanceof TerminalPane) || this.chatUnsent.has(paneId) || this.modelBusy.has(paneId)) return;
+    if (this.modelStuck(paneId)) return;
     // A link hop whose chain ended (or whose pane the human took over) is never pasted.
     for (;;) {
       const head = this.promptQueues.headTag(paneId);
@@ -4316,11 +4461,15 @@ export class WorkspaceManager {
   /// After a Stop an agent may put the stopped prompt back in its box, and a
   /// paste would be glued to it. False = do not paste: the box holds text that
   /// is not ours, or ours would not go away. A box that cannot be read counts
-  /// as empty, so "Stop, then type again" keeps working.
-  private async clearRestored(paneId: Uuid, pane: TerminalPane): Promise<boolean> {
+  /// as empty, so "Stop, then type again" keeps working, unless Claude's screen
+  /// still shows our prompt where its box is.
+  private async clearRestored(paneId: Uuid, pane: TerminalPane, deadlineMs?: number): Promise<boolean> {
     if (!afterStop(paneId)) return true;
     const box = pane.inputBoxText();
-    if (box === null || box === "") return true;
+    if (box === null) {
+      return this._agents[paneId]?.lead?.kind !== "claude" || !showsInBox(pane.screenTail(DIALOG_ROWS * 3), pane.lastSentText);
+    }
+    if (box === "") return true;
     // One Ctrl+C empties a non-empty box of these two (on an empty one it
     // arms the exit).
     if (!clearsOnCtrlC(this._agents[paneId]?.lead?.kind) || !isRestoredPrompt(box, pane.lastSentText)) return false;
@@ -4330,7 +4479,8 @@ export class WorkspaceManager {
       const written = pane.writeRaw("\x03");
       noteClearSent(paneId);
       await written;
-      for (let i = 0; !cleared && i < 10; i++) {
+      const started = Date.now();
+      for (let i = 0; !cleared && i < 10 && mayPoll(started, deadlineMs); i++) {
         await new Promise<void>((done) => setTimeout(done, 100));
         cleared = pane.inputBoxText() === "";
       }
@@ -4342,13 +4492,14 @@ export class WorkspaceManager {
 
   /// A Stop overtook the paste of `text`: no Enter was written, so take the
   /// text out of the box again. False = it is still there.
-  private async clearCancelled(paneId: Uuid, pane: TerminalPane): Promise<boolean> {
+  private async clearCancelled(paneId: Uuid, pane: TerminalPane, deadlineMs?: number): Promise<boolean> {
     noteStopped(paneId);
     // The agent may still be drawing the paste.
-    for (let i = 0; i < 10 && !pane.inputBoxText(); i++) {
+    const started = Date.now();
+    for (let i = 0; i < 10 && !pane.inputBoxText() && mayPoll(started, deadlineMs); i++) {
       await new Promise<void>((done) => setTimeout(done, 100));
     }
-    return !!pane.inputBoxText() && this.clearRestored(paneId, pane);
+    return !!pane.inputBoxText() && this.clearRestored(paneId, pane, deadlineMs);
   }
 
   /// An Escape right after an Enter would be read before the prompt is: wait
@@ -4571,6 +4722,7 @@ export class WorkspaceManager {
     this.dropTaggedPrompts((t) => dropped.includes(t) || (LinkRouter.isLinkTag(t) && !this.linkCtl.router.liveTag(t)));
     this.fireLinksChange();
     this.promptQueues.forget(paneId);
+    this.modelUnsent.delete(paneId);
     this.handoffs.delete(paneId);
     this.syncQueueTimer();
     this.statusSince.delete(paneId);
@@ -5273,7 +5425,7 @@ export class WorkspaceManager {
     if (refusal) return refusal;
     // A dialog (trust, select menu) needs the user: a paste could answer it.
     if (pane.screenBlock() !== null) return "waiting";
-    if (!(await this.clearRestored(paneId, pane))) return "waiting";
+    if (!(await this.clearRestored(paneId, pane, notAfterMs))) return "waiting";
     // That can take a second: the agent may have left.
     const later = fit();
     if (later) return later;
@@ -5310,6 +5462,8 @@ export class WorkspaceManager {
       // The deadline passed after the paths: they stay typed, unsubmitted.
       if (sent === "late") return "pasted";
     } else {
+      // Past its time, nothing is even pasted.
+      if (!inTime()) return "waiting";
       if (!pane.pasteText(text)) return "no-paste";
       // Torn: part of it is in the input, so the chat must not send it again.
       if (!(await pane.pasteFlushed())) return quiet ? "pasted" : "failed";
@@ -5330,7 +5484,7 @@ export class WorkspaceManager {
       () => (delivery.enteredAt = Date.now()),
     );
     if (entered) return "sent";
-    if (delivery.stopped && (await this.clearCancelled(paneId, pane))) {
+    if (delivery.stopped && (await this.clearCancelled(paneId, pane, notAfterMs))) {
       delivery.restored = text;
       return "waiting";
     }

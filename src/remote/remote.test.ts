@@ -4,7 +4,7 @@ import type { AgentSnapshot, PaneSpec, RemotePane } from "../types";
 import type { PaneStatus } from "../terminal/paneStatus";
 import type { AgentPhase } from "../workspace/promptQueue";
 import {
-  buildPaneList,
+  buildPaneList, buildTerminalList,
   countdown,
   errorKey,
   labelMatches,
@@ -22,6 +22,8 @@ import {
 import { bumpInput, inputGeneration } from "./inputGen";
 import { MenuIds, agentKey } from "./menuId";
 import { fill, handleRequest, type RemoteHost, type RemoteTerminal } from "./remoteOps";
+import type { ModelState } from "../chat/host";
+import { commandString } from "../i18n/chatCommandStrings";
 import { arrowKeyBytes } from "../terminal/arrowKey";
 import { createPublisher } from "./remotePublisher";
 import { DialogDebounce, screenShowsDialog } from "./dialogState";
@@ -456,6 +458,8 @@ function fakeHost(opts: {
   linkStop?: "stopped" | "none";
   managerStart?: "starting" | "already" | "tracking" | "no_root";
   managerStop?: "stopped" | "none" | "failed";
+  modelState?: ModelState | null;
+  restored?: boolean;
 }): RemoteHost & { sent: string[]; enqueued: string[]; acked: string[]; linkCalls: string[] } {
   const linkCalls: string[] = [];
   const sent: string[] = [];
@@ -487,6 +491,23 @@ function fakeHost(opts: {
     managerStopAll: () => {
       linkCalls.push("manager-stop-all");
       return "stopped";
+    },
+    models: async () => opts.modelState ?? null,
+    setModel: async (id, change) => {
+      linkCalls.push(`set:${id}:${change.what}:${change.id}:${change.effort}`);
+      return "sent";
+    },
+    subagents: async () => [],
+    commands: async () => {
+      linkCalls.push("own-commands");
+      return [{ name: "/deploy", description: "Ship it", args: "", source: "user" }];
+    },
+    restoredPrompt: async () => opts.restored === true,
+    terminals: () => [],
+    startable: () => [],
+    startAgent: async (id, agent) => {
+      linkCalls.push(`start-agent:${id}:${agent}`);
+      return "sent";
     },
     answered: (id) => void acked.push(id),
     menus: opts.menus ?? new MenuIds(mint),
@@ -1548,6 +1569,19 @@ describe("fill", () => {
     expect(host.acked).toEqual([]);
   });
 
+  it("stops polling by the clock when timers run a second late", async () => {
+    const t = fillSim({ echo: false });
+    const host = fakeHost({ terminals: { a: t } });
+    const id = await menuIdOf(host);
+    const deadline = clock + 5_000;
+    const lateSleep = async () => {
+      clock += 1_000;
+    };
+    expect(await fill(host, "a", "three days", id, deadline, nowFn, lateSleep)).toBe("typed");
+    expect(clock).toBeLessThan(deadline);
+    expect(t.typed).toEqual(["\x1b[B\x1b[B\x1b[B", "three days"]);
+  });
+
   it("is typed when the deadline passes after the text; leftover text blocks everything", async () => {
     const t = fillSim({ afterText: () => (clock += 10_000) });
     const host = fakeHost({ terminals: { a: t } });
@@ -1657,5 +1691,96 @@ describe("fill", () => {
     expect(await peekFill(qScreen(1, "three days"))).toBeUndefined();
     expect(await peekFill(FORM)).toBeUndefined();
     expect(await peekFill(MENU)).toBeUndefined();
+  });
+});
+
+describe("phone models, commands and interrupt", () => {
+  const state: ModelState = {
+    agent: "claude",
+    turn: "7",
+    current: { id: "opus", label: "Opus", effort: "low", source: "conversation" },
+    models: [
+      { id: "opus", label: "Opus", efforts: ["low", "high"], default_effort: "low" },
+      { id: "haiku", label: "Haiku", efforts: [], default_effort: "" },
+    ],
+  };
+  const setup = () => fakeHost({ terminals: { a: fakeTerm(MENU) }, modelState: state });
+  const set = (host: RemoteHost, over: Record<string, unknown> = {}) =>
+    handleRequest(
+      host,
+      req({ op: "set_model", pane: "a", agent: "claude", what: "model", model: "opus", effort: "", deadline_ms: Date.now() + 5000, ...over }),
+    );
+
+  it("types only what `models` last served, with enough time left", async () => {
+    const host = setup();
+    expect(await set(host)).toEqual({ result: "stale" });
+    expect(await handleRequest(host, req({ op: "models", pane: "a" }))).toEqual(state);
+    for (const over of [
+      { model: "nope" },
+      { agent: "codex" },
+      { effort: "max" },
+      { what: "effort" },
+      { what: "effort", model: "haiku", effort: "" },
+    ]) {
+      expect(await set(host, over)).toEqual({ result: "stale" });
+    }
+    expect(await set(host, { deadline_ms: Date.now() + 3000 })).toEqual({ result: "busy" });
+    expect(await set(host, { pane: "zz" })).toEqual({ result: "gone" });
+    expect(host.linkCalls).toEqual([]);
+    expect(await set(host, { what: "effort", effort: "high" })).toEqual({ result: "sent" });
+    expect(host.linkCalls).toEqual(["set:a:effort:opus:high"]);
+    // `current` only moves with a turn: a just-picked model takes a level.
+    const fresh = fakeHost({ terminals: { a: fakeTerm(MENU) }, modelState: { ...state, current: null } });
+    await handleRequest(fresh, req({ op: "models", pane: "a" }));
+    expect(await set(fresh, { what: "effort", effort: "low" })).toEqual({ result: "sent" });
+  });
+
+  it("lists built-ins in the phone's language, the user's own only when allowed", async () => {
+    const host = setup();
+    const run = async (builtinOnly?: boolean) =>
+      (await handleRequest(host, req({ op: "commands", pane: "a", lang: "ko", builtin_only: builtinOnly }))) as {
+        commands: { name: string; desc: string; source: string; screen?: unknown }[];
+        more: boolean;
+      };
+    const without = await run(true);
+    expect(host.linkCalls).toEqual([]);
+    expect(without.more).toBe(false);
+    expect(without.commands.every((c) => c.source === "builtin")).toBe(true);
+    expect(without.commands.find((c) => c.name === "/model")?.desc).toBe(commandString("chat.cmd.d.model", "ko"));
+    expect((await run()).commands.at(-1)).toEqual({ name: "/deploy", args: "", desc: "Ship it", source: "user" });
+  });
+
+  it("starts only a known agent, with a deadline", async () => {
+    const host = setup();
+    const start = (over: Record<string, unknown>) =>
+      handleRequest(host, req({ op: "start_agent", pane: "a", agent: "codex", deadline_ms: Date.now() + 5000, ...over }));
+    expect(await start({ agent: "rm -rf" })).toEqual({ result: "failed" });
+    expect(await start({ deadline_ms: undefined })).toEqual({ result: "failed" });
+    expect(host.linkCalls).toEqual([]);
+    expect(await start({})).toEqual({ result: "sent" });
+    expect(host.linkCalls).toEqual(["start-agent:a:codex"]);
+  });
+
+  it("lists only live bare terminals, never the manager's, at most 50", () => {
+    const specs = [
+      term("agent"),
+      term("mgr"),
+      { ...term("web"), pane_kind: "browser" as const },
+      term("cold"),
+      ...Array.from({ length: 60 }, (_, i) => term(`t${i}`)),
+    ];
+    const list = buildTerminalList(
+      { ...input({ specs, agents: { agent: claude("done") } }), live: (id) => id !== "cold" },
+      "mgr",
+      (id) => id === "t0",
+    );
+    expect(list).toHaveLength(50);
+    expect(list[0]).toMatchObject({ pane: "t0", free: true });
+    expect(list[1]).toMatchObject({ pane: "t1", free: false });
+  });
+
+  it("says when the stopped prompt came back", async () => {
+    const host = fakeHost({ terminals: { a: fakeTerm(MENU) }, restored: true });
+    expect(await handleRequest(host, req({ op: "interrupt", pane: "a" }))).toEqual({ result: "sent", restored: true });
   });
 });

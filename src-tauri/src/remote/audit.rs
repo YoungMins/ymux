@@ -18,7 +18,8 @@ pub struct Entry {
     pub ts_ms: u64,
     pub device: String,
     /// A fixed word: `list`, `peek`, `answer`, `interrupt`, `prompt`, `link`,
-    /// `manager_start`, `manager_stop`, `manager_stop_all`, `pair`, `unpair`,
+    /// `manager_start`, `manager_stop`, `manager_stop_all`, `models`,
+    /// `set_model`, `subagents`, `commands`, `start_agent`, `pair`, `unpair`,
     /// `cap`, or `?`.
     pub op: &'static str,
     pub pane: String,

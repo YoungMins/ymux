@@ -3,6 +3,7 @@
 // and the phone stop saying it waits. The backend's status is not touched.
 // Pure: the clock is passed in.
 
+import { POINTER_RULE } from "../terminal/logicalLines";
 import { SPINNER } from "../workspace/interrupted";
 import { dialogRows } from "./chatDialog";
 import { INPUT_ROW, INTERRUPT, isRule, screenShowsDialog, unframe } from "./dialogState";
@@ -24,7 +25,8 @@ export function movedOn(rows: readonly string[], echoOf?: string): "working" | "
   const live = rows.slice(-LIVE_ROWS);
   const ruled = (row: string | undefined): boolean => isRule(unframe(row ?? ""));
   for (let i = live.length - 1; i > 0; i--) {
-    if (!INPUT_ROW.test(live[i]) || !ruled(live[i - 1])) continue;
+    // Or the pointer stands on the upper rule itself, the text below it.
+    if (!POINTER_RULE.test(live[i - 1]) && (!INPUT_ROW.test(live[i]) || !ruled(live[i - 1]))) continue;
     const end = live.findIndex((r, j) => j > i && ruled(r));
     if (end < 0) continue;
     const spinning = live.slice(Math.max(0, i - 1 - SPINNER_ROWS), i - 1).some((r) => SPINNER.test(r));

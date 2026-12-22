@@ -23,7 +23,9 @@ fn answer(
     pos: Option<ChatPos>,
     cached: &mut Option<PathBuf>,
 ) -> Option<Value> {
-    super::answer(b, root, pane_cwd, conv, pos, false, true, cached, &mut 0)
+    super::answer(
+        b, root, pane_cwd, conv, pos, None, false, true, cached, &mut 0,
+    )
 }
 
 fn read_opened(
@@ -2331,4 +2333,69 @@ fn subagent_calls_show_who_and_never_the_prompt() {
         assert!(!got.contains(secret), "{got}");
     }
     assert!(!codex("spawn_agent", "longprompt {").contains(secret));
+}
+
+#[test]
+fn a_device_gets_the_plan_and_the_to_dos_redacted() {
+    let claude = json!({"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "id": "t1", "name": "ExitPlanMode",
+         "input": {"plan": "# Plan\n\nkey sk-ant-abcdefgh12345678"}},
+        {"type": "tool_use", "id": "t2", "name": "Bash", "input": {"command": "ls"}},
+        {"type": "tool_use", "id": "t3", "name": "TodoWrite", "input": {"todos": [
+            {"content": "Read", "status": "completed"},
+            {"content": "use sk-ant-abcdefgh12345678", "status": "in_progress"}]}},
+    ]}});
+    let items = super::line_items(AgentKind::Claude, claude.to_string().as_bytes(), false);
+    assert_eq!(items.len(), 3);
+    assert_eq!(items[0].plan, "# Plan\n\nkey [REDACTED]");
+    assert!(items[1].plan.is_empty() && items[1].todos.is_empty());
+    assert_eq!(
+        items[2].todos,
+        [
+            ("Read".to_string(), "completed"),
+            ("use [REDACTED]".to_string(), "in_progress")
+        ]
+    );
+    // The local manager view (unredacted) gets neither.
+    let local = super::line_items_r(
+        AgentKind::Claude,
+        claude.to_string().as_bytes(),
+        false,
+        false,
+    );
+    assert!(local
+        .iter()
+        .all(|i| i.plan.is_empty() && i.todos.is_empty()));
+
+    let codex = json!({"type": "response_item", "payload": {"type": "function_call",
+        "name": "update_plan", "call_id": "c",
+        "arguments": "{\"plan\":[{\"step\":\"One\",\"status\":\"pending\"}]}"}});
+    let items = super::line_items(AgentKind::Codex, codex.to_string().as_bytes(), false);
+    assert_eq!(items[0].todos, [("One".to_string(), "pending")]);
+    let agy = json!({"type": "PLANNER_RESPONSE", "status": "DONE", "tool_calls": [
+        {"name": "update_steps", "args": {"Steps": [{"Title": "A", "Status": "running"}]}}]});
+    let items = super::line_items(AgentKind::Agy, agy.to_string().as_bytes(), false);
+    assert_eq!(items[0].todos, [("A".to_string(), "in_progress")]);
+}
+
+#[test]
+fn plans_fill_a_shorter_page_the_clip_still_takes() {
+    let d = TempDir::new().unwrap();
+    let plan = "\u{d55c}\u{ae00} ".repeat(2600);
+    let lines: Vec<String> = (0..12)
+        .map(|i| {
+            assistant(json!([{"type": "tool_use", "id": format!("t{i}"),
+                "name": "ExitPlanMode", "input": {"plan": plan}}]))
+        })
+        .collect();
+    let page = rd(&write(&d, &format!("{SID}.jsonl"), &lines), "", None);
+    let out = crate::remote::clip::reply_data(crate::remote::proto::Op::Chat, &page)
+        .expect("the page fits the clip");
+    assert_eq!(out["older"], true);
+    let items = out["items"].as_array().unwrap();
+    assert!(!items.is_empty() && items.len() < 12);
+    let whole = crate::remote::clip::chat_text(&plan);
+    for it in items {
+        assert_eq!(it["plan"].as_str(), Some(whole.as_str()));
+    }
 }

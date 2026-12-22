@@ -175,6 +175,11 @@ export function renderRemoteSection(host: HTMLElement): () => void {
   managerChecks.appendChild(allowManager.wrap);
   managerBlock.appendChild(managerChecks);
   managerBlock.appendChild(note(t("settings.remote.allowManagerHint")));
+  const allowStart = checkbox(t("settings.remote.allowStartAgent"));
+  const startChecks = el("div", "act-checks");
+  startChecks.appendChild(allowStart.wrap);
+  managerBlock.appendChild(startChecks);
+  managerBlock.appendChild(note(t("settings.remote.allowStartAgentHint")));
   host.appendChild(managerBlock);
 
   // ── Devices ─────────────────────────────────────────────────────────
@@ -312,6 +317,7 @@ export function renderRemoteSection(host: HTMLElement): () => void {
     shareImages.box.checked = s.share_images;
     shareImages.box.disabled = !s.share_chat;
     allowManager.box.checked = s.allow_manager;
+    allowStart.box.checked = s.allow_start_agent;
     acceptMode.value = s.accept_files ? "files" : s.accept_images ? "pictures" : "off";
     tokenNote.textContent = t(s.has_token ? "settings.remote.tokenSet" : "settings.remote.tokenNone");
     clearToken.hidden = !s.has_token;
@@ -342,10 +348,16 @@ export function renderRemoteSection(host: HTMLElement): () => void {
   }
 
   // ── Actions ─────────────────────────────────────────────────────────
-  const acceptFlags = (): { acceptImages: boolean; acceptFiles: boolean; allowManager: boolean } => ({
+  const acceptFlags = (): {
+    acceptImages: boolean;
+    acceptFiles: boolean;
+    allowManager: boolean;
+    allowStartAgent: boolean;
+  } => ({
     acceptImages: acceptMode.value !== "off",
     acceptFiles: acceptMode.value === "files",
     allowManager: allowManager.box.checked,
+    allowStartAgent: allowStart.box.checked,
   });
   const configure = () =>
     remoteApi.configure({
@@ -427,6 +439,7 @@ export function renderRemoteSection(host: HTMLElement): () => void {
   shareImages.box.addEventListener("change", onNotify);
   acceptMode.addEventListener("change", onNotify);
   allowManager.box.addEventListener("change", onNotify);
+  allowStart.box.addEventListener("change", onNotify);
 
   pairBtn.addEventListener("click", () => {
     void (async () => {

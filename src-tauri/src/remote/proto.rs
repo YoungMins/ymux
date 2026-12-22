@@ -9,7 +9,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::{files, upload};
+use super::{chat::subagents, files, upload};
+use crate::agent_models;
 
 pub const VERSION: u32 = 1;
 /// Largest WebSocket frame either way.
@@ -144,6 +145,16 @@ pub enum Op {
     Link,
     /// Starts or stops the manager agent, carried out by the page.
     Manager,
+    /// The model list and the current choice, answered by the page.
+    Models,
+    /// Changes the model or effort by the CLI's own command, typed by the page.
+    SetModel,
+    /// The subagents of a pane's conversation, answered by the page.
+    Subagents,
+    /// Slash command hints, answered by the page.
+    Commands,
+    /// Starts an agent CLI in a bare terminal, typed by the page.
+    StartAgent,
 }
 
 impl Op {
@@ -162,6 +173,11 @@ impl Op {
             "prompt" => Some(Op::Prompt),
             "link" => Some(Op::Link),
             "manager" => Some(Op::Manager),
+            "models" => Some(Op::Models),
+            "set_model" => Some(Op::SetModel),
+            "subagents" => Some(Op::Subagents),
+            "commands" => Some(Op::Commands),
+            "start_agent" => Some(Op::StartAgent),
             _ => None,
         }
     }
@@ -181,15 +197,26 @@ impl Op {
             Op::Prompt => "prompt",
             Op::Link => "link",
             Op::Manager => "manager",
+            Op::Models => "models",
+            Op::SetModel => "set_model",
+            Op::Subagents => "subagents",
+            Op::Commands => "commands",
+            Op::StartAgent => "start_agent",
         }
     }
 
     /// The lowest capability that may run this op.
     pub fn needs(self) -> Cap {
         match self {
-            Op::List | Op::Peek | Op::Chat | Op::Image => Cap::View,
+            Op::List | Op::Peek | Op::Chat | Op::Image | Op::Models | Op::Subagents => Cap::View,
             Op::Answer | Op::Form | Op::Interrupt | Op::Link | Op::Manager => Cap::Respond,
-            Op::Upload | Op::File | Op::Prompt | Op::Fill => Cap::Prompt,
+            Op::Upload
+            | Op::File
+            | Op::Prompt
+            | Op::Fill
+            | Op::SetModel
+            | Op::Commands
+            | Op::StartAgent => Cap::Prompt,
         }
     }
 }
@@ -352,6 +379,8 @@ pub enum Request {
         pane: String,
         conv: String,
         pos: Option<ChatPos>,
+        /// A subagent's own conversation ([`subagents::valid_id`]).
+        sub: Option<String>,
     },
     /// One part of one picture; every field is validated ([`is_picture_id`]).
     Image {
@@ -414,7 +443,51 @@ pub enum Request {
     Manager {
         action: ManagerAction,
     },
+    Models {
+        pane: String,
+    },
+    /// Shapes only: the page checks `id` and `effort` against the list it
+    /// served. `effort` is empty only for `What::Model`.
+    SetModel {
+        pane: String,
+        agent: &'static str,
+        what: What,
+        model: String,
+        effort: String,
+    },
+    Subagents {
+        pane: String,
+    },
+    Commands {
+        pane: String,
+        lang: &'static str,
+    },
+    StartAgent {
+        pane: String,
+        agent: &'static str,
+    },
 }
+
+/// Which of the two a [`Request::SetModel`] changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum What {
+    Model,
+    Effort,
+}
+
+impl What {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            What::Model => "model",
+            What::Effort => "effort",
+        }
+    }
+}
+
+/// The languages a `commands` request may name (CLAUDE.md rule 7).
+const LANGS: [&str; 13] = [
+    "en", "ko", "ja", "zh", "hi", "es", "fr", "ar", "pt", "ru", "tr", "de", "vi",
+];
 
 /// What a [`Request::Manager`] asks for. `resume: false` is a new conversation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -516,6 +589,11 @@ impl Request {
             Request::Prompt { .. } => Op::Prompt,
             Request::Link { .. } => Op::Link,
             Request::Manager { .. } => Op::Manager,
+            Request::Models { .. } => Op::Models,
+            Request::SetModel { .. } => Op::SetModel,
+            Request::Subagents { .. } => Op::Subagents,
+            Request::Commands { .. } => Op::Commands,
+            Request::StartAgent { .. } => Op::StartAgent,
         }
     }
 
@@ -533,7 +611,12 @@ impl Request {
             | Request::Fill { pane, .. }
             | Request::Interrupt { pane }
             | Request::Prompt { pane, .. }
-            | Request::Link { pane, .. } => pane,
+            | Request::Link { pane, .. }
+            | Request::Models { pane }
+            | Request::SetModel { pane, .. }
+            | Request::Subagents { pane }
+            | Request::Commands { pane, .. }
+            | Request::StartAgent { pane, .. } => pane,
         }
     }
 
@@ -610,6 +693,25 @@ impl Request {
                 ManagerAction::Stop => json!({"id": id, "op": "manager", "action": "stop"}),
                 ManagerAction::StopAll => json!({"id": id, "op": "manager", "action": "stop_all"}),
             },
+            Request::Models { pane } => json!({"id": id, "op": "models", "pane": pane}),
+            // `id` is the request's own, so the model id goes as `model`.
+            Request::SetModel {
+                pane,
+                agent,
+                what,
+                model,
+                effort,
+            } => {
+                json!({"id": id, "op": "set_model", "pane": pane, "agent": agent,
+                       "what": what.as_str(), "model": model, "effort": effort})
+            }
+            Request::Subagents { pane } => json!({"id": id, "op": "subagents", "pane": pane}),
+            Request::Commands { pane, lang } => {
+                json!({"id": id, "op": "commands", "pane": pane, "lang": lang})
+            }
+            Request::StartAgent { pane, agent } => {
+                json!({"id": id, "op": "start_agent", "pane": pane, "agent": agent})
+            }
         }
     }
 }
@@ -629,6 +731,14 @@ fn pane_field(cmd: &Value) -> Result<String, Code> {
     } else {
         Err(Code::BadRequest)
     }
+}
+
+/// `cmd` holds no key but `op` and `keys`.
+fn only(obj: &serde_json::Map<String, Value>, keys: &[&str]) -> Result<(), Code> {
+    if obj.keys().any(|k| k != "op" && !keys.contains(&k.as_str())) {
+        return Err(Code::BadRequest);
+    }
+    Ok(())
 }
 
 /// Validate the `cmd` object. `Err(UnknownOp)` for an op that does not exist,
@@ -680,10 +790,16 @@ pub fn parse_request(cmd: &Value) -> Result<Request, Code> {
             if pos.is_some() && conv.is_empty() {
                 return Err(Code::BadRequest);
             }
+            let sub = match obj.get("sub") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(s)) if subagents::valid_id(s) => Some(s.clone()),
+                Some(_) => return Err(Code::BadRequest),
+            };
             Ok(Request::Chat {
                 pane: pane_field(cmd)?,
                 conv,
                 pos,
+                sub,
             })
         }
         Op::Image => {
@@ -997,6 +1113,65 @@ pub fn parse_request(cmd: &Value) -> Result<Request, Code> {
                 _ => return Err(Code::BadRequest),
             };
             Ok(Request::Manager { action })
+        }
+        Op::Models => {
+            only(obj, &["pane"])?;
+            Ok(Request::Models {
+                pane: pane_field(cmd)?,
+            })
+        }
+        Op::SetModel => {
+            only(obj, &["pane", "agent", "what", "id", "effort"])?;
+            let field = |k: &str| obj.get(k).and_then(Value::as_str).ok_or(Code::BadRequest);
+            let agent = agent_models::agent_kind(field("agent")?).ok_or(Code::BadRequest)?;
+            let what = match field("what")? {
+                "model" => What::Model,
+                "effort" => What::Effort,
+                _ => return Err(Code::BadRequest),
+            };
+            let model = Some(field("id")?)
+                .filter(|m| agent_models::valid_id(m))
+                .ok_or(Code::BadRequest)?;
+            let effort = Some(field("effort")?)
+                .filter(|e| agent_models::valid_effort(e) || (what == What::Model && e.is_empty()))
+                .ok_or(Code::BadRequest)?;
+            Ok(Request::SetModel {
+                pane: pane_field(cmd)?,
+                agent: agent.as_str(),
+                what,
+                model: model.to_string(),
+                effort: effort.to_string(),
+            })
+        }
+        Op::Subagents => {
+            only(obj, &["pane"])?;
+            Ok(Request::Subagents {
+                pane: pane_field(cmd)?,
+            })
+        }
+        Op::StartAgent => {
+            only(obj, &["pane", "agent"])?;
+            let agent = obj
+                .get("agent")
+                .and_then(Value::as_str)
+                .and_then(agent_models::agent_kind)
+                .ok_or(Code::BadRequest)?;
+            Ok(Request::StartAgent {
+                pane: pane_field(cmd)?,
+                agent: agent.as_str(),
+            })
+        }
+        Op::Commands => {
+            only(obj, &["pane", "lang"])?;
+            let lang = obj
+                .get("lang")
+                .and_then(Value::as_str)
+                .and_then(|l| LANGS.into_iter().find(|k| *k == l))
+                .ok_or(Code::BadRequest)?;
+            Ok(Request::Commands {
+                pane: pane_field(cmd)?,
+                lang,
+            })
         }
     }
 }
@@ -1426,6 +1601,7 @@ mod tests {
         assert_eq!(Op::Chat.needs(), Cap::View);
         assert_eq!(Op::Chat.as_str(), "chat");
         let chat = |pos| Request::Chat {
+            sub: None,
             pane: P.into(),
             conv: "abc_-1".into(),
             pos,
@@ -1433,6 +1609,7 @@ mod tests {
         assert_eq!(
             parse_request(&json!({"op":"chat","pane":P})).unwrap(),
             Request::Chat {
+                sub: None,
                 pane: P.into(),
                 conv: String::new(),
                 pos: None
@@ -1441,6 +1618,7 @@ mod tests {
         assert_eq!(
             parse_request(&json!({"op":"chat","pane":P,"conv":null,"after":null})).unwrap(),
             Request::Chat {
+                sub: None,
                 pane: P.into(),
                 conv: String::new(),
                 pos: None
@@ -2052,5 +2230,51 @@ mod tests {
         assert_eq!(v["setup_token"], "tok");
         assert_eq!(v["role"], "desktop");
         assert_eq!(v["v"], 1);
+    }
+
+    #[test]
+    fn the_new_ops_refuse_extra_keys_and_bad_shapes() {
+        const P: &str = "7f1d3a52-0b1e-4c7e-9a55-1f2e3d4c5b6a";
+        let good = [
+            json!({"op":"models","pane":P}),
+            json!({"op":"set_model","pane":P,"agent":"claude","what":"model","id":"opus","effort":""}),
+            json!({"op":"set_model","pane":P,"agent":"claude","what":"effort","id":"opus","effort":"high"}),
+            json!({"op":"subagents","pane":P}),
+            json!({"op":"commands","pane":P,"lang":"ko"}),
+            json!({"op":"chat","pane":P,"sub":"a1b2c3"}),
+            json!({"op":"start_agent","pane":P,"agent":"codex"}),
+        ];
+        for cmd in &good {
+            assert!(parse_request(cmd).is_ok(), "{cmd}");
+        }
+        for cmd in &good[..5] {
+            let mut extra = cmd.clone();
+            extra["text"] = json!("x");
+            assert_eq!(parse_request(&extra), Err(Code::BadRequest), "{extra}");
+        }
+        let bad = |base: &Value, key: &str, v: Value| {
+            let mut c = base.clone();
+            c[key] = v;
+            assert_eq!(parse_request(&c), Err(Code::BadRequest), "{c}");
+        };
+        bad(&good[1], "agent", json!("gemini"));
+        bad(&good[1], "what", json!("raw"));
+        bad(&good[1], "id", json!("opus\r/clear"));
+        bad(&good[1], "effort", json!("High"));
+        bad(&good[1], "effort", Value::Null);
+        bad(&good[2], "effort", json!(""));
+        bad(&good[4], "lang", json!("xx"));
+        bad(&good[6], "agent", json!("gemini"));
+        bad(&good[6], "agent", json!("claude --x"));
+        bad(&good[6], "text", json!("x"));
+        for sub in [
+            json!(""),
+            json!("../a"),
+            json!("a.jsonl"),
+            json!("a".repeat(129)),
+            json!(1),
+        ] {
+            bad(&good[5], "sub", sub);
+        }
     }
 }

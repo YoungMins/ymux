@@ -247,7 +247,8 @@ pub fn open(
     })
 }
 
-/// The whole answer for a pane: find (or reuse `cached`), open and vet, read.
+/// The whole answer for a pane, or with `sub` for that subagent's own
+/// conversation (vetted by [`subagents::open_sub`]; no pictures): find (or reuse `cached`), open and vet, read.
 /// `Some({"conv":""})` when nothing may be shown, `None` when the conversation
 /// exists but could not be read this time (a read error while looking, opening
 /// or reading). `cached` is the path the directory walk found last time, as
@@ -268,12 +269,25 @@ pub fn answer(
     pane_cwd: &str,
     conv: &str,
     pos: Option<ChatPos>,
+    sub: Option<&str>,
     images: bool,
     big: bool,
     cached: &mut Option<PathBuf>,
     work: &mut u64,
 ) -> Option<Value> {
-    match resolve(b, root, pane_cwd, cached) {
+    let images = images && sub.is_none();
+    let (resolved, session) = match sub {
+        None => (resolve(b, root, pane_cwd, cached), b.session_id.to_string()),
+        Some(sub) => {
+            let wait = Some(subagents::REMOTE_LOCK_WAIT);
+            match subagents::open_sub(b, root, pane_cwd, sub, wait, cached) {
+                Ok((o, session)) => (Resolved::Open(o), session),
+                Err(OpenErr::Refused) => (Resolved::Nothing, String::new()),
+                Err(OpenErr::Io) => (Resolved::Io, String::new()),
+            }
+        }
+    };
+    match resolved {
         Resolved::Open(opened) => match read_opened_with(
             Rd {
                 agent: b.agent,
@@ -281,9 +295,9 @@ pub fn answer(
                 big,
                 redact: true,
                 rich: false,
-                sub: false,
+                sub: sub.is_some(),
             },
-            b.session_id,
+            &session,
             opened,
             conv,
             pos,
@@ -492,12 +506,18 @@ struct Item {
     named: Vec<(u32, String)>,
     /// The local chat view's part ([`rich`]); `None` in every other reading.
     extra: Option<rich::Extra>,
+    /// A device's `plan` and `todos` of a tool call, cleaned and redacted.
+    plan: String,
+    todos: Vec<(String, &'static str)>,
 }
 
 impl Item {
     /// What the item costs a page: its text, or all of it for a rich one.
     fn weight(&self) -> usize {
-        self.extra.as_ref().map_or(self.text.len(), |e| e.bytes)
+        let todos: usize = self.todos.iter().map(|(t, _)| t.len()).sum();
+        self.extra
+            .as_ref()
+            .map_or(self.text.len() + self.plan.len() + todos, |e| e.bytes)
     }
 }
 
@@ -1165,7 +1185,7 @@ fn line_items(agent: AgentKind, line: &[u8], images: bool) -> Vec<Item> {
 /// [`line_items`]; `redact` off only for the local manager view.
 #[cfg(test)]
 fn line_items_r(agent: AgentKind, line: &[u8], images: bool, redact: bool) -> Vec<Item> {
-    with_items_r(agent, line, images, redact, None, |items| {
+    with_items_r(agent, line, images, redact, false, None, |items| {
         items.into_iter().map(|i| i.item).collect()
     })
     .unwrap_or_default()
@@ -1180,7 +1200,7 @@ fn with_items<R>(
     images: bool,
     f: impl for<'t> FnOnce(Vec<ItemP<'t>>) -> R,
 ) -> Option<R> {
-    with_items_r(agent, line, images, true, None, f)
+    with_items_r(agent, line, images, true, false, None, f)
 }
 
 /// [`with_items`]; `redact` off only for the local views, `caps` only for the
@@ -1190,6 +1210,8 @@ fn with_items_r<R>(
     line: &[u8],
     images: bool,
     redact: bool,
+    // The line is from a subagent's own transcript.
+    sidechain: bool,
     caps: Option<&rich::Caps>,
     f: impl for<'t> FnOnce(Vec<ItemP<'t>>) -> R,
 ) -> Option<R> {
@@ -1224,14 +1246,26 @@ fn with_items_r<R>(
         .and_then(rfc3339_ms)
         .unwrap_or(0);
     let raw = match agent {
-        AgentKind::Claude => claude_raw(&v, images, caps.is_some_and(|c| c.sidechain)),
+        AgentKind::Claude => claude_raw(&v, images, sidechain),
         AgentKind::Codex => codex_raw(&v, images),
-        AgentKind::Agy => agy_raw(&v, caps.is_some_and(|c| c.sidechain)),
+        AgentKind::Agy => agy_raw(&v, sidechain),
     };
     let mut calls = caps
         .map(|c| rich::calls(agent, &v, c))
         .unwrap_or_default()
         .into_iter();
+    // A device's plan and to-do list, one per tool call of the line.
+    let wanted = redact
+        && caps.is_none()
+        && raw
+            .iter()
+            .any(|r| matches!(r, Raw::Tool(name, ..) if rich::has_plan_or_todos(name)));
+    let mut plans = if wanted {
+        rich::plan_todos(agent, &v)
+    } else {
+        Vec::new()
+    }
+    .into_iter();
     let mut left = caps.map_or(0, |c| c.line_text);
     let mut out: Vec<ItemP<'_>> = Vec::new();
     let mut bytes = 0usize;
@@ -1239,6 +1273,19 @@ fn with_items_r<R>(
     let (mut n_text, mut n_pic) = (0usize, 0usize);
     for r in raw {
         let mut extra = None;
+        let mut shown = rich::PlanTodos::default();
+        if matches!(r, Raw::Tool(..)) {
+            shown = plans.next().unwrap_or_default();
+        }
+        let plan = match shown.plan.trim().is_empty() {
+            true => String::new(),
+            false => clip::chat_text(&shown.plan),
+        };
+        let todos: Vec<(String, &'static str)> = shown
+            .todos
+            .iter()
+            .map(|(t, s)| (clip::chat_todo(t), *s))
+            .collect();
         let (role, text, pics, link) = match r {
             Raw::Text(role, t, pics) if caps.is_some() => {
                 let (t, e) = rich::message(&t, &mut left, caps.unwrap_or(&rich::PAGE));
@@ -1287,14 +1334,15 @@ fn with_items_r<R>(
             LINE_ITEMS_MAX + n_pic - 1
         } else {
             // A rich line never drops items for their size: texts are cut.
-            let full = caps.is_none() && bytes + text.len() > LINE_BYTES_MAX;
+            let size = text.len() + plan.len() + todos.iter().map(|t| t.0.len()).sum::<usize>();
+            let full = caps.is_none() && bytes + size > LINE_BYTES_MAX;
             if n_text >= LINE_ITEMS_MAX || full {
                 break;
             }
             n_text += 1;
             n_text - 1
         };
-        bytes += text.len();
+        bytes += text.len() + plan.len() + todos.iter().map(|t| t.0.len()).sum::<usize>();
         // Numbered in the order the line lists them, so the same line always
         // gives the same ids (the `image` op finds a picture by running this
         // very function again).
@@ -1324,6 +1372,8 @@ fn with_items_r<R>(
                 link,
                 named: Vec::new(),
                 extra,
+                plan,
+                todos,
             },
             pics: numbered,
         });
@@ -1342,6 +1392,8 @@ fn with_items_r<R>(
                 link: Link::None,
                 named: Vec::new(),
                 extra: Some(e),
+                plan: String::new(),
+                todos: Vec::new(),
             },
             pics: Vec::new(),
         });
@@ -1377,7 +1429,7 @@ struct Rd {
     /// The local chat view ([`rich`]): tool calls, results and whole texts.
     /// Never for a device.
     rich: bool,
-    /// With `rich`: a subagent's own transcript.
+    /// A subagent's own transcript: its sidechain lines are shown.
     sub: bool,
 }
 
@@ -1571,7 +1623,7 @@ fn items_of(
             let caps = rd
                 .rich
                 .then_some(if rd.sub { &rich::SUB_PAGE } else { &rich::PAGE });
-            with_items_r(rd.agent, l, rd.images, rd.redact, caps, |items| {
+            with_items_r(rd.agent, l, rd.images, rd.redact, rd.sub, caps, |items| {
                 items.into_iter().map(|i| i.item).collect::<Vec<_>>()
             })
         })
@@ -1899,6 +1951,16 @@ fn reply(agent: AgentKind, conv: &str, page: Page) -> Value {
                             json!({"id": pics::make_id(*off, m.ord), "type": kind,
                                    "size": m.size})
                         })
+                        .collect();
+                }
+                if !it.plan.is_empty() {
+                    v["plan"] = json!(it.plan);
+                }
+                if !it.todos.is_empty() {
+                    v["todos"] = it
+                        .todos
+                        .iter()
+                        .map(|(text, status)| json!({"text": text, "status": status}))
                         .collect();
                 }
                 if let Some(e) = &it.extra {

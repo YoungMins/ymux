@@ -90,14 +90,14 @@ pub fn agent_kind(agent: &str) -> Option<AgentKind> {
 
 // ------------------------------------------------------------------ shapes
 
-fn valid_id(s: &str) -> bool {
+pub(crate) fn valid_id(s: &str) -> bool {
     s.len() <= 80
         && s.starts_with(|c: char| c.is_ascii_alphanumeric())
         && s.chars()
             .all(|c| c.is_ascii_alphanumeric() || "._-[]".contains(c))
 }
 
-fn valid_effort(s: &str) -> bool {
+pub(crate) fn valid_effort(s: &str) -> bool {
     (1..=16).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase())
 }
 

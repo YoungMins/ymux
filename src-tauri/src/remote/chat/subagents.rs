@@ -1,5 +1,5 @@
 //! The subagents of a pane's present conversation and their own transcripts,
-//! for the local chat view only: no remote op can name one. Where each CLI
+//! for the chat view and a paired device (`chat` with `sub`). Where each CLI
 //! keeps them:
 //! - Claude: `<transcript stem>/subagents/agent-<id>.{meta.json,jsonl}`;
 //! - Codex: child rollouts whose `session_meta` names the parent thread, in
@@ -15,7 +15,7 @@ use std::fs::Metadata;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -29,6 +29,8 @@ use crate::attach::open_plain_leaf;
 use crate::remote::clip::is_format_char;
 
 const LIST_MAX: usize = 50;
+/// How long the remote link's worker waits for a listing that holds the lock.
+pub(super) const REMOTE_LOCK_WAIT: Duration = Duration::from_millis(300);
 /// A subagent with nothing clear about its turn may be working when written to
 /// more recently than this.
 const RECENT_MS: u64 = 60_000;
@@ -44,6 +46,9 @@ const ENTRIES_MAX: usize = 20_000;
 const CACHE_MAX: usize = 4000;
 /// Where [`codex_tail`] looks first.
 const TAIL_NEAR: u64 = 64 * 1024;
+/// How long after a walk missed a Codex child no other walk is made: a device
+/// may name unknown ids at will.
+const MISS_MS: u64 = 2_000;
 /// Budgets one listing may spend: what a cold cache cannot read in one is
 /// read in the next, and remembered.
 const PASSES: usize = 8;
@@ -116,6 +121,8 @@ struct Cache {
     /// Where a Codex child was found, by (root, parent session, id): reading
     /// it again does not walk the date folders.
     children: HashMap<(PathBuf, String, String), PathBuf>,
+    /// Codex: when a whole walk last missed the child asked for.
+    missed_ms: u64,
     /// agy parents: when each sender's newest message arrived.
     heard: HashMap<PathBuf, (Stamp, HashMap<String, u64>)>,
 }
@@ -544,22 +551,30 @@ fn codex_child(
         }
         ctx.cache.children.remove(&key);
     }
-    let found = codex_children(ctx, root, parent, session)
-        .into_iter()
-        .find(|(f, _)| f.id == id);
-    let Some((file, _)) = found else {
-        // Out of budget: not looked at everywhere, so ask again.
-        return Err(if ctx.budget == 0 {
-            OpenErr::Io
-        } else {
-            OpenErr::Refused
-        });
-    };
-    if ctx.cache.children.len() >= CACHE_MAX {
-        ctx.cache.children.clear();
+    if ctx.now_ms.saturating_sub(ctx.cache.missed_ms) < MISS_MS {
+        return Err(OpenErr::Refused);
     }
-    ctx.cache.children.insert(key, file.path.clone());
-    Ok(file.path)
+    // Every child the walk saw is kept: one that was there is not refused.
+    let mut found = None;
+    for (file, _) in codex_children(ctx, root, parent, session) {
+        if file.id == id {
+            found = Some(file.path.clone());
+        }
+        if ctx.cache.children.len() >= CACHE_MAX {
+            ctx.cache.children.clear();
+        }
+        let key = (key.0.clone(), key.1.clone(), file.id);
+        ctx.cache.children.insert(key, file.path);
+    }
+    match found {
+        Some(path) => Ok(path),
+        // Out of budget: not looked at everywhere, so ask again.
+        None if ctx.budget == 0 => Err(OpenErr::Io),
+        None => {
+            ctx.cache.missed_ms = ctx.now_ms;
+            Err(OpenErr::Refused)
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -838,11 +853,29 @@ fn order(mut list: Vec<Subagent>) -> Vec<Subagent> {
 
 fn with_ctx<R>(cache: &Mutex<Cache>, f: impl FnOnce(&mut Ctx<'_>) -> R) -> R {
     let mut cache = cache.lock();
-    f(&mut Ctx {
-        cache: &mut cache,
+    f(&mut ctx_of(&mut cache))
+}
+
+/// [`with_ctx`], giving up (`Io`) after `wait`; `None` waits for as long as
+/// it takes.
+fn open_ctx<R>(
+    cache: &Mutex<Cache>,
+    wait: Option<Duration>,
+    f: impl FnOnce(&mut Ctx<'_>) -> R,
+) -> Result<R, OpenErr> {
+    let Some(wait) = wait else {
+        return Ok(with_ctx(cache, f));
+    };
+    let mut cache = cache.try_lock_for(wait).ok_or(OpenErr::Io)?;
+    Ok(f(&mut ctx_of(&mut cache)))
+}
+
+fn ctx_of(cache: &mut Cache) -> Ctx<'_> {
+    Ctx {
+        cache,
         budget: BUDGET,
         now_ms: ms(Ok(SystemTime::now())),
-    })
+    }
 }
 
 /// Above [`CACHE_MAX`], drop what the listing just made did not look at. A
@@ -891,12 +924,14 @@ pub fn list(
 
 /// Open the transcript of the subagent `sub` of the conversation `b` names,
 /// vetted like the conversation itself, with the session id it goes by. `sub`
-/// comes from the page: nothing is built from it before [`valid_id`].
+/// comes from the page or a device: nothing is built from it before
+/// [`valid_id`].
 pub(super) fn open_sub(
     b: &Binding<'_>,
     root: &Path,
     pane_cwd: &str,
     sub: &str,
+    wait: Option<Duration>,
     cached: &mut Option<PathBuf>,
 ) -> Result<(Opened, String), OpenErr> {
     if !valid_id(sub) {
@@ -918,15 +953,15 @@ pub(super) fn open_sub(
         }
         AgentKind::Codex => {
             let cache = cache_for(b.agent, root, b.session_id);
-            let path = with_ctx(&cache, |ctx| {
+            let path = open_ctx(&cache, wait, |ctx| {
                 codex_child(ctx, root, &parent.path, b.session_id, sub)
-            })?;
+            })??;
             (path, sub.to_string())
         }
         AgentKind::Agy => {
             let path = agy_transcript(root, sub);
             let cache = cache_for(b.agent, root, b.session_id);
-            with_ctx(&cache, |ctx| ctx.head(&path, 0, agy_head))
+            open_ctx(&cache, wait, |ctx| ctx.head(&path, 0, agy_head))?
                 .filter(|h| h.parent == b.session_id)
                 .ok_or(OpenErr::Refused)?;
             (path, sub.to_string())

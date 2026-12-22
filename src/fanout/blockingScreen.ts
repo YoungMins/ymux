@@ -3,6 +3,8 @@
 // paste or press Enter into one (owner decision: ymux never pre-accepts an
 // agent's trust dialog), so the ready gate stands down while this matches.
 
+import { POINTER_RULE } from "../terminal/logicalLines";
+
 /// `completion`: a command's completion list under the input row. Nothing may
 /// be pasted over it, but it is no question to the user.
 export type BlockKind = "trust" | "select" | "completion";
@@ -122,7 +124,8 @@ export function detectBlockingScreen(
   // text in the input line.
   const screen = scanned(lines);
   let live = screen.length;
-  const isInput = (r: string): boolean => INPUT.test(r) || (/^\s*[❯›]/.test(r) && mine([r]).length === 0);
+  const isInput = (r: string): boolean =>
+    INPUT.test(r) || POINTER_RULE.test(r) || (/^\s*[❯›]/.test(r) && mine([r]).length === 0);
   while (live > 0 && !isInput(screen[live - 1])) live--;
   if (mine(screen.slice(live)).some((r) => SELECT.test(r))) return "select";
   const last = rows.filter((r) => r.trim() !== "").slice(-FOOTER_ROWS)

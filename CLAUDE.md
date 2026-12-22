@@ -786,6 +786,9 @@ carry pictures the phone uploaded (`upload`) and, if the owner chose "Pictures
 and files", any file or video (`file`), and start (capability `prompt`)
 or stop (capability `respond`) a conversation between linked agents (`link`),
 and, if the owner switched it on, start the manager agent (`manager`, rule 21).
+It can also list the pane's models, subagents and slash commands (`models`,
+`subagents`, `commands`), change the model or effort (`set_model`) and, if the
+owner switched it on, start an agent in a bare terminal (`start_agent`).
 That is all: there is no op for raw keys, new or closed panes (the one
 exception is `manager`, which makes and closes the manager's own pane), creating,
 editing or deleting links, or reading files (the only file ops are
@@ -894,6 +897,35 @@ conversation names, see the Pictures bullet), and an unknown op is
   when the switch goes off, the capability drops or the device is removed
   (the engine cannot reach the page for that); it finishes, and the owner can
   stop it. App quit stops the MCP server and kills every PTY (`final_flush`).
+- **`models`, `subagents`, `commands` are page-answered reads** (`view`, `view`,
+  `prompt`; one shared budget of 4 a second per device, at most 2 waiting per device so
+  they cannot fill the slots a Stop needs, counted in the audit, timeouts too). The page answers because `agy models` can block for 20 s and
+  the link has one worker thread. With `share_chat` off, `subagents` is empty
+  without asking the page and `commands` holds built-ins only (`builtin_only`).
+  The user's own command names and descriptions do leave the PC, redacted and
+  clipped; a name redaction would change is dropped.
+- **`set_model` types the CLI's own `/model` or `/effort`, nothing else.**
+  Capability `prompt`; `agent`, `what`, `id`, `effort`. The page takes only values
+  from the list it LAST SERVED for that pane (`stale` otherwise; it never fetches
+  inside the op) and builds the text with `modelCommand.ts`, under the same guards
+  as the PC (rule 22). `busy` with under 3.5 s left, no Enter in the last 1.5 s.
+  Claude's "Switch model?" is `confirm` and never auto-answered. A withheld Enter
+  must not set `chatUnsent`: with `chat_ui` off nothing clears it and the pane's
+  prompts would stay blocked. In the page event the model id is `model` (`id` is
+  the request id). One individual audit line, without the model.
+- **`start_agent` starts Claude, Codex or agy in a bare terminal**, on the same
+  launch path and line as "Show as chat" (bypass flags, the pane's own folder and
+  account), only at a proven empty prompt. Capability `prompt`, fields `pane` and
+  `agent`, 6 a minute per device, one out per pane. Gated by
+  `Config::remote.allow_start_agent` (default false, backend-owned like
+  `allow_manager`); off, the ENGINE answers `off` and drops `terminals` and
+  `start` from `list` and `panes`. It changes no view, focus, workspace or size.
+- **`chat` with `sub` reads one subagent of the pane's own conversation**, vetted
+  by `subagents::open_sub` like the lead's file, always echoing `sub`. A phone
+  sends it only after `subagents` worked in this session: an older desktop ignores
+  the field and answers with the LEAD's conversation. `chat` items may carry
+  `plan` and `todos` (redacted, clipped, inside the page budget); diffs and tool
+  output never leave.
 - **The relay is not trusted, even to read.** Every body between a paired
   device and this desktop is sealed with that device's *link key* (AES-256-GCM,
   fresh random 96-bit nonce per message, the §1 additional-data strings,
@@ -1580,8 +1612,11 @@ With `Config.chat_ui` off (the default) the app behaves as before and saved
 - **One host.** It acts through the one memoised `WorkspaceManager.remoteHost()`
   (shared with the phone, so menu ids match) and `remoteOps`. Never send a key
   without a parsed menu.
-- **Local only.** `rich` transcript content (diffs, tool output, `tool.plan`)
-  never goes to the phone or the manager.
+- **Local only.** `rich` transcript content (diffs, tool output) never goes to
+  the phone or the manager. The phone gets a plan's text and the to-dos through
+  its own redacted path (rule 19).
+- **The phone shares the model, subagent and command code** of
+  `WorkspaceManager`; a change there changes both.
 - **A dialog is shown only when it is pending** (`remote/dialogState.ts`): the
   rows under the options are read as a paragraph, and after the dialog's own
   key hint only an input row or a working indicator ends it. CLI footers differ
@@ -1594,7 +1629,9 @@ With `Config.chat_ui` off (the default) the app behaves as before and saved
   `/effort`), only at a proven empty prompt (`terminal/inputDraft.ts`), never
   over a dialog, a draft or a running turn. Claude and agy save the choice as
   their default; Codex keeps it for the session.
-- **Stop right after a send** cancels it if Enter has not gone out. Our own
+- **Stop right after a send** cancels it if Enter has not gone out. After a Stop,
+  Claude 2.1.355 can redraw its box with `❯` in the last column of the upper rule
+  and the text on the next row; `inputBoxText` reads both shapes. Our own
   leftover text is cleared with ONE Ctrl+C (Claude, Codex); any other text in
   the box means "blocked". agy never gets a Ctrl+C.
 - **Starting an agent from a bare terminal** needs a shell that reports its
@@ -1614,18 +1651,18 @@ pnpm test              # Full suite: fmt + tsc + clippy + tests
 bash scripts/test.sh
 ```
 
-### Test count (Rust 1825 on Windows + frontend 2379)
+### Test count (Rust 1849 on Windows + frontend 2398)
 
-Measured 2026-12-22 on Windows with `cargo test --no-default-features --lib -p ymux`
-(1825 passed, 0 failed, 15 ignored), `cargo test -p ytheme -p ypath` and
+Measured 2026-12-23 on Windows with `cargo test --no-default-features --lib -p ymux`
+(1849 passed, 0 failed, 15 ignored), `cargo test -p ytheme -p ypath` and
 `npx vitest run`.
 
 | Crate | Tests | What they cover |
 |-------|-------|-----------------|
-| ymux_lib | 1825 pass + 15 ignored on Windows (without `desktop`) | Remote server link (`remote/`: frames and signed strings, P-256 keys + pairing proof, ECDH/HKDF link key and sealing, session authorisation, clip/redact, audit log, engine, conversation pictures (`image` op, `chat/pics.rs`), phone picture uploads (`upload` op, `upload.rs`, `upload_check.rs`), vectors copied from yMux-Server's `fixtures/`), Config model + TOML round-trip, PTY, OSC 7 (incl. `CwdChange` respelling dedupe), shell detect, macOS shell integration, updater, sysmonitor, git log/branch/worktree porcelain (non-ASCII + cross-source path comparison, real-git round-trip), filesystem + text-file commands (`fsx`, `fsops`, `textfile`: EOL/BOM round-trip), command guards (`ipc_guard`), resumable agent sessions (`agent_sessions.rs`, `agent_scan_disk.rs`: resume-argv building, selector stripping, transcript disk scan), agent registry (`agents.rs`), process-tree agent scan (`agent_scan.rs`), Claude Code http-hook settings merge + `y` migration (`agent_hooks.rs`), hook receiver auth/parsing/port choice + live listener (`hook_http.rs`) |
+| ymux_lib | 1849 pass + 15 ignored on Windows (without `desktop`) | Remote server link (`remote/`: frames and signed strings, P-256 keys + pairing proof, ECDH/HKDF link key and sealing, session authorisation, clip/redact, audit log, engine, conversation pictures (`image` op, `chat/pics.rs`), phone picture uploads (`upload` op, `upload.rs`, `upload_check.rs`), vectors copied from yMux-Server's `fixtures/`), Config model + TOML round-trip, PTY, OSC 7 (incl. `CwdChange` respelling dedupe), shell detect, macOS shell integration, updater, sysmonitor, git log/branch/worktree porcelain (non-ASCII + cross-source path comparison, real-git round-trip), filesystem + text-file commands (`fsx`, `fsops`, `textfile`: EOL/BOM round-trip), command guards (`ipc_guard`), resumable agent sessions (`agent_sessions.rs`, `agent_scan_disk.rs`: resume-argv building, selector stripping, transcript disk scan), agent registry (`agents.rs`), process-tree agent scan (`agent_scan.rs`), Claude Code http-hook settings merge + `y` migration (`agent_hooks.rs`), hook receiver auth/parsing/port choice + live listener (`hook_http.rs`) |
 | ytheme | 7 | Theme TOML round-trip, hex parsing, defaults |
 | ypath | 9 | NFC folding, drive/UNC/verbatim/WSL case rules, POSIX case sensitivity, backslash as a POSIX filename character |
-| _frontend_ | 2379 (184 files) | vitest: remote server page side (`src/remote/`, `RemoteSection`, `logicalLines`), layout tree, pane tabs, agent tree model, file dock (`cwdFollow`, `dockModel`), files pane models, editor models (EOL, close guard, drafts, keymap, headless CM6), git pane models (graph lanes, keys), bottom-anchored prompt, IME, pane status, workspace reorder, drop paths, viewport sync, scrollback, platform shortcut mapping, Settings shortcut list vs. main.ts's keydown handler (`shortcutList.test.ts`) |
+| _frontend_ | 2398 (184 files) | vitest: remote server page side (`src/remote/`, `RemoteSection`, `logicalLines`), layout tree, pane tabs, agent tree model, file dock (`cwdFollow`, `dockModel`), files pane models, editor models (EOL, close guard, drafts, keymap, headless CM6), git pane models (graph lanes, keys), bottom-anchored prompt, IME, pane status, workspace reorder, drop paths, viewport sync, scrollback, platform shortcut mapping, Settings shortcut list vs. main.ts's keydown handler (`shortcutList.test.ts`) |
 
 The 8 Windows-only `pty::osc7::tests` failures noted in earlier versions of
 this section no longer occur: the Windows run is clean.

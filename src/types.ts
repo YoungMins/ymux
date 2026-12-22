@@ -462,6 +462,9 @@ export interface RemoteStatus {
   /// A device with the prompt capability may start the manager agent; off by
   /// default (it runs with permission prompts off). Stopping always works.
   allow_manager: boolean;
+  /// A device with the prompt capability may start an agent in a bare terminal;
+  /// off by default (it runs with permission prompts off).
+  allow_start_agent: boolean;
   /// The server's version from its `ready` (display only, never stored); "" when
   /// the server sent none or the link is down.
   server_version: string;
@@ -495,7 +498,12 @@ export type RemoteOp =
   | "interrupt"
   | "prompt"
   | "link"
-  | "manager";
+  | "manager"
+  | "models"
+  | "set_model"
+  | "subagents"
+  | "commands"
+  | "start_agent";
 
 /// `manager://request` payload: one tool call from the manager agent. It is
 /// answered with `manager_reply({ id, data })`; `deadline_ms` is an epoch time.
@@ -532,6 +540,15 @@ export interface RemoteRequest {
   /// Epoch ms at which the backend answers the phone `timeout` and ignores a
   /// later reply: a `prompt` must not press Enter after it.
   deadline_ms?: number;
+  /// `set_model`: the agent the phone saw, what to change, the model and the
+  /// level ("" with `model` = none).
+  agent?: string;
+  what?: "model" | "effort";
+  model?: string;
+  effort?: string;
+  /// `commands`: the phone's language; `builtin_only` = sharing is off.
+  lang?: string;
+  builtin_only?: boolean;
 }
 
 /// The manager agent as the phone sees it. llowed is not here: the backend
@@ -543,6 +560,16 @@ export interface RemoteManagerState {
   agent: "claude" | "codex";
   /// Why a start failed (fixed words); "" unless ailed.
   error: "" | "tracking" | "agent_missing" | "workspace_limit" | "other";
+}
+
+/// A bare terminal as the protocol shows it (only while the owner lets a phone
+/// start agents).
+export interface RemoteTerminalPane {
+  pane: string;
+  ws: string;
+  title: string;
+  /// The shell is at an empty prompt.
+  free: boolean;
 }
 
 /// A pane as the protocol shows it (PROTOCOL.md 5.2).

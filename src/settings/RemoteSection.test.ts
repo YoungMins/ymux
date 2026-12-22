@@ -8,6 +8,7 @@ const pictures: boolean[] = [];
 const uploads: boolean[] = [];
 const fileFlags: boolean[] = [];
 const managerFlags: boolean[] = [];
+const startFlags: boolean[] = [];
 let status: RemoteStatus;
 
 vi.mock("../ipc/bridge", () => ({
@@ -22,10 +23,12 @@ vi.mock("../ipc/bridge", () => ({
       acceptImages: boolean;
       acceptFiles: boolean;
       allowManager: boolean;
+      allowStartAgent: boolean;
     }) => {
       calls.push(`configure:${c.serverUrl}`);
       fileFlags.push(c.acceptFiles);
       managerFlags.push(c.allowManager);
+      startFlags.push(c.allowStartAgent);
       shared.push(c.shareChat);
       pictures.push(c.shareImages);
       uploads.push(c.acceptImages);
@@ -65,6 +68,7 @@ function base(over: Partial<RemoteStatus> = {}): RemoteStatus {
     accept_images: false,
     accept_files: false,
     allow_manager: false,
+    allow_start_agent: false,
     server_version: "",
     devices: [],
     pairing: null,
@@ -83,6 +87,7 @@ describe("Settings -> Remote server", () => {
     uploads.length = 0;
     fileFlags.length = 0;
     managerFlags.length = 0;
+    startFlags.length = 0;
   });
 
   it("has one three-way choice for what a phone attaches: off by default, independent, applies at once", async () => {
@@ -137,6 +142,26 @@ describe("Settings -> Remote server", () => {
     expect(managerFlags).toEqual([true]);
     // The other switches keep sending their own values.
     expect(uploads).toEqual([false]);
+    stop();
+  });
+
+  it("has a switch for starting agents from a phone: off by default, warns, applies at once", async () => {
+    status = base();
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const stop = renderRemoteSection(host);
+    await tick();
+    const box = [...host.querySelectorAll("label")]
+      .find((l) => l.textContent === "Let a paired device start agents")
+      ?.querySelector("input") as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    expect(host.textContent).toMatch(/start Claude, Codex or Antigravity.*permission prompts turned off/);
+    box.checked = true;
+    box.dispatchEvent(new Event("change"));
+    await tick();
+    await tick();
+    expect(startFlags).toEqual([true]);
+    expect(managerFlags).toEqual([false]);
     stop();
   });
 

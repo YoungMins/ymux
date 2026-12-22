@@ -368,6 +368,7 @@ fn a_subagents_own_lines_show_only_when_asked_for() {
         "",
         "",
         None,
+        None,
         true,
         true,
         &mut None,
@@ -673,4 +674,118 @@ fn live_subagents() {
         items.len(),
         &items[..items.len().min(8)]
     );
+}
+
+#[test]
+fn a_device_reads_a_subagent_redacted_and_only_this_conversations() {
+    let c = Claude::new();
+    c.agent(
+        PARENT,
+        "a1",
+        json!({}),
+        &[
+            side("assistant", json!("key sk-ant-abcdefgh12345678"), None),
+            side(
+                "assistant",
+                json!([{"type": "tool_use", "id": "t", "name": "TodoWrite", "input": {"todos": [
+                    {"content": "use sk-ant-abcdefgh12345678", "status": "pending"}]}}]),
+                None,
+            ),
+        ],
+    );
+    c.agent(OTHER, "b1", json!({}), &[side("user", json!("go"), None)]);
+    let ask = |sub| {
+        chat::answer(
+            &c.binding(),
+            c.dir.path(),
+            "",
+            "",
+            None,
+            Some(sub),
+            true,
+            true,
+            &mut None,
+            &mut 0,
+        )
+        .unwrap()
+    };
+    let got = ask("a1");
+    assert_eq!(got["items"].as_array().unwrap().len(), 2, "{got}");
+    assert_eq!(got["items"][1]["todos"][0]["text"], "use [REDACTED]");
+    assert!(!got.to_string().contains("sk-ant"), "{got}");
+    for bad in ["b1", "nope", "../a1"] {
+        assert_eq!(ask(bad), chat::none(), "{bad}");
+    }
+    let linked = c
+        .dir
+        .path()
+        .join(format!("p/{PARENT}/subagents/agent-a1.jsonl"));
+    fs::hard_link(linked, c.dir.path().join("twin")).unwrap();
+    assert_eq!(ask("a1"), chat::none());
+}
+
+#[test]
+fn a_device_does_not_wait_out_a_listing_that_holds_the_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let day = dir.path().join("2026/12/15");
+    fs::create_dir_all(&day).unwrap();
+    fs::write(
+        day.join(format!("rollout-x-{PARENT}.jsonl")),
+        jsonl(&[json!({"type": "session_meta", "payload": {"id": PARENT, "cwd": "/w"}})]),
+    )
+    .unwrap();
+    let b = Binding {
+        agent: AgentKind::Codex,
+        session_id: PARENT,
+        record_cwd: "",
+        source: IdSource::Hook,
+    };
+    let cache = cache_for(AgentKind::Codex, dir.path(), PARENT);
+    let _held = cache.lock();
+    let got = chat::answer(
+        &b,
+        dir.path(),
+        "",
+        "",
+        None,
+        Some("c1"),
+        false,
+        true,
+        &mut None,
+        &mut 0,
+    );
+    // `internal`, not "no conversation".
+    assert_eq!(got, None);
+}
+
+#[test]
+fn unknown_codex_children_do_not_walk_again_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let day = dir.path().join("2026/12/15");
+    fs::create_dir_all(&day).unwrap();
+    let write = |id: &str, parent: &str| {
+        let mut meta = json!({"type": "session_meta", "payload": {"id": id, "cwd": "/w"}});
+        if !parent.is_empty() {
+            meta["payload"]["source"] =
+                json!({"subagent": {"thread_spawn": {"parent_thread_id": parent}}});
+        }
+        fs::write(day.join(format!("rollout-x-{id}.jsonl")), jsonl(&[meta])).unwrap();
+    };
+    write(PARENT, "");
+    let b = Binding {
+        agent: AgentKind::Codex,
+        session_id: PARENT,
+        record_cwd: "",
+        source: IdSource::Hook,
+    };
+    let page = |sub| rich::page(&b, dir.path(), "", "", None, Some(sub), &mut None);
+    let before = WALKS.with(|w| w.get());
+    for id in ["n1", "n2", "n1"] {
+        assert_eq!(page(id), json!({"state": "unbound"}));
+    }
+    assert_eq!(WALKS.with(|w| w.get()), before + 1);
+    // One made right after a miss opens a few seconds later.
+    write("n1", PARENT);
+    std::thread::sleep(std::time::Duration::from_millis(2_100));
+    assert_eq!(page("n1")["state"], "ok");
 }

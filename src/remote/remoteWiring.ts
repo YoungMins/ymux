@@ -26,13 +26,19 @@ export function startRemote(manager: WorkspaceManager): () => void {
   let status: RemoteStatus | null = null;
 
   const publisher = createPublisher({
-    compute: () => ({ panes: buildPaneList(host.listInput()), manager: host.managerState() }),
-    send: (p) => remoteApi.publishPanes(p.panes, p.manager),
+    compute: () => ({
+      panes: buildPaneList(host.listInput()),
+      manager: host.managerState(),
+      // Only while the owner lets a phone start agents (the backend decides too).
+      extra: status?.allow_start_agent ? { terminals: host.terminals(), start: host.startable() } : undefined,
+    }),
+    send: (p) => remoteApi.publishPanes(p.panes, p.manager, p.extra),
     active: () => shouldPublish(status?.state),
   });
 
   const refresh = async (): Promise<void> => {
     const before = status?.state;
+    const starting = status?.allow_start_agent;
     try {
       status = await remoteApi.status();
     } catch {
@@ -40,6 +46,7 @@ export function startRemote(manager: WorkspaceManager): () => void {
     }
     // A fresh connection has not seen the list yet.
     if (shouldPublish(status?.state) && before !== status?.state) publisher.invalidate();
+    else if (starting !== status?.allow_start_agent) publisher.poke();
   };
 
   // Panes that are gone lose their menu ids. (The agent's raw status

@@ -4,6 +4,7 @@
 // debounce that keeps one odd frame from flipping a pane's status.
 
 import { STRONG } from "../fanout/blockingScreen";
+import { POINTER_RULE } from "../terminal/logicalLines";
 import { findMenu } from "../terminal/menuDetect";
 
 /// Rows from the bottom a dialog's last option must be in (a wrapped menu may
@@ -55,7 +56,7 @@ function under(after: readonly string[]): { over: boolean; hint: boolean; other:
     paragraph = [];
   };
   for (const row of after) {
-    if (INPUT_ROW.test(row) && !BUTTON.test(unframe(row))) out.over = true;
+    if ((INPUT_ROW.test(row) && !BUTTON.test(unframe(row))) || POINTER_RULE.test(row)) out.over = true;
     const text = unframe(row);
     if (text === "" || isRule(text)) close();
     else paragraph.push(row);

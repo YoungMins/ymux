@@ -48,6 +48,8 @@ fn text_item(text: &str) -> Item {
         link: Link::None,
         named: Vec::new(),
         extra: None,
+        plan: String::new(),
+        todos: Vec::new(),
     }
 }
 

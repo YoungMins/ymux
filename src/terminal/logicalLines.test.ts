@@ -30,3 +30,11 @@ describe("logicalLines", () => {
     expect(logicalLines([row("tail of a line", true), row("fresh")])).toEqual(["tail of a line", "fresh"]);
   });
 });
+
+describe("logicalLines and a rule row", () => {
+  it("never joins the row after a rule to it", () => {
+    const rule = "─".repeat(30);
+    const rows = [row(rule + "❯"), row("  Write a story", true), row(rule + " x"), row("status", true)];
+    expect(logicalLines(rows)).toEqual([rule + "❯", "  Write a story", rule + " x", "status"]);
+  });
+});

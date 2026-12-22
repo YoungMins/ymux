@@ -797,8 +797,13 @@ pub fn transcript_lookup(
                 }
                 budget -= 1;
                 let path = entry.path().join(&file_name);
-                if is_file_at(&path)? {
-                    return Ok(Some(path));
+                match is_file_at(&path) {
+                    Ok(true) => return Ok(Some(path)),
+                    Ok(false) => {}
+                    // A stray file among the project folders: Unix says
+                    // ENOTDIR (Windows: not found).
+                    Err(_) if entry.path().is_file() => {}
+                    Err(e) => return Err(e),
                 }
             }
             Ok(None)
@@ -2163,5 +2168,13 @@ mod tests {
         let times = [ts, ts];
         let ok = unsafe { futimens(file.as_raw_fd(), times.as_ptr()) };
         assert_eq!(ok, 0, "futimens failed");
+    }
+
+    #[test]
+    fn a_stray_file_among_the_project_folders_is_not_a_read_error() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("stray"), "x").unwrap();
+        let found = transcript_lookup(AgentKind::Claude, dir.path(), "abc", "", 100);
+        assert!(matches!(found, Ok(None)), "{found:?}");
     }
 }

@@ -56,6 +56,8 @@ pub enum Out {
         pane: String,
         conv: String,
         pos: Option<proto::ChatPos>,
+        /// Read this subagent's own conversation instead of the pane's.
+        sub: Option<String>,
         /// May the reader read big transcript lines for this command (the
         /// device is inside its work budget)?
         big: bool,
@@ -183,6 +185,10 @@ struct InFlight {
     link_stop: bool,
     /// A `manager` command's action (its page answers are checked per action).
     manager: Option<ManagerAction>,
+    /// The subagent a `chat` named: echoed on its reply.
+    sub: Option<String>,
+    /// A `commands` asked while conversation sharing was off.
+    builtin_only: bool,
 }
 
 impl InFlight {
@@ -235,6 +241,13 @@ pub struct Engine {
     /// page published: kept so a change of the switch can be pushed.
     last_panes: Option<Vec<Pane>>,
     last_manager: Option<Value>,
+    /// May a device start an agent in a bare terminal? As `allow_manager`.
+    allow_start_agent: bool,
+    /// The last `terminals` / `start` the page published (rebuilt), kept
+    /// while the switch is off so switching on can push them.
+    last_start: Value,
+    /// device id -> times of its accepted `start_agent` commands.
+    start_times: HashMap<String, Vec<u64>>,
     /// May a device with the `prompt` capability upload pictures for a prompt?
     /// Off until the owner switches it on.
     accept_images: bool,
@@ -252,6 +265,8 @@ pub struct Engine {
     chat_times: HashMap<String, Vec<u64>>,
     /// Same for `image` commands.
     image_times: HashMap<String, Vec<u64>>,
+    /// Same for `models`, `subagents` and `commands` (one budget).
+    read_times: HashMap<String, Vec<u64>>,
     /// Big-line bytes read on behalf of each device (`chat` + `image`).
     work: WorkBudget,
     /// The server's version from its `ready`; empty when absent or invalid.
@@ -264,6 +279,12 @@ pub struct Engine {
 pub const CHAT_PER_SECOND: usize = 5;
 /// Most `image` commands one device may have accepted within a second.
 pub const IMAGE_PER_SECOND: usize = 12;
+/// Most `models`, `subagents` and `commands` together, per device per second.
+pub const READ_PER_SECOND: usize = 4;
+/// Most of those one device may have waiting on the app at once.
+const READS_IN_FLIGHT: usize = 2;
+/// Most `start_agent` commands accepted from one device within a minute.
+pub const STARTS_PER_MINUTE: usize = 6;
 
 /// The window over which a device's big-line reads are added up, and how many
 /// bytes of them one device may cause within it (`chat` and `image` cache
@@ -274,6 +295,24 @@ pub const IMAGE_PER_SECOND: usize = 12;
 /// re-reads 22 MiB lines in a loop is limited.
 pub const WORK_WINDOW_MS: u64 = 10_000;
 pub const WORK_MAX_BYTES: u64 = 512 * 1024 * 1024;
+
+/// The page-answered reads a phone repeats.
+fn is_counted_read(op: Op) -> bool {
+    matches!(op, Op::Models | Op::Subagents | Op::Commands)
+}
+
+/// Ops a device can repeat at will: audited as counts, failures too.
+fn is_polled(op: Op) -> bool {
+    matches!(op, Op::Chat | Op::Image) || is_counted_read(op)
+}
+
+/// `body` with the `sub` a chat named: the phone drops a reply without it.
+fn with_sub(mut body: Value, sub: Option<&str>) -> Value {
+    if let (Some(sub), Some(o)) = (sub, body.as_object_mut()) {
+        o.insert("sub".into(), Value::String(sub.to_string()));
+    }
+    body
+}
 
 /// Big-line bytes read for each device, over a rolling [`WORK_WINDOW_MS`].
 #[derive(Debug, Default)]
@@ -384,6 +423,9 @@ impl Engine {
             allow_manager: false,
             last_panes: None,
             last_manager: None,
+            allow_start_agent: false,
+            last_start: Value::Null,
+            start_times: HashMap::new(),
             accept_images: false,
             uploads: Uploads::default(),
             upload_times: HashMap::new(),
@@ -391,6 +433,7 @@ impl Engine {
             file_uploads: FileUploads::default(),
             chat_times: HashMap::new(),
             image_times: HashMap::new(),
+            read_times: HashMap::new(),
             work: WorkBudget::default(),
             server_version: String::new(),
             out: Vec::new(),
@@ -426,6 +469,16 @@ impl Engine {
     /// off answers `{"result":"gone"}` without reading anything.
     pub fn set_share_images(&mut self, on: bool) {
         self.share_images = on;
+    }
+
+    /// Whether a device may start an agent in a bare terminal (`start_agent`);
+    /// off answers `off` without asking the page, and `terminals` / `start`
+    /// leave `list` and `panes`.
+    pub fn set_allow_start_agent(&mut self, on: bool) {
+        if self.allow_start_agent != on {
+            self.allow_start_agent = on;
+            self.set_throttle();
+        }
     }
 
     /// Whether a device may start the manager agent (`manager` / `start`);
@@ -522,6 +575,8 @@ impl Engine {
             self.sig_budget.windows.remove(&id);
             self.chat_times.remove(&id);
             self.image_times.remove(&id);
+            self.read_times.remove(&id);
+            self.start_times.remove(&id);
             self.work.by_device.remove(&id);
             self.drop_device_uploads(&id);
         }
@@ -1080,6 +1135,14 @@ impl Engine {
                     self.emit(device_id, &body, Stamp::Session);
                     return;
                 }
+                // Starting agents is the owner's switch, decided here too.
+                if matches!(request, Request::StartAgent { .. }) && !self.allow_start_agent {
+                    self.agg
+                        .note_op(now, device_id, Op::StartAgent.as_str(), "off");
+                    let body = proto::reply_ok(re, json!({"result": "off"}));
+                    self.emit(device_id, &body, Stamp::Session);
+                    return;
+                }
                 if let Some(text) = typed {
                     if clip::starts_with_bang(text) {
                         self.reject_note(now, device_id, "refused");
@@ -1124,12 +1187,71 @@ impl Engine {
                     self.emit(device_id, &body, Stamp::Session);
                     return;
                 }
+                // The page-answered reads share one budget, checked like a
+                // chat's.
+                let is_read = is_counted_read(request.op());
+                if is_read && !rate_room(&mut self.read_times, now, device_id, READ_PER_SECOND) {
+                    self.reject_note(now, device_id, Code::Busy.as_str());
+                    self.fail(device_id, re, Code::Busy);
+                    return;
+                }
+                // A slow disk must not let one device hold every waiting slot.
+                let held = |f: &InFlight| f.device_id == device_id && is_counted_read(f.op);
+                if is_read && self.inflight.values().filter(|f| held(f)).count() >= READS_IN_FLIGHT
+                {
+                    self.reject_note(now, device_id, Code::Busy.as_str());
+                    self.fail(device_id, re, Code::Busy);
+                    return;
+                }
+                // Subagent names and tasks come from the conversation: with
+                // sharing off the page is not asked.
+                if matches!(request, Request::Subagents { .. }) && !self.share_chat {
+                    rate_take(&mut self.read_times, now, device_id);
+                    self.agg
+                        .note_op(now, device_id, Op::Subagents.as_str(), "ok");
+                    let body = proto::reply_ok(re, json!({"agents": []}));
+                    self.emit(device_id, &body, Stamp::Session);
+                    return;
+                }
+                // One model change at a time per pane: two would type into
+                // each other.
+                if let Request::SetModel { pane, .. } = &request {
+                    if self
+                        .inflight
+                        .values()
+                        .any(|f| f.op == Op::SetModel && f.pane == *pane)
+                    {
+                        self.agg
+                            .note_op(now, device_id, Op::SetModel.as_str(), "busy");
+                        let body = proto::reply_ok(re, json!({"result": "busy"}));
+                        self.emit(device_id, &body, Stamp::Session);
+                        return;
+                    }
+                }
+                // One start per pane at a time, and a few a minute per device.
+                if let Request::StartAgent { pane, .. } = &request {
+                    let recent = self.start_times.entry(device_id.to_string()).or_default();
+                    recent.retain(|t| now.saturating_sub(*t) < 60_000);
+                    let spent = recent.len() >= STARTS_PER_MINUTE;
+                    if spent
+                        || self
+                            .inflight
+                            .values()
+                            .any(|f| f.op == Op::StartAgent && f.pane == *pane)
+                    {
+                        self.agg
+                            .note_op(now, device_id, Op::StartAgent.as_str(), "busy");
+                        let body = proto::reply_ok(re, json!({"result": "busy"}));
+                        self.emit(device_id, &body, Stamp::Session);
+                        return;
+                    }
+                }
                 // The owner can switch conversation sharing off: nothing is
                 // read, and the answer is the same as "no conversation".
-                if is_chat && !self.share_chat {
+                if let (Request::Chat { sub, .. }, false) = (&request, self.share_chat) {
                     self.chat_rate_take(now, device_id);
                     self.agg.note_op(now, device_id, Op::Chat.as_str(), "ok");
-                    let body = proto::reply_ok(re, json!({"conv": ""}));
+                    let body = proto::reply_ok(re, with_sub(json!({"conv": ""}), sub.as_deref()));
                     self.emit(device_id, &body, Stamp::Session);
                     return;
                 }
@@ -1194,6 +1316,13 @@ impl Engine {
                 if is_image {
                     self.image_rate_take(now, device_id);
                 }
+                if is_read {
+                    rate_take(&mut self.read_times, now, device_id);
+                }
+                if matches!(request, Request::StartAgent { .. }) {
+                    rate_take(&mut self.start_times, now, device_id);
+                }
+                let builtin_only = matches!(request, Request::Commands { .. }) && !self.share_chat;
                 let id = self.next_id;
                 self.next_id += 1;
                 let deadline = now.saturating_add(REPLY_TIMEOUT_MS);
@@ -1221,16 +1350,28 @@ impl Engine {
                             Request::Manager { action } => Some(action),
                             _ => None,
                         },
+                        sub: match &request {
+                            Request::Chat { sub, .. } => sub.clone(),
+                            _ => None,
+                        },
+                        builtin_only,
                     },
                 );
                 // A conversation is read by the desktop itself; the page is
                 // never asked (and never told).
-                if let Request::Chat { pane, conv, pos } = request {
+                if let Request::Chat {
+                    pane,
+                    conv,
+                    pos,
+                    sub,
+                } = request
+                {
                     self.push(Out::Chat {
                         id,
                         pane,
                         conv,
                         pos,
+                        sub,
                         big,
                     });
                     return;
@@ -1257,6 +1398,10 @@ impl Engine {
                 let mut payload = request.event(id);
                 if let Some(o) = payload.as_object_mut() {
                     o.insert("deadline_ms".into(), Value::from(deadline));
+                    // Sharing off: the page reads none of the user's own.
+                    if builtin_only {
+                        o.insert("builtin_only".into(), Value::Bool(true));
+                    }
                     // A prompt with pictures or files is typed, never queued:
                     // the page gets the real paths of the saved files.
                     if !image_paths.is_empty() || !file_paths.is_empty() {
@@ -1347,6 +1492,8 @@ impl Engine {
                         files: Vec::new(),
                         link_stop: false,
                         manager: None,
+                        sub: None,
+                        builtin_only: false,
                     },
                 );
                 self.push(Out::Upload {
@@ -1469,6 +1616,8 @@ impl Engine {
                         files: Vec::new(),
                         link_stop: false,
                         manager: None,
+                        sub: None,
+                        builtin_only: false,
                     },
                 );
                 self.push(Out::FileFinish {
@@ -1834,12 +1983,17 @@ impl Engine {
         } else if let Some(action) = f.manager {
             clip::manager_reply(action, data)
         } else if f.op == Op::List {
-            clip::list_reply(data, self.allow_manager)
+            clip::list_reply(data, self.allow_manager, self.allow_start_agent)
+        } else if f.op == Op::Commands {
+            // The switch may have moved while the page was answering.
+            clip::commands_reply(data, f.builtin_only || !self.share_chat)
+        } else if f.op == Op::Subagents && !self.share_chat {
+            Some(json!({"agents": []}))
         } else {
             clip::reply_data(f.op, data)
         };
         let (body, code) = match checked {
-            Some(d) => (proto::reply_ok(f.re, d), "ok"),
+            Some(d) => (proto::reply_ok(f.re, with_sub(d, f.sub.as_deref())), "ok"),
             None => (proto::reply_err(f.re, Code::Internal), "internal"),
         };
         // A prompt's pictures: usable again when the prompt did not reach the
@@ -1856,14 +2010,9 @@ impl Engine {
         // A polling phone repeats `peek` every couple of seconds: accepted
         // reads are one line per device, op and minute with a count. A write
         // keeps a line of its own: that is what an audit is for.
-        if code == "ok"
-            && matches!(
-                f.op,
-                proto::Op::List | proto::Op::Peek | proto::Op::Chat | proto::Op::Image
-            )
-        {
+        if code == "ok" && (matches!(f.op, Op::List | Op::Peek) || is_polled(f.op)) {
             self.agg.note_op(now, &f.device_id, f.op.as_str(), "ok");
-        } else if matches!(f.op, proto::Op::Chat | proto::Op::Image) {
+        } else if is_polled(f.op) {
             // A device can poll `chat` and fetch pictures at will: failures
             // are counted too, not one line each.
             self.agg.note_op(now, &f.device_id, f.op.as_str(), code);
@@ -1894,13 +2043,19 @@ impl Engine {
         for id in late {
             if let Some(f) = self.inflight.remove(&id) {
                 self.settle_inflight_uploads(&f, true);
-                self.audit(
-                    now,
-                    &f.device_id,
-                    f.audit_op(),
-                    &f.pane,
-                    Code::Timeout.as_str(),
-                );
+                // A phone repeats these reads: their timeouts are counted.
+                if is_counted_read(f.op) {
+                    self.agg
+                        .note_op(now, &f.device_id, f.op.as_str(), Code::Timeout.as_str());
+                } else {
+                    self.audit(
+                        now,
+                        &f.device_id,
+                        f.audit_op(),
+                        &f.pane,
+                        Code::Timeout.as_str(),
+                    );
+                }
                 let body = proto::reply_err(f.re, Code::Timeout);
                 self.reply_in_session(&f, &body, now);
             }
@@ -1923,10 +2078,9 @@ impl Engine {
         let Ok(mut pushed) = serde_json::from_str::<Value>(&list) else {
             return;
         };
-        let mut body = json!({"k": "panes", "panes": pushed["panes"].take()});
-        if let Some(m) = pushed.get_mut("manager") {
-            body["manager"] = m.take();
-        }
+        // `panes`, and `manager` / `terminals` / `start` beside it.
+        let mut body = pushed.take();
+        body["k"] = json!("panes");
         for id in self.sessions.device_ids() {
             self.emit(&id, &body, Stamp::Session);
         }
@@ -1955,6 +2109,7 @@ impl Engine {
         // unusable one is dropped, as the contract says).
         self.last_manager = v.get("manager").and_then(|m| clip::manager_state(m, false));
         self.last_panes = Some(list);
+        self.last_start = clip::start_extra(v);
         self.set_throttle();
         self.flush_panes(now);
     }
@@ -1970,6 +2125,11 @@ impl Engine {
             let mut m = m.clone();
             m["allowed"] = Value::Bool(self.allow_manager);
             pushed["manager"] = m;
+        }
+        if let (true, Some(extra)) = (self.allow_start_agent, self.last_start.as_object()) {
+            for (k, v) in extra {
+                pushed[k] = v.clone();
+            }
         }
         self.throttle.set(pushed.to_string());
     }
@@ -2687,6 +2847,7 @@ mod tests {
         );
         let id = chat_id(&out);
         assert!(out.contains(&Out::Chat {
+            sub: None,
             id,
             pane: PANE.into(),
             conv: "abc".into(),
@@ -6360,5 +6521,265 @@ mod tests {
         let out = r.e.drain();
         assert_eq!(data_of(&mut r, &out)["result"], "gone");
         assert_eq!(r.e.file_uploads.stage_count(), 0);
+    }
+
+    // ------------------------------------------------------ phone parity ops
+
+    fn set_model_cmd(pane: &str) -> Value {
+        json!({"op":"set_model","pane":pane,"agent":"claude","what":"model",
+               "id":"opus","effort":""})
+    }
+
+    #[test]
+    fn each_new_op_needs_its_capability() {
+        let cases = [
+            (json!({"op":"models","pane":PANE}), Cap::View),
+            (json!({"op":"subagents","pane":PANE}), Cap::View),
+            (set_model_cmd(PANE), Cap::Prompt),
+            (
+                json!({"op":"commands","pane":PANE,"lang":"ko"}),
+                Cap::Prompt,
+            ),
+        ];
+        for (cmd, needs) in cases {
+            for cap in [Cap::View, Cap::Respond, Cap::Prompt] {
+                let mut r = Rig::new(cap.as_str());
+                let out = r.cmd(cmd.clone(), NOW);
+                assert_eq!(has_request(&out), cap >= needs, "{cmd} {}", cap.as_str());
+                if cap < needs {
+                    assert_eq!(r.reply(&out)["code"], "forbidden");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn set_model_event_keeps_both_ids_and_its_audit_line_has_no_model() {
+        let mut r = Rig::new("prompt");
+        let out = r.cmd(set_model_cmd(PANE), NOW);
+        let payload = out
+            .iter()
+            .find_map(|o| match o {
+                Out::Request { payload, .. } => Some(payload.clone()),
+                _ => None,
+            })
+            .unwrap();
+        let id = request_id(&out);
+        assert_eq!(
+            payload,
+            json!({"id": id, "op": "set_model", "pane": PANE, "agent": "claude",
+                   "what": "model", "model": "opus", "effort": "",
+                   "deadline_ms": NOW + 5000})
+        );
+        // A second one for the same pane does not reach the page.
+        let second = r.cmd(set_model_cmd(PANE), NOW);
+        assert!(!has_request(&second));
+        assert_eq!(r.reply(&second)["data"], json!({"result": "busy"}));
+        r.e.frontend_reply(id, &json!({"result": "confirm"}), NOW);
+        let out = r.e.drain();
+        assert_eq!(r.reply(&out)["data"], json!({"result": "confirm"}));
+        let lines = audits(&out);
+        assert_eq!(lines.len(), 1);
+        assert_eq!((lines[0].op, lines[0].code), ("set_model", "ok"));
+        assert!(!format!("{lines:?}").contains("opus"));
+        assert!(has_request(&r.cmd(set_model_cmd(PANE), NOW)));
+    }
+
+    #[test]
+    fn models_subagents_and_commands_share_four_a_second() {
+        let mut r = Rig::new("prompt");
+        let cmds = [
+            json!({"op":"models","pane":PANE}),
+            json!({"op":"subagents","pane":PANE}),
+            json!({"op":"commands","pane":PANE,"lang":"en"}),
+            json!({"op":"models","pane":PANE}),
+        ];
+        for c in cmds {
+            let out = r.cmd(c, NOW);
+            r.e.frontend_reply(request_id(&out), &json!({}), NOW);
+            r.e.drain();
+        }
+        let out = r.cmd(json!({"op":"subagents","pane":PANE}), NOW);
+        assert!(!has_request(&out));
+        assert_eq!(r.reply(&out)["code"], "busy");
+        assert!(has_request(
+            &r.cmd(json!({"op":"models","pane":PANE}), NOW + 1001)
+        ));
+    }
+
+    #[test]
+    fn accepted_reads_and_their_timeouts_are_counted_not_logged_one_by_one() {
+        let mut r = Rig::new("prompt");
+        let out = r.cmd(json!({"op":"models","pane":PANE}), NOW);
+        r.e.frontend_reply(request_id(&out), &json!({"agent":"agy","models":[]}), NOW);
+        assert!(audits(&r.e.drain()).is_empty());
+        r.cmd(json!({"op":"subagents","pane":PANE}), NOW);
+        r.cmd(json!({"op":"commands","pane":PANE,"lang":"en"}), NOW);
+        r.e.tick(NOW + 5_001);
+        assert!(audits(&r.e.drain()).is_empty());
+        r.e.tick(NOW + 70_000);
+        let lines = audits(&r.e.drain());
+        assert_eq!(lines.iter().filter(|l| l.code == "timeout").count(), 2);
+        assert!(lines.iter().any(|l| l.op == "models" && l.code == "ok"));
+    }
+
+    #[test]
+    fn with_sharing_off_subagents_and_own_commands_stay_here() {
+        let mut r = Rig::new("prompt");
+        r.e.set_share_chat(false);
+        let out = r.cmd(json!({"op":"subagents","pane":PANE}), NOW);
+        assert!(!has_request(&out));
+        assert_eq!(r.reply(&out)["data"], json!({"agents": []}));
+        let out = r.cmd(json!({"op":"chat","pane":PANE,"sub":"a1"}), NOW);
+        assert_eq!(r.reply(&out)["data"], json!({"conv": "", "sub": "a1"}));
+        // models is still the page's.
+        assert!(has_request(&r.cmd(json!({"op":"models","pane":PANE}), NOW)));
+
+        let page = json!({"more": false, "commands": [
+            {"name":"/clear","args":"","desc":"d","source":"builtin"},
+            {"name":"/mine","args":"","desc":"d","source":"user"}]});
+        // Off at the request, then on; and on at the request, then off.
+        for (at_request, at_reply) in [(false, true), (true, false), (false, false)] {
+            let mut r = Rig::new("prompt");
+            r.e.set_share_chat(at_request);
+            let out = r.cmd(json!({"op":"commands","pane":PANE,"lang":"en"}), NOW);
+            let flag = out.iter().any(
+                |o| matches!(o, Out::Request { payload, .. } if payload["builtin_only"] == true),
+            );
+            assert_eq!(flag, !at_request);
+            r.e.set_share_chat(at_reply);
+            r.e.frontend_reply(request_id(&out), &page, NOW);
+            let out = r.e.drain();
+            let data = r.reply(&out)["data"].clone();
+            assert_eq!(data["commands"].as_array().unwrap().len(), 1, "{data}");
+            assert_eq!(data["commands"][0]["name"], "/clear");
+        }
+        // Switched off while the page was listing subagents.
+        let mut r = Rig::new("view");
+        let out = r.cmd(json!({"op":"subagents","pane":PANE}), NOW);
+        r.e.set_share_chat(false);
+        r.e.frontend_reply(
+            request_id(&out),
+            &json!({"agents":[{"id":"a1","status":"done","task":"t"}]}),
+            NOW,
+        );
+        let out = r.e.drain();
+        assert_eq!(r.reply(&out)["data"], json!({"agents": []}));
+    }
+
+    #[test]
+    fn a_sub_chat_reaches_the_reader_and_is_always_echoed() {
+        for reply in [
+            json!({"conv": ""}),
+            json!({"conv":"c","agent":"claude","items":[],"start":0,"end":0,
+                   "older":false,"newer":false,"sub":"other"}),
+        ] {
+            let mut r = Rig::new("view");
+            let out = r.cmd(json!({"op":"chat","pane":PANE,"sub":"a1b2c3"}), NOW);
+            assert!(out
+                .iter()
+                .any(|o| matches!(o, Out::Chat { sub: Some(s), .. } if s == "a1b2c3")));
+            r.e.chat_reply(chat_id(&out), &reply, NOW);
+            let out = r.e.drain();
+            assert_eq!(r.reply(&out)["data"]["sub"], "a1b2c3");
+        }
+        // No `sub`, no key.
+        let mut r = Rig::new("view");
+        let out = r.cmd(json!({"op":"chat","pane":PANE}), NOW);
+        r.e.chat_reply(chat_id(&out), &json!({"conv": ""}), NOW);
+        let out = r.e.drain();
+        assert_eq!(r.reply(&out)["data"], json!({"conv": ""}));
+    }
+
+    fn start_cmd() -> Value {
+        json!({"op":"start_agent","pane":PANE,"agent":"codex"})
+    }
+
+    #[test]
+    fn start_agent_is_off_in_rust_and_needs_prompt() {
+        let mut r = Rig::new("prompt");
+        let out = r.cmd(start_cmd(), NOW);
+        assert!(!has_request(&out));
+        assert_eq!(r.reply(&out)["data"], json!({"result": "off"}));
+        for cap in ["view", "respond"] {
+            let mut r = Rig::new(cap);
+            r.e.set_allow_start_agent(true);
+            let out = r.cmd(start_cmd(), NOW);
+            assert!(!has_request(&out));
+            assert_eq!(r.reply(&out)["code"], "forbidden");
+        }
+    }
+
+    #[test]
+    fn start_agent_is_one_per_pane_six_a_minute_and_logged_one_by_one() {
+        let mut r = Rig::new("prompt");
+        r.e.set_allow_start_agent(true);
+        let out = r.cmd(start_cmd(), NOW);
+        let id = request_id(&out);
+        assert!(out.iter().any(|o| matches!(o, Out::Request { payload, .. }
+            if payload["agent"] == "codex" && payload["deadline_ms"] == NOW + 5000)));
+        let again = r.cmd(start_cmd(), NOW);
+        assert!(!has_request(&again));
+        assert_eq!(r.reply(&again)["data"], json!({"result": "busy"}));
+        r.e.frontend_reply(id, &json!({"result": "sent"}), NOW);
+        let out = r.e.drain();
+        assert_eq!(r.reply(&out)["data"], json!({"result": "sent"}));
+        let lines = audits(&out);
+        assert_eq!((lines.len(), lines[0].op), (1, "start_agent"));
+        for i in 0..5 {
+            let out = r.cmd(start_cmd(), NOW + i);
+            r.e.frontend_reply(request_id(&out), &json!({"result": "busy"}), NOW + i);
+            r.e.drain();
+        }
+        assert!(!has_request(&r.cmd(start_cmd(), NOW + 10)));
+        assert!(has_request(&r.cmd(start_cmd(), NOW + 60_001)));
+    }
+
+    #[test]
+    fn terminals_are_pushed_and_listed_only_while_the_switch_is_on() {
+        let page = json!({"panes": [], "start": ["claude"],
+            "terminals": [{"pane": PANE, "ws": "w", "title": "t", "free": true}]});
+        let mut r = Rig::new("view");
+        let push = |r: &mut Rig, at: u64| {
+            r.e.tick(at);
+            let out = r.e.drain();
+            r.opened(&out).into_iter().find(|b| b["k"] == "panes")
+        };
+        r.e.publish_panes(&page, NOW);
+        let first = r.e.drain();
+        let off = r.opened(&first);
+        assert!(off
+            .iter()
+            .all(|b| b.get("terminals").is_none() && b.get("start").is_none()));
+        // Switching on pushes what the page last sent.
+        r.e.set_allow_start_agent(true);
+        let on = push(&mut r, NOW + 60_000).expect("a push");
+        assert_eq!(on["start"], json!(["claude"]));
+        assert_eq!(on["terminals"][0]["free"], true);
+        let out = r.cmd(json!({"op":"list"}), NOW + 60_000);
+        r.e.frontend_reply(request_id(&out), &page, NOW + 60_000);
+        let out = r.e.drain();
+        assert_eq!(r.opened(&out)[0]["data"]["start"], json!(["claude"]));
+        r.e.set_allow_start_agent(false);
+        let gone = push(&mut r, NOW + 120_000).expect("a push");
+        assert!(gone.get("terminals").is_none() && gone.get("start").is_none());
+    }
+
+    #[test]
+    fn one_device_holds_two_page_reads_at_most() {
+        let mut r = Rig::new("prompt");
+        let models = json!({"op":"models","pane":PANE});
+        let first = request_id(&r.cmd(models.clone(), NOW));
+        assert!(has_request(
+            &r.cmd(json!({"op":"subagents","pane":PANE}), NOW)
+        ));
+        let out = r.cmd(models.clone(), NOW + 1001);
+        assert!(!has_request(&out));
+        assert_eq!(r.reply(&out)["code"], "busy");
+        // Other commands still go through, and a reply frees the place.
+        assert!(has_request(&r.cmd(json!({"op":"list"}), NOW + 1001)));
+        r.e.frontend_reply(first, &json!({}), NOW + 1001);
+        r.e.drain();
+        assert!(has_request(&r.cmd(models, NOW + 1002)));
     }
 }

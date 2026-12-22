@@ -416,11 +416,7 @@ impl Call {
             let Some(text) = get_ci(t, text_key).and_then(J::as_str) else {
                 continue;
             };
-            let status = match get_ci(t, "status").and_then(J::as_str) {
-                Some("completed" | "done") => "completed",
-                Some("in_progress" | "running") => "in_progress",
-                _ => "pending",
-            };
+            let status = todo_status(t);
             if all.len() < caps.item_text {
                 all.push_str(&format!("[{status}] {}\n", head(text, caps.item_text)));
             }
@@ -643,6 +639,92 @@ fn agy_call(call: &J<'_>, caps: &Caps) -> Call {
         _ => {}
     }
     c
+}
+
+/// What a device also gets of a tool call: the plan to approve and the to-do
+/// list, as written (the caller cleans, redacts and clips).
+#[derive(Default)]
+pub(super) struct PlanTodos {
+    pub plan: String,
+    pub todos: Vec<(String, &'static str)>,
+}
+
+pub(super) fn has_plan_or_todos(name: &str) -> bool {
+    name == "ExitPlanMode" || kind_of(name) == "todo"
+}
+
+fn todo_status(t: &J<'_>) -> &'static str {
+    match get_ci(t, "status").and_then(J::as_str) {
+        Some("completed" | "done") => "completed",
+        Some("in_progress" | "running") => "in_progress",
+        _ => "pending",
+    }
+}
+
+fn todo_list(list: Option<&J<'_>>, text_key: &str) -> Vec<(String, &'static str)> {
+    list.and_then(J::as_array)
+        .unwrap_or(&[])
+        .iter()
+        .filter_map(|t| {
+            let text = get_ci(t, text_key).and_then(J::as_str)?;
+            Some((text.to_string(), todo_status(t)))
+        })
+        .take(TODOS_MAX)
+        .collect()
+}
+
+/// One per tool call of the line, in [`calls`]' order.
+pub(super) fn plan_todos(agent: AgentKind, v: &J<'_>) -> Vec<PlanTodos> {
+    let one = |name: &str, args: &J<'_>| {
+        let mut out = PlanTodos::default();
+        match (agent, name) {
+            (AgentKind::Claude, "ExitPlanMode") => {
+                if let Some(plan) = args.get("plan").and_then(J::as_str) {
+                    out.plan = plan.to_string();
+                }
+            }
+            (AgentKind::Claude, n) if kind_of(n) == "todo" => {
+                out.todos = todo_list(args.get("todos"), "content");
+            }
+            (AgentKind::Codex, n) if kind_of(n) == "todo" => {
+                out.todos = todo_list(args.get("plan"), "step");
+            }
+            (AgentKind::Agy, n) if kind_of(n) == "todo" => {
+                out.todos = todo_list(get_ci(args, "steps"), "title");
+            }
+            _ => {}
+        }
+        out
+    };
+    let name_of = |v: &J<'_>| v.get("name").and_then(J::as_str).unwrap_or("").to_string();
+    match agent {
+        AgentKind::Claude => v
+            .get("message")
+            .and_then(|m| m.get("content"))
+            .and_then(J::as_array)
+            .unwrap_or(&[])
+            .iter()
+            .filter(|b| b.get("type").and_then(J::as_str) == Some("tool_use"))
+            .map(|b| one(&name_of(b), b.get("input").unwrap_or(&J::Null)))
+            .collect(),
+        AgentKind::Codex => v
+            .get("payload")
+            .map(|p| {
+                let raw = p.get("arguments");
+                let owned = raw.and_then(J::as_str).and_then(json::parse_str);
+                let args = owned.as_ref().or(raw).unwrap_or(&J::Null);
+                one(&name_of(p), args)
+            })
+            .into_iter()
+            .collect(),
+        AgentKind::Agy => v
+            .get("tool_calls")
+            .and_then(J::as_array)
+            .unwrap_or(&[])
+            .iter()
+            .map(|c| one(&name_of(c), c.get("args").unwrap_or(&J::Null)))
+            .collect(),
+    }
 }
 
 /// The calls of a line, in the order the plain reader turns them into tool
@@ -905,7 +987,7 @@ fn view(
         let r = resolve(b, root, pane_cwd, cached);
         return (r, b.session_id.to_string());
     };
-    match subagents::open_sub(b, root, pane_cwd, sub, cached) {
+    match subagents::open_sub(b, root, pane_cwd, sub, None, cached) {
         Ok((o, session)) => (Resolved::Open(o), session),
         Err(OpenErr::Refused) => (Resolved::Nothing, String::new()),
         Err(OpenErr::Io) => (Resolved::Io, String::new()),
@@ -974,7 +1056,7 @@ fn with_line<R>(
         sidechain: sub.is_some(),
         ..*caps
     };
-    with_items_r(b.agent, &line, true, false, Some(&caps), f).flatten()
+    with_items_r(b.agent, &line, true, false, sub.is_some(), Some(&caps), f).flatten()
 }
 
 fn gone() -> Value {

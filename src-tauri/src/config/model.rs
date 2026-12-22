@@ -277,6 +277,10 @@ pub struct RemoteConfig {
     /// prompts off. Stopping it always works. Backend-owned (set only by
     /// `remote_configure`).
     pub allow_manager: bool,
+    /// A paired device with the `prompt` capability may start an agent in a
+    /// bare terminal (`start_agent`). OFF by default: the agent runs with
+    /// permission prompts off. Backend-owned (set only by `remote_configure`).
+    pub allow_start_agent: bool,
     /// The server accepted this desktop's key at least once.
     pub registered: bool,
     pub devices: Vec<RemoteDevice>,
@@ -296,6 +300,7 @@ impl Default for RemoteConfig {
             accept_images: false,
             accept_files: false,
             allow_manager: false,
+            allow_start_agent: false,
             registered: false,
             devices: Vec::new(),
         }
@@ -1852,6 +1857,7 @@ mod tests {
                 server_url: "https://r.example".into(),
                 devices: vec![device.clone()],
                 allow_manager: false,
+                allow_start_agent: false,
                 ..RemoteConfig::default()
             },
             ..Config::default()
@@ -1861,6 +1867,7 @@ mod tests {
             remote: RemoteConfig {
                 enabled: false,
                 allow_manager: true,
+                allow_start_agent: true,
                 server_url: "https://evil.example".into(),
                 devices: vec![RemoteDevice {
                     cap: "prompt".into(),
@@ -1873,6 +1880,7 @@ mod tests {
         assert!(backend.remote.enabled);
         // The manager switch is the backend's: a stale save never turns it on.
         assert!(!backend.remote.allow_manager);
+        assert!(!backend.remote.allow_start_agent);
         assert_eq!(backend.remote.server_url, "https://r.example");
         assert_eq!(backend.remote.devices, vec![device]);
         // And an empty one cannot enable it either.
@@ -1924,6 +1932,11 @@ mod tests {
         let mgr: Config =
             toml::from_str("version = 7\n[remote]\nallow_manager = true\n").expect("parse");
         assert!(mgr.remote.allow_manager);
+        // So is starting an agent in a bare terminal.
+        assert!(!parsed.remote.allow_start_agent && !mgr.remote.allow_start_agent);
+        let start: Config =
+            toml::from_str("version = 7\n[remote]\nallow_start_agent = true\n").expect("parse");
+        assert!(start.remote.allow_start_agent);
         let config = Config {
             remote: RemoteConfig {
                 enabled: true,
@@ -1937,6 +1950,7 @@ mod tests {
                 accept_images: true,
                 accept_files: true,
                 allow_manager: true,
+                allow_start_agent: true,
                 registered: true,
                 devices: vec![
                     RemoteDevice {
