@@ -6,6 +6,8 @@
 import "./manager.css";
 import { describeError, errorKind, managerApi } from "../ipc/bridge";
 import { onLangChange, t } from "../i18n/i18n";
+import { iconSvg } from "../ui/icons";
+import { formatWorkspaceLabel } from "../workspace/workspaceLabel";
 import type { WorkspaceManager } from "../workspace/WorkspaceManager";
 import { announce, clipForSpeech } from "../a11y/announcer";
 import { appendPage, emptyChat, newAssistantReplies, parseReply, type ChatReply, type ChatState, type Entry } from "./chatModel";
@@ -55,6 +57,9 @@ export class ManagerView {
   private readonly rootLabel = el("label", "manager-view__rootlabel");
   private readonly rootInput = document.createElement("input");
   private readonly rootBtn = el("button", "manager-view__btn");
+  private readonly browse = el("button", "manager-view__btn manager-view__browse");
+  private readonly projects = el("select", "manager-view__select manager-view__projects");
+  private readonly overview = el("button", "manager-view__btn");
   private readonly rootMsg = el("div", "manager-view__note");
   private readonly list = el("div", "manager-view__list");
   private readonly olderBtn = el("button", "manager-view__btn manager-view__older");
@@ -80,7 +85,7 @@ export class ManagerView {
     for (const a of AGENTS) {
       const o = document.createElement("option");
       o.value = a;
-      o.textContent = a;
+      o.textContent = a === "claude" ? "Claude Code" : "Codex";
       this.agentSel.appendChild(o);
     }
     this.agentSel.value = manager.managerAgentId();
@@ -119,7 +124,17 @@ export class ManagerView {
       if (ev.key === "Enter") void this.setRoot();
     });
     this.rootBtn.addEventListener("click", () => void this.setRoot());
-    rootRow.append(this.rootInput, this.rootBtn);
+    this.browse.innerHTML = iconSvg("folder");
+    this.browse.addEventListener("click", () => void this.pickRoot());
+    rootRow.append(this.rootInput, this.browse, this.rootBtn);
+
+    const projectRow = el("div", "manager-view__root");
+    this.overview.addEventListener("click", () => {
+      this.input.value = [this.input.value.trimEnd(), t("manager.overviewPrompt")].filter(Boolean).join("\n");
+      this.input.focus();
+    });
+    this.projects.addEventListener("change", () => this.render());
+    projectRow.append(this.projects, this.overview);
 
     this.olderBtn.hidden = true;
     this.olderBtn.addEventListener("click", () => void this.loadOlder());
@@ -156,10 +171,14 @@ export class ManagerView {
       rootRow,
       this.rootMsg,
       this.list,
+      projectRow,
       this.sendMsg,
       composer,
     );
-    this.offs.push(manager.onTreeChange(() => this.render()));
+    this.offs.push(manager.onTreeChange(() => {
+      this.refreshProjects();
+      this.render();
+    }));
     // A start or stop made elsewhere (a paired phone) shows here too.
     this.offs.push(onManagerRunChange(() => this.onRunChange()));
     this.offs.push(onLangChange(() => this.translate()));
@@ -178,6 +197,7 @@ export class ManagerView {
   /// Called when the view is shown again: poll now and re-arm the timer.
   scheduleFit(): void {
     this.agentSel.value = this.manager.managerAgentId();
+    this.refreshProjects();
     void this.poll();
     this.render();
   }
@@ -309,7 +329,11 @@ export class ManagerView {
     const text = this.input.value.trim();
     const pane = this.manager.managerPaneId();
     if (!text || !pane) return;
-    const result = await this.manager.sendToPane(pane, text, true, undefined, undefined, false);
+    const target = this.projects.value;
+    if (!target || (target !== "all" && !this.manager.workspaces.some((ws) => String(ws.id) === target))) return;
+    // A slash command only works as the first thing the CLI sees.
+    const message = text.startsWith("/") ? text : `[ymux workspace=${target}]\n${text}`;
+    const result = await this.manager.sendToPane(pane, message, true, undefined, undefined, false);
     if (result === "sent" || result === "pasted") {
       this.input.value = "";
       this.sendMsg.textContent = "";
@@ -319,6 +343,21 @@ export class ManagerView {
       this.sendMsg.textContent = t("manager.sendFailed");
     }
     this.render();
+  }
+
+  private async pickRoot(): Promise<void> {
+    this.browse.disabled = true;
+    try {
+      const path = await managerApi.pickRoot();
+      if (path === null || this.disposed) return;
+      this.rootInput.value = path;
+      await this.setRoot();
+    } catch (e) {
+      this.rootMsg.textContent = describeError(e);
+      this.render();
+    } finally {
+      this.browse.disabled = false;
+    }
   }
 
   private async setRoot(): Promise<void> {
@@ -335,8 +374,32 @@ export class ManagerView {
 
   // ---- rendering --------------------------------------------------------
 
+  private refreshProjects(): void {
+    // Losing the addressed workspace must never widen a draft to all projects.
+    const selected = this.projects.length ? this.projects.value : "all";
+    let position = 0;
+    const options = [new Option(t("manager.allProjects"), "all")];
+    for (const ws of this.manager.workspaces) {
+      if (!ws.archived) position++;
+      if (ws.id === this.manager.managerWorkspaceId()) continue;
+      const name = formatWorkspaceLabel(ws.id, ws.name, ws.archived ? 0 : position);
+      options.push(new Option(name, String(ws.id)));
+    }
+    if (options.length !== this.projects.length || options.some((o, i) =>
+      o.value !== this.projects.options[i].value || o.text !== this.projects.options[i].text)) {
+      this.projects.replaceChildren(...options);
+      this.projects.value = selected;
+    }
+  }
+
   private translate(): void {
-    this.agentText.textContent = `${t("manager.agent")} `;
+    this.agentText.textContent = `${t("manager.defaultAgent")} `;
+    this.browse.title = t("manager.browse");
+    this.browse.setAttribute("aria-label", this.browse.title);
+    this.rootInput.setAttribute("aria-label", t("manager.root.label"));
+    this.projects.setAttribute("aria-label", t("manager.projects"));
+    this.overview.textContent = t("manager.overview");
+    this.refreshProjects();
     this.startBtn.textContent = t("manager.start");
     this.stopBtn.textContent = t("manager.stop");
     this.newBtn.textContent = t("manager.newConversation");
@@ -360,7 +423,8 @@ export class ManagerView {
     const status = this.manager.managerPaneStatus();
     this.dot.className = `manager-view__dot${running ? ` manager-view__dot--${status ?? "idle"}` : ""}`;
     this.dot.title = running ? (status ?? "") : t("manager.notRunning");
-    this.agentSel.disabled = running;
+    this.agentSel.disabled = running || managerRunState().state === "starting";
+    this.overview.disabled = !running;
     this.startBtn.hidden = running;
     this.stopBtn.hidden = !running;
     this.newBtn.hidden = !running;
@@ -385,7 +449,7 @@ export class ManagerView {
     this.olderBtn.hidden = !this.state.older;
     this.empty.hidden = running || this.state.entries.length > 0;
     this.input.disabled = !running;
-    this.sendBtn.disabled = !running;
+    this.sendBtn.disabled = !running || !this.projects.value;
   }
 
   private renderEntries(): void {

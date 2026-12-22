@@ -25,7 +25,21 @@ import type {
 } from "../types";
 import { defaultActivity, defaultSummarizer } from "../settings/activityModel";
 import { listen as tauriListen } from "@tauri-apps/api/event";
-import { api, canvasApi, describeError, fsApi, gitApi } from "../ipc/bridge";
+import { api, canvasApi, chatApi, describeError, fsApi, gitApi } from "../ipc/bridge";
+import type { ChatHost } from "../chat/host";
+import { mayBeInterrupted, screenInterrupted, screenRunning, settleInterrupted } from "./interrupted";
+import { MAX_PEEK_LINES, answer, fill as fillForm, formStep, interrupt, peek, prompt } from "../remote/remoteOps";
+import {
+  ChatReadyLatch,
+  LEAD_GRACE_MS,
+  LeadGrace,
+  chatAvailable,
+  chatOpenTarget,
+  chatSendOutcome,
+  effectiveMode,
+  splitAttachments,
+  toggledViewMode,
+} from "./chatMode";
 import { TerminalPane, type PendingPromptState } from "../terminal/TerminalPane";
 import { clampFontSize, DEFAULT_FONT_SIZE } from "./fontSize";
 import { BrowserPane } from "../browser/BrowserPane";
@@ -137,7 +151,16 @@ import type { PaneStatus } from "../terminal/paneStatus";
 import { ClosedPaneStack, PENDING_KEY, parsePending } from "./closedPanes";
 import { agentDisplayName, joinAgentNames, liveAgentNames } from "./closeConfirm";
 import { askSwitchAccount } from "../accounts/switchDialog";
-import { handoffNote, quotaAlert, switchCandidates, type QuotaAlert } from "../accounts/quotaModel";
+import {
+  handoffNote,
+  quotaAlert,
+  quotaPollDue,
+  QuotaWarner,
+  switchCandidates,
+  type QuotaAlert,
+  type QuotaWarning,
+} from "../accounts/quotaModel";
+import { openTokenDock } from "../sidepanel/SidePanel";
 import { setQuotaMarks, setQuotaSwitchHandler, type QuotaMark } from "../accounts/quotaMarks";
 import { buildQuotaInbox, type QuotaInboxItem } from "./inbox";
 import type { ProviderUsage } from "../tokenmonitor/model";
@@ -146,12 +169,12 @@ import { showToast, STICKY_TOAST } from "../ui/Toast";
 import type { RemoteHost } from "../remote/remoteOps";
 import { escapeManagerPane, type HostLink, type ManagerHost } from "../manager/managerOps";
 import { beginStart, beginStop, managerRunState } from "../manager/managerWiring";
-import { DIALOG_ROWS, DialogDebounce, screenShowsDialog } from "../remote/dialogState";
+import { DIALOG_ROWS, DialogDebounce, menuIsPending, screenShowsDialog } from "../remote/dialogState";
 import { answerNotesSubmit, buildPaneList, queuePhase, remotePhase, type RemoteListInput } from "../remote/remoteModel";
 import { StatusClock } from "../remote/statusClock";
 import { MenuIds, agentKey } from "../remote/menuId";
 import { inputGeneration } from "../remote/inputGen";
-import { PromptQueues, runDelivery, queueSuffix, QUEUE_TICK_MS, type AgentPhase } from "./promptQueue";
+import { MAX_QUEUED, PromptQueues, runDelivery, queueSuffix, QUEUE_TICK_MS, type AgentPhase } from "./promptQueue";
 import { quotaPollWanted } from "../accounts/quotaModel";
 import { BroadcastSwitch, applyZoom, broadcastTargets, broadcastParticipants, type BroadcastPane } from "./broadcast";
 import { paintPaneFlags } from "./paneFlags";
@@ -162,7 +185,9 @@ import { mountLinkLayer } from "../canvas/LinkLayer";
 import type { LinkLog } from "../canvas/linkLog";
 import { wireLinks, type LinkControl } from "../canvas/linkWiring";
 import { LinkRouter, type LinkView } from "../canvas/linkRouter";
-import { LINK_REFUSAL_KEY, linkRefusal, linkTargets, outgoing, patchLink, startBlocker, withLink, withoutLink, type LinkRefusal } from "../canvas/linkModel";
+import { LINK_REFUSAL_KEY, linkRefusal, linkTargets, outgoing, patchLink, startBlocker, withLink, withoutLink, withReturnLink, type LinkRefusal } from "../canvas/linkModel";
+import { linkSetup } from "../canvas/linkProtocol";
+import { pairLabels } from "../canvas/linkLabels";
 import { registerPanelMenu } from "../canvas/panelMenu";
 import { ArrangeMode } from "../canvas/arrangeMode";
 import type { AgentLink } from "../types";
@@ -191,6 +216,9 @@ export interface PanelLaunch {
 }
 
 const MAX_WORKSPACES = 9;
+
+/// Rows from the bottom in which Claude's "Interrupted" mark is looked for.
+const INTERRUPT_ROWS = 20;
 
 export class WorkspaceManager {
   private config: Config;
@@ -289,6 +317,13 @@ export class WorkspaceManager {
   /// raw screen read (cached for half a second).
   private remoteDialogs = new DialogDebounce();
   private rawDialogs = new Map<Uuid, { at: number; seen: boolean }>();
+  /// The backend's last snapshot as it came, and the panes whose Claude the
+  /// screen shows stopped by Escape (`interrupted.ts`; seen twice, 1.5 s apart).
+  private rawAgents: AgentSnapshot = {};
+  private interruptSeen = new DialogDebounce();
+  private interrupted = new Set<Uuid>();
+  /// Panes whose last chat message was typed but not submitted.
+  private chatUnsent = new Set<Uuid>();
   private codexTurns = new CodexTurnGate({
     statusOf: (id) => this.paneStatus.get(id),
     delayedEnd: (id) =>
@@ -313,6 +348,13 @@ export class WorkspaceManager {
   private _agents: AgentSnapshot = {};
   /// The remote server's menu ids, once `remoteHost()` made them.
   private remoteMenus: MenuIds | null = null;
+  /// The one `RemoteHost`, shared by the phone and the chat view.
+  private remoteHostMemo: RemoteHost | null = null;
+  /// Chat view (experimental): which panes saw their agent's screen clear, and
+  /// what each pane's toggle shows ("on" / "off"; absent = no toggle).
+  private chatLatch = new ChatReadyLatch();
+  private chatLeads = new LeadGrace();
+  private chatStates = new Map<Uuid, "on" | "off">();
   /// When the agent list was last confirmed current: a snapshot arrived or the
   /// backend's process scan finished (ms). The fan-out gate trusts a lead only
   /// if this is newer than the pane's last output.
@@ -340,6 +382,8 @@ export class WorkspaceManager {
   private quotaProviders: readonly ProviderUsage[] = [];
   private quotaAlerts = new Map<Uuid, QuotaAlert & { kind: string }>();
   private quotaTimer: ReturnType<typeof setInterval> | null = null;
+  private quotaReadAt = -Infinity;
+  private quotaWarner = new QuotaWarner();
   private handoffs = new Map<Uuid, Handoff>();
   /// Re-pumps the prompt queues and hand-offs while any exist (a refused
   /// delivery or the re-arm has no other trigger).
@@ -700,6 +744,8 @@ export class WorkspaceManager {
         this.toggleFullscreenFocused();
       },
       onPanelContextMenu: (id, ev) => this.showPanelFrameMenu(id, ev),
+      chatToggle: (id) => this.chatToggle(id),
+      onToggleChat: (id) => this.toggleChatView(id),
       minimapEnabled: () => this.config.canvas_minimap !== false,
       setMinimapEnabled: (on) => this.setCanvasMinimap(on),
       canvasSettings: () => this.config,
@@ -1232,6 +1278,10 @@ export class WorkspaceManager {
       onAccountChange: (account) => this.choosePaneAccount(spec.id, account),
       onAttention: (msg) => this.handleAttention(spec.id, msg),
       openInViewer: (path) => this.openFileInViewerTab(path, spec.id),
+      createChatView: async () => {
+        const { createChatView } = await import("../chat/ChatView");
+        return createChatView(spec.id, this.chatHostFor(spec.id));
+      },
       isVisible: () => this.isPaneVisible(spec.id),
       onContextMenu: (ev) => this.showPaneContextMenu(spec.id, ev),
       onUserInput: (data) => {
@@ -1489,13 +1539,15 @@ export class WorkspaceManager {
     // whether the platform fires contextmenu on press or on release.
     this.focusedPaneId = paneId;
 
+    const chatSelection = pane.chatOn ? pane.selectedText() : "";
     const entries: ContextMenuEntry[] = [
       {
         label: t("menu.copy"),
         disabled: !pane.hasSelection(),
-        onSelect: () => void pane.copySelection(),
+        onSelect: () => void pane.copySelection(chatSelection || undefined),
       },
       { label: t("menu.paste"), onSelect: () => void pane.paste() },
+      ...this.chatMenuEntries(paneId),
       "separator",
       { label: t("shortcut.queuePrompt"), onSelect: () => this.openQueueDialogFor(paneId) },
       { label: t("account.restartTerminal"), onSelect: () => void this.restartTerminal(paneId) },
@@ -1650,11 +1702,19 @@ export class WorkspaceManager {
       { label: t("canvas.fullscreen"), onSelect: () => this.toggleFullscreenFocused() },
       { label: t("pane.rename"), onSelect: () => void this.promptRenamePane(id) },
       { label: t("canvas.close"), onSelect: () => void this.closePane(id) },
+      ...this.chatMenuEntries(id),
       ...this.alignMenuEntries(),
       { label: t("arrange.menu"), onSelect: () => this.startArrange("arrange", id) },
       ...panelMenuEntries(id),
     ];
     showContextMenu(ev.clientX, ev.clientY, entries);
+  }
+
+  /// "Show as chat / terminal", only where the panel has the toggle.
+  private chatMenuEntries(id: Uuid): ContextMenuEntry[] {
+    const state = this.chatToggle(id);
+    if (!state) return [];
+    return [{ label: t(state.on ? "chat.showTerminal" : "chat.showChat"), onSelect: () => this.toggleChatView(id) }];
   }
 
   /// Align / arrange entries for the active canvas's selection (2+ panels).
@@ -2881,6 +2941,11 @@ export class WorkspaceManager {
   /// never visited has no TerminalPane (`terminal` is null: the ops answer
   /// "gone" rather than hydrating it).
   remoteHost(): RemoteHost {
+    // Once: a second set of menu ids would orphan the phone's.
+    return (this.remoteHostMemo ??= this.buildRemoteHost());
+  }
+
+  private buildRemoteHost(): RemoteHost {
     const term = (id: Uuid): TerminalPane | null => {
       const p = this.findPaneById(id);
       return p instanceof TerminalPane ? p : null;
@@ -2951,9 +3016,11 @@ export class WorkspaceManager {
       },
       terminal: term,
       phase: (id) =>
-        remotePhase(this._agents[id]?.lead, this.paneStatus.get(id) ?? "idle", () =>
-          this.remoteDialogs.stable(id),
-        ),
+        this.newTurnAfterStop(id)
+          ? "working"
+          : remotePhase(this._agents[id]?.lead, this.paneStatus.get(id) ?? "idle", () =>
+              this.remoteDialogs.stable(id),
+            ),
       queued: (id) => this.promptQueues.count(id),
       enqueue: (id, text) => {
         if (this.promptQueues.add(id, text) < 0) return false;
@@ -2961,8 +3028,10 @@ export class WorkspaceManager {
         this.queueChanged(id);
         return true;
       },
-      send: (id, text, notAfterMs, attachments) => {
+      send: async (id, text, notAfterMs, attachments) => {
         this.emitUserInput(id);
+        // A chat message sits unsent in the input: not behind it.
+        if (this.chatUnsent.has(id)) return "waiting";
         return this.sendToPane(id, text, true, undefined, { from: null, kind: "prompt" }, false, notAfterMs, attachments);
       },
       linkStart: (id, text) => {
@@ -3005,11 +3074,187 @@ export class WorkspaceManager {
     };
   }
 
+  // ---- Chat view (experimental, src/chat) ------------------------------
+
+  /// What the chat view of `paneId` may use: the phone's own operations on the
+  /// one shared host, and the desktop's reader of the pane's transcript.
+  chatHostFor(paneId: Uuid): ChatHost {
+    const host = this.remoteHost();
+    const pane = (): TerminalPane | null => {
+      const p = this.findPaneById(paneId);
+      return p instanceof TerminalPane ? p : null;
+    };
+    const menuOpen = (): boolean => {
+      const p = pane();
+      return p !== null && menuIsPending(p.screenText(MAX_PEEK_LINES), p.lastSentText ?? undefined);
+    };
+    return {
+      read: (pos) => chatApi.read(paneId, pos),
+      detail: (conv, id) => chatApi.detail(paneId, conv, id),
+      picture: (conv, id) => chatApi.image(paneId, conv, id),
+      agent: () => this._agents[paneId]?.lead?.kind ?? null,
+      phase: () => host.phase(paneId),
+      peek: (lines) => {
+        const { form, fill: fillOk, ...r } = peek(host, paneId, lines);
+        if (r.menu.length > 0 && !menuOpen()) return { ...r, menu: [], menu_id: "", question: [] };
+        return { ...r, ...(form ? { form } : {}), ...(fillOk ? { fill: fillOk } : {}) };
+      },
+      answer: (n, label, menuId) => (menuOpen() ? answer(host, paneId, n, label, menuId) : "stale"),
+      formStep: (action, menuId) => (menuOpen() ? formStep(host, paneId, action, menuId) : "stale"),
+      fill: async (text, menuId) => (menuOpen() ? fillForm(host, paneId, text, menuId) : "stale"),
+      interrupt: () => {
+        // Stopping the agent takes it out of a link chain, as Escape typed in
+        // the terminal does.
+        if (interrupt(host, paneId) === "sent") this.emitUserInput(paneId);
+      },
+      send: async (text, attachments) => {
+        // An earlier message sits unsent in the agent's input: another one
+        // would be pasted behind it and both submitted as one.
+        if (this.chatUnsent.has(paneId)) return "blocked";
+        const split = splitAttachments(attachments);
+        if (!split) return "failed";
+        // The phone's send, but silent; its raw answer tells "pasted" apart.
+        const sent: { raw: string | null } = { raw: null };
+        const quiet: RemoteHost = {
+          ...host,
+          send: async (id, body, notAfterMs, files) => {
+            this.emitUserInput(id);
+            const r = await this.sendToPane(id, body, true, undefined, { from: null, kind: "prompt" }, false, notAfterMs, files, true);
+            sent.raw = r;
+            return r;
+          },
+        };
+        const result = await prompt(quiet, paneId, text, true, undefined, Date.now, split[0], split[1]);
+        const outcome = chatSendOutcome(result, sent.raw);
+        if (outcome === "typed") this.chatUnsent.add(paneId);
+        return outcome;
+      },
+      queue: () => this.promptQueues.list(paneId),
+      unqueue: (index) => this.removeQueued(paneId, index),
+      pasteImage: () => api.pasteClipboardImage(),
+      pickFiles: () => chatApi.pickFiles(),
+      showTerminal: () => {
+        this.setViewMode(paneId, "terminal");
+        pane()?.focus();
+      },
+      openFile: (path) => void this.openFileFromChat(paneId, path),
+      openUrl: (url) => void api.openUrl(url).catch((e) => console.warn("openUrl failed:", describeError(e))),
+      copy: (text) => navigator.clipboard.writeText(text),
+      onChange: (cb) => {
+        const offs = [
+          this.onTreeChange(cb),
+          this.onRemoteWake(cb),
+          paneEvents.subscribe("agent-turn-ended", (e) => {
+            if (e.paneId === paneId) cb();
+          }),
+        ];
+        this.queueListeners.add(cb);
+        return () => {
+          this.queueListeners.delete(cb);
+          for (const off of offs) off();
+        };
+      },
+    };
+  }
+
+  private async openFileFromChat(paneId: Uuid, text: string): Promise<void> {
+    const cwd = (await api.getPaneCwd(paneId).catch(() => null)) || this.getPaneSpec(paneId)?.cwd || null;
+    const open = await chatOpenTarget(text, async (p) => (await api.resolvePaths([p], cwd))[0]);
+    if (open.kind === "missing") {
+      showToast(fill(t("chat.fileMissing"), { path: text.slice(0, 200) }));
+      return;
+    }
+    const reveal = (): void => void fsApi.reveal(open.path).catch((e) => console.warn("reveal failed:", describeError(e)));
+    if (open.kind === "editor") await this.openFileInViewerTab(open.path, paneId);
+    else if (open.kind === "reveal") reveal();
+    // The image panel hands what it cannot draw to the OS app: check first.
+    else await fsApi.readImage(open.path).then(() => this.openImageViewer(open.path, paneId), reveal);
+  }
+
+  /// The panel's chat / terminal toggle: null when the panel has none.
+  chatToggle(paneId: Uuid): { on: boolean } | null {
+    const state = this.chatStates.get(paneId);
+    return state ? { on: state === "on" } : null;
+  }
+
+  toggleChatView(paneId: Uuid | null = this.activePaneId()): void {
+    if (!paneId) return;
+    const pane = this.findPaneById(paneId);
+    const state = this.chatToggle(paneId);
+    if (!(pane instanceof TerminalPane) || !state) return;
+    this.setViewMode(paneId, toggledViewMode(state.on ? "chat" : "terminal"));
+    pane.focus();
+  }
+
+  private setViewMode(paneId: Uuid, mode: "chat" | "terminal"): void {
+    const lead = this._agents[paneId]?.lead?.kind;
+    if (mode === "chat" && lead) this.chatLatch.open(paneId, lead);
+    this.updatePaneSpec(paneId, (p) => {
+      p.view_mode = mode;
+    });
+    this.syncChatView(paneId);
+  }
+
+  get chatEnabled(): boolean {
+    return this.config.chat_ui === true;
+  }
+
+  get chatDefaultAgents(): readonly string[] {
+    return this.config.chat_default_agents ?? [];
+  }
+
+  setChatSettings(patch: Partial<Pick<Config, "chat_ui" | "chat_default_agents">>): void {
+    Object.assign(this.config, patch);
+    this.persistDebounced();
+    this.syncChatViews();
+  }
+
+  /// Put every terminal in the view its mode asks for now.
+  private syncChatViews(): void {
+    // Switch off and nothing left to undo: not a thing is looked at.
+    if (!this.chatEnabled && this.chatStates.size === 0) return;
+    for (const cache of this.paneCaches.values()) {
+      for (const id of cache.keys()) this.syncChatView(id);
+    }
+  }
+
+  private syncChatView(paneId: Uuid): void {
+    const pane = this.findPaneById(paneId);
+    if (!(pane instanceof TerminalPane)) return;
+    const now = this._agents[paneId]?.lead?.kind ?? null;
+    const lead = this.chatLeads.observe(paneId, now, pane.chatOn, Date.now());
+    // Nothing else may happen in the pane when the grace runs out.
+    if (lead && !now) setTimeout(() => this.syncChatView(paneId), LEAD_GRACE_MS + 50);
+    const base = { switchOn: this.chatEnabled, lead, isManager: paneId === this.managerPane };
+    const available = chatAvailable(base);
+    const mode = available
+      ? effectiveMode({
+          ...base,
+          viewMode: this.getPaneSpec(paneId)?.view_mode ?? "",
+          defaultAgents: this.chatDefaultAgents,
+          // No bracketed paste yet: the agent is still starting (a blank
+          // screen before its trust or login prompt).
+          ready: this.chatLatch.observe(paneId, lead, () => !pane.bracketedPaste || pane.typing || pane.screenBlock() !== null),
+        })
+      : "terminal";
+    if (!available) this.chatLatch.forget(paneId);
+    pane.setChatMode(mode === "chat");
+    // In the terminal the user sees what was left unsent.
+    if (!pane.chatOn) this.chatUnsent.delete(paneId);
+    const state = !available ? undefined : pane.chatOn ? "on" : "off";
+    if (this.chatStates.get(paneId) === state) return;
+    if (state) this.chatStates.set(paneId, state);
+    else this.chatStates.delete(paneId);
+    const wsId = this.workspaceOfPane(paneId);
+    if (wsId !== null) this.canvases.get(wsId)?.refreshTitles();
+  }
+
   // ---- Manager agent (src/manager) -------------------------------------
 
   /// The manager's own pane, set by `startManager`; null when none runs.
   setManagerPane(id: Uuid | null): void {
     this.managerPane = id;
+    this.syncChatViews();
   }
 
   /// Whether Claude Code hooks (agent tracking) are installed: the manager
@@ -3329,7 +3574,11 @@ export class WorkspaceManager {
         return { link: hostLink(wsId, next.find((l) => l.id === id)!) };
       },
       deleteLink: (id) => this.deleteLink(id),
-      startChain: (id, text) => this.startLinkChain(id, text),
+      startChain: (id, text, peer) => this.startLinkChain(id, text, peer),
+      linkLog: (id) => {
+        const found = this.linkWorkspace(id);
+        return found ? this.linkCtl.log.conversation(found.wsId, id) : null;
+      },
       stopChains: (id) => this.stopLinkChainsOf(id),
       chainActive: (id) => this.linkCtl.busy(id),
     };
@@ -3373,12 +3622,7 @@ export class WorkspaceManager {
         this.pumpQueue(paneId);
         return true;
       },
-      remove: (index) => {
-        const tags = this.promptQueues.remove(paneId, index);
-        if (tags === null) return;
-        this.queueChanged(paneId);
-        this.announceNotSent(paneId, tags);
-      },
+      remove: (index) => this.removeQueued(paneId, index),
       clear: () => {
         const tags = this.promptQueues.clear(paneId);
         this.queueChanged(paneId);
@@ -3391,6 +3635,13 @@ export class WorkspaceManager {
         };
       },
     });
+  }
+
+  private removeQueued(paneId: Uuid, index: number): void {
+    const tags = this.promptQueues.remove(paneId, index);
+    if (tags === null) return;
+    this.queueChanged(paneId);
+    this.announceNotSent(paneId, tags);
   }
 
   /// Tagged prompts the user took out of the queue were never delivered: tell
@@ -3472,6 +3723,63 @@ export class WorkspaceManager {
     if (patch.enabled === false) this.linkCtl.endChainOf(found.link.from, "stopped");
   }
 
+  makeBidirectional(id: string): void {
+    const found = this.linkWorkspace(id);
+    if (!found) return;
+    this.setLinks(found.wsId, withReturnLink(this.linksOf(found.wsId), found.link, crypto.randomUUID()));
+  }
+
+  /// `replace`: a start takes over a running chain, like the panel menu's start.
+  private pairReady(link: AgentLink, replace = false): boolean {
+    for (const id of [link.from, link.to]) {
+      if (!this.isLinkable(id) || !this._agents[id]?.lead) {
+        showToast(t("links.startNoAgent"));
+        return false;
+      }
+      if (!replace && this.linkCtl.busy(id)) {
+        showToast(t("links.pairBusy"));
+        return false;
+      }
+      if (this.promptQueues.count(id) >= MAX_QUEUED) {
+        showToast(fill(t("links.queueFull"), { pane: this.tabLabelFor(id) }));
+        return false;
+      }
+    }
+    return true;
+  }
+
+  shareLinkProtocol(id: string): void {
+    const found = this.linkWorkspace(id);
+    if (!found?.link.enabled || !this.pairReady(found.link)) return;
+    const { link, wsId } = found;
+    const labels = pairLabels(link.from, link.to, (p) => this.tabLabelFor(p));
+    const a = labels.get(link.from)!;
+    const b = labels.get(link.to)!;
+    // Each direction has its own instruction: both agents are told both.
+    const back = this.linksOf(wsId).find((l) => l.enabled && l.from === link.to && l.to === link.from);
+    const instructions = [
+      { from: a, to: b, text: link.instruction ?? "" },
+      { from: b, to: a, text: back?.instruction ?? "" },
+    ];
+    this.promptQueues.add(link.from, linkSetup(a, b, instructions));
+    this.promptQueues.add(link.to, linkSetup(b, a, instructions));
+    for (const pane of [link.from, link.to]) {
+      this.queueChanged(pane);
+      this.pumpQueue(pane);
+    }
+    showToast(t("links.shared"));
+  }
+
+  async startPair(id: string): Promise<void> {
+    const link = this.linkWorkspace(id)?.link;
+    if (!link?.enabled || !this.pairReady(link, true)) return;
+    const text = await askText(t("links.startPrompt"));
+    if (!text?.trim() || !this.linkWorkspace(id)?.link.enabled || !this.pairReady(link, true)) return;
+    if (!this.linkCtl.start(link.from, text, link.to)) {
+      showToast(fill(t("links.queueFull"), { pane: this.tabLabelFor(link.from) }));
+    }
+  }
+
   deleteLink(id: string): void {
     const found = this.linkWorkspace(id);
     if (!found) return;
@@ -3530,11 +3838,13 @@ export class WorkspaceManager {
     }
   }
 
-  /// Phone start: queued even behind a busy agent, so no fit or dialog check.
-  startLinkChain(paneId: Uuid, text: string): LinkStartResult {
-    if (!this.isLinkable(paneId) || !this._agents[paneId]?.lead) return "gone";
+  /// Phone and manager start: queued even behind a busy agent, so no fit or dialog check.
+  startLinkChain(paneId: Uuid, text: string, peer?: Uuid): LinkStartResult {
+    for (const id of peer === undefined ? [paneId] : [paneId, peer]) {
+      if (!this.isLinkable(id) || !this._agents[id]?.lead) return "gone";
+    }
     if (text.trim() === "") return "empty";
-    return this.linkCtl.tryStart(paneId, text);
+    return this.linkCtl.tryStart(paneId, text, peer);
   }
 
   stopLinkChainsOf(paneId: Uuid): "stopped" | "none" | "gone" {
@@ -3591,6 +3901,7 @@ export class WorkspaceManager {
   /// lead (its pane's `attention` without a dialog is ready), `phaseOf` for a
   /// hook lead.
   private queuePhaseOf(paneId: Uuid): AgentPhase {
+    if (this.newTurnAfterStop(paneId)) return "working";
     return queuePhase(this._agents[paneId]?.lead, this.paneStatus.get(paneId) ?? "idle", () =>
       this.remoteDialogs.stable(paneId),
     );
@@ -3599,7 +3910,7 @@ export class WorkspaceManager {
   /// Deliver the next queued prompt to `paneId` if its agent is ready for it.
   private pumpQueue(paneId: Uuid): void {
     const pane = this.findPaneById(paneId);
-    if (!(pane instanceof TerminalPane)) return;
+    if (!(pane instanceof TerminalPane) || this.chatUnsent.has(paneId)) return;
     // A link hop whose chain ended (or whose pane the human took over) is never pasted.
     for (;;) {
       const head = this.promptQueues.headTag(paneId);
@@ -3819,6 +4130,9 @@ export class WorkspaceManager {
     this.remoteClock.forget(paneId);
     this.remoteDialogs.forget(paneId);
     this.rawDialogs.delete(paneId);
+    this.chatLatch.forget(paneId);
+    this.chatLeads.forget(paneId);
+    this.chatStates.delete(paneId);
     this.readHistoryLog.remove(paneId);
     this.scheduleInboxChange();
   }
@@ -3897,11 +4211,11 @@ export class WorkspaceManager {
   // Detection and ranking are accounts/quotaModel.ts; this feeds it the quota
   // cards the Usage view reads, marks the panes, and runs the switch.
 
-  /// Re-read the per-account quotas every minute, only while a profile
-  /// exists to switch to and some live pane runs an agent that uses accounts
-  /// (see `quotaPollWanted`); the timer is stopped otherwise.
+  /// Re-read the per-account quotas every minute (every 5 while the window is
+  /// hidden), only while some live pane runs an agent that uses accounts (see
+  /// `quotaPollWanted`); the timer is stopped otherwise.
   private syncQuotaWatch(): void {
-    const wanted = quotaPollWanted(this.accounts.length, this.liveAgentKinds());
+    const wanted = quotaPollWanted(this.liveAgentKinds());
     if (!wanted) {
       if (this.quotaTimer !== null) clearInterval(this.quotaTimer);
       this.quotaTimer = null;
@@ -3922,13 +4236,54 @@ export class WorkspaceManager {
   }
 
   private async pollQuota(): Promise<void> {
-    if (document.hidden || !quotaPollWanted(this.accounts.length, this.liveAgentKinds())) return;
+    if (!quotaPollDue(document.hidden, Date.now() - this.quotaReadAt) || !quotaPollWanted(this.liveAgentKinds())) return;
+    this.quotaReadAt = Date.now();
     try {
       this.quotaProviders = (await api.getTokenUsage()).providers;
     } catch {
       return;
     }
     this.recomputeQuota();
+    this.warnQuota();
+  }
+
+  /// Say once when a running agent's account reaches 80% of a usage window.
+  private warnQuota(): void {
+    const running: { account: string; agent: string }[] = [];
+    for (const [id, agents] of Object.entries(this._agents)) {
+      const agent = agents.lead?.kind;
+      if (!agent || !(this.findPaneById(id) instanceof TerminalPane)) continue;
+      running.push({ account: this.runningAccountOf(id), agent });
+    }
+    for (const w of this.quotaWarner.check(this.quotaProviders, running, Date.now() / 1000)) {
+      const text = this.quotaWarningText(w);
+      showToast(text, () => openTokenDock(), 15000);
+      if (this.config.notify_on_bell) void api.notify(t("quota.warnTitle"), text).catch(() => {});
+    }
+  }
+
+  private quotaWarningText(w: QuotaWarning): string {
+    let agent = agentDisplayName(w.agent);
+    if (this.accounts.length > 0) {
+      const name =
+        w.account === ""
+          ? t("usage.default_account")
+          : w.account === ACCOUNT_NONE
+            ? t("usage.home_account")
+            : this.accountNameOf(w.account);
+      agent += ` (${name})`;
+    }
+    const key = w.window === 300 ? "quota.warnFive" : "quota.warnWeek";
+    const text = fill(t(key), { agent, n: String(Math.floor(w.used)) });
+    if (w.resetsAt === null) return text;
+    const at = new Date(w.resetsAt * 1000);
+    const today = at.toDateString() === new Date().toDateString();
+    const time = at.toLocaleString(getLang(), {
+      ...(today ? {} : { month: "short", day: "numeric" }),
+      hour: "numeric",
+      minute: "2-digit",
+    });
+    return `${text} · ${fill(t("quota.warnReset"), { time })}`;
   }
 
   /// The account `paneId`'s agent really runs under: the PTY's own when it is
@@ -4238,7 +4593,18 @@ export class WorkspaceManager {
   /// Take a new backend snapshot. A lead that just started waiting on the
   /// user raises its pane to `attention`, unless the user is already looking
   /// at that exact pane (same bar as the bell notification).
-  applyAgents(next: AgentSnapshot): void {
+  applyAgents(raw: AgentSnapshot): void {
+    // A new turn may have begun, and even ended, since the last heartbeat: it
+    // counts from "working", or its end would go unnoticed.
+    for (const id of this.interrupted) {
+      const [a, b] = [this.rawAgents[id]?.lead, raw[id]?.lead];
+      const moved = a?.status !== b?.status || a?.tool !== b?.tool;
+      if (this.newTurnAfterStop(id) || (moved && !this.screenInterrupted(id))) this.interrupted.delete(id);
+    }
+    this._agents = settleInterrupted(this.rawAgents, this.interrupted);
+    this.rawAgents = raw;
+    for (const id of this.interrupted) if (!mayBeInterrupted(raw, id)) this.interrupted.delete(id);
+    const next = settleInterrupted(raw, this.interrupted);
     for (const id of newlyWaitingPanes(this._agents, next)) {
       if (this.isWatching(id)) continue;
       const pane = this.findPaneById(id);
@@ -4254,6 +4620,8 @@ export class WorkspaceManager {
     this.noteAgentTransitions(this._agents, next);
     this.announceStatuses(this._agents, next);
     for (const e of claudeTurnEnds(this._agents, next)) {
+      // Stopped, not answered: nothing to hand to a linked agent.
+      if (this.interrupted.has(e.paneId)) continue;
       paneEvents.emit({ kind: "agent-turn-ended", paneId: e.paneId, agent: e.agent, at: Date.now() });
     }
     // Arrival time says nothing about when the process list was sampled, so
@@ -4262,6 +4630,7 @@ export class WorkspaceManager {
       if (this._agents[id]?.lead?.kind === "codex" && next[id]?.lead?.kind !== "codex") this.codexTurns.reset(id);
     }
     this._agents = next;
+    this.syncChatViews();
     // The remote menu ids' status generation moves with every snapshot's raw
     // lead status/tool (not the attention-coerced one, not the coalesced
     // tree change).
@@ -4275,6 +4644,36 @@ export class WorkspaceManager {
     // delivery wait REARM_MS.
     for (const id of Object.keys(next)) this.promptQueues.observe(id, this.queuePhaseOf(id));
     for (const id of this.promptQueues.queuedPanes()) this.pumpQueue(id);
+  }
+
+  private screenInterrupted(id: Uuid): boolean {
+    const pane = this.findPaneById(id);
+    return pane instanceof TerminalPane && screenInterrupted(pane.screenTail(INTERRUPT_ROWS));
+  }
+
+  /// Counted as stopped, but its screen shows a turn running again.
+  private newTurnAfterStop(id: Uuid): boolean {
+    if (!this.interrupted.has(id)) return false;
+    const pane = this.findPaneById(id);
+    return pane instanceof TerminalPane && screenRunning(pane.screenTail(INTERRUPT_ROWS));
+  }
+
+  /// Look for Claudes stopped by Escape, on the scan heartbeat.
+  private checkInterrupted(): void {
+    let changed = false;
+    for (const id of Object.keys(this.rawAgents)) {
+      // Once settled it stays so until a new turn shows.
+      const was = this.interrupted.has(id);
+      const seen = mayBeInterrupted(this.rawAgents, id) && !this.newTurnAfterStop(id) && (was || this.screenInterrupted(id));
+      if (seen) this.interruptSeen.observe(id, true, Date.now());
+      else this.interruptSeen.forget(id);
+      const now = seen && (was || this.interruptSeen.stable(id));
+      if (now === this.interrupted.has(id)) continue;
+      if (now) this.interrupted.add(id);
+      else this.interrupted.delete(id);
+      changed = true;
+    }
+    if (changed) this.applyAgents(this.rawAgents);
   }
 
   /// Say "<pane> is waiting" / "<pane> finished" through the live region.
@@ -4299,6 +4698,9 @@ export class WorkspaceManager {
     for (const cache of this.paneCaches.values()) {
       for (const pane of cache.values()) if (pane instanceof TerminalPane) pane.tickStatus();
     }
+    this.checkInterrupted();
+    // A trust screen that cleared changes nothing else.
+    this.syncChatViews();
     this.wakeRemote();
     if (Number.isFinite(sampledAtMs) && sampledAtMs > this.agentSnapshotAt) {
       this.agentSnapshotAt = sampledAtMs;
@@ -4377,6 +4779,8 @@ export class WorkspaceManager {
     /// is typed as a quoted path, like a local image paste, before `text`.
     /// Nothing is written when any path cannot be typed into this pane's shell.
     attachments?: readonly string[],
+    /// No focus change and no toast (the chat view shows the outcome itself).
+    quiet?: boolean,
   ): Promise<"sent" | "pasted" | "waiting" | "no-paste" | "gone" | "failed"> {
     void origin;
     const pane = this.findPaneById(paneId);
@@ -4398,26 +4802,35 @@ export class WorkspaceManager {
       const exe = this.paneShellExecutable(paneId);
       // A torn paste from earlier must not break this prompt's flush.
       pane.clearPasteFailed();
+      let typed = false;
       const sent = await sendRemoteAttachments({
         paths: attachments,
         family: shellFamilyFromExecutable(exe),
         wsl: isWslExecutable(exe),
         text,
-        write: (d) => pane.writeRaw(d),
+        write: (d) => {
+          typed = true;
+          return pane.writeRaw(d);
+        },
         sleep: (ms) => new Promise<void>((r) => setTimeout(r, ms)),
         inTime,
         stillFit: () => fit() === null && pane.screenBlock() === null,
         pasteText: (s) => pane.pasteText(s),
         flushed: () => pane.pasteFlushed(),
       });
-      if (sent === "failed" || sent === "no-paste") return sent;
+      // The chat keeps a failed message for another try, which would type the
+      // paths that did go in a second time.
+      if (sent === "failed" || sent === "no-paste") return quiet && typed ? "pasted" : sent;
       // The deadline passed after the paths: they stay typed, unsubmitted.
       if (sent === "late") return "pasted";
     } else {
       if (!pane.pasteText(text)) return "no-paste";
-      if (!(await pane.pasteFlushed())) return "failed";
+      // Torn: part of it is in the input, so the chat must not send it again.
+      if (!(await pane.pasteFlushed())) return quiet ? "pasted" : "failed";
     }
-    if (shouldFocusAfterSend(focus, this.workspaceOfPane(paneId), this.activeId)) {
+    if (quiet) {
+      // Nothing to show or switch.
+    } else if (shouldFocusAfterSend(focus, this.workspaceOfPane(paneId), this.activeId)) {
       await this.focusPane(paneId);
     } else {
       showToast(fill(t("toast.sentTo"), { pane: this.tabLabelFor(paneId) }), () => void this.focusPane(paneId));

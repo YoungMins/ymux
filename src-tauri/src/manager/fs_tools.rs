@@ -829,7 +829,7 @@ mod tests {
             .iter()
             .map(|t| t["name"].as_str().unwrap())
             .collect();
-        assert_eq!(names.len(), 22);
+        assert_eq!(names.len(), 23);
         for n in names {
             assert!(INSTRUCTIONS.contains(n), "instructions.md misses {n}");
         }

@@ -61,7 +61,7 @@ Switch workspaces with Ctrl+Alt+1 to 9 and add as many as you need. Panes keep r
 BUILT FOR AI CODING AGENTS
 - See at a glance which pane's agent is running, finished or waiting for you.
 - The agent tree lists every pane and agent in each workspace.
-- Resume Claude Code and Codex sessions after restarting yMux.
+- Resume Claude Code, Codex and Antigravity CLI sessions after restarting yMux.
 - Open a pane in a new git worktree to give each agent an isolated checkout.
 - The side panel shows your Claude Code and Codex token usage and remaining quota.
 
@@ -83,11 +83,12 @@ yMux has no accounts, no analytics and no telemetry. Your layouts, scrollback an
 yMux is free and open source: https://github.com/YoungMins/ymux
 
 ### What's new in this version (≤1,500)
-First Microsoft Store release (version 0.13.7).
-- One side panel for the file browser and AI token usage. Switch views with the icons at the top of the panel; the toolbar button reopens the last view.
-- Compact AI usage view: remaining 5-hour and weekly quota for Claude Code and Codex, with a short reset countdown.
-- Fixed Claude Code quota sometimes showing "—".
-- New app icon.
+What's new in 2.7.0
+- Chat view (experimental): show a Claude Code, Codex or Antigravity CLI panel as a chat, with formatted tables, code and change views. Turn it on in Settings > Chat view.
+- A warning when a running Claude Code or Codex account reaches 80% of its 5-hour or weekly limit.
+- Antigravity CLI can take part in a fan-out next to Claude Code and Codex.
+- The manager agent can start a conversation between two agents you choose.
+- Fixes for linked agents and for resuming Antigravity CLI conversations.
 
 ### Product features (≤20개, 각 ≤200자)
 1. Split terminals horizontally and vertically into layouts that are saved automatically
@@ -95,7 +96,7 @@ First Microsoft Store release (version 0.13.7).
 3. Auto-detects Command Prompt, PowerShell, PowerShell 7, Git Bash and WSL
 4. New panes open in the current working directory of the shell you split
 5. Terminal scrollback is restored after restarting the app
-6. Live status of AI coding agents (Claude Code, Codex) in every pane
+6. Live status of AI coding agents (Claude Code, Codex, Antigravity CLI) in every pane
 7. Resume AI agent sessions after a restart
 8. Open a pane in a new git worktree for isolated agent work
 9. AI token usage and remaining quota in the side panel
@@ -144,7 +145,7 @@ Ctrl+Alt+1~9로 워크스페이스를 전환하고, 필요한 만큼 추가할 �
 AI 코딩 에이전트를 위한 기능
 - 각 창의 에이전트가 작업 중인지, 끝났는지, 입력을 기다리는지 한눈에 보입니다.
 - 에이전트 트리에서 워크스페이스의 모든 창과 에이전트를 볼 수 있습니다.
-- yMux를 다시 시작해도 Claude Code와 Codex 세션을 이어서 열 수 있습니다.
+- yMux를 다시 시작해도 Claude Code, Codex, Antigravity CLI 세션을 이어서 열 수 있습니다.
 - 새 git worktree에서 창을 열어 에이전트마다 독립된 작업 공간을 줄 수 있습니다.
 - 사이드 패널에서 Claude Code와 Codex의 토큰 사용량과 남은 한도를 확인할 수 있습니다.
 
@@ -166,11 +167,12 @@ yMux에는 계정, 분석 도구, 텔레메트리가 없습니다. 레이아웃,
 yMux는 무료 오픈 소스입니다: https://github.com/YoungMins/ymux
 
 ### 이 버전의 새로운 기능
-Microsoft Store 첫 출시입니다(버전 0.13.7).
-- 파일 브라우저와 AI 토큰 사용량을 하나의 사이드 패널에서 봅니다. 패널 위쪽 아이콘으로 전환하고, 툴바 버튼은 마지막으로 보던 화면을 다시 엽니다.
-- 간결해진 AI 사용량 화면: Claude Code와 Codex의 5시간·주간 남은 한도와 초기화까지 남은 시간을 보여 줍니다.
-- Claude Code 한도가 가끔 "—"로 표시되던 문제를 고쳤습니다.
-- 새 앱 아이콘
+2.7.0의 새로운 기능
+- 채팅 화면(실험 기능): Claude Code, Codex, Antigravity CLI 패널을 채팅으로 볼 수 있습니다. 표, 코드, 변경 내용을 보기 좋게 보여 줍니다. 설정 > 채팅 화면에서 켭니다.
+- 실행 중인 Claude Code나 Codex 계정이 5시간 또는 주간 한도의 80%에 도달하면 알려 줍니다.
+- 팬아웃에서 Claude Code, Codex와 함께 Antigravity CLI도 쓸 수 있습니다.
+- 매니저에게 두 에이전트를 지정해 서로 대화를 시작하게 할 수 있습니다.
+- 연결된 에이전트 간 대화와 Antigravity CLI 대화 이어가기의 문제를 고쳤습니다.
 
 ### 제품 기능
 1. 터미널을 가로·세로로 나누고 레이아웃을 자동 저장
@@ -178,7 +180,7 @@ Microsoft Store 첫 출시입니다(버전 0.13.7).
 3. 명령 프롬프트, PowerShell, PowerShell 7, Git Bash, WSL 자동 감지
 4. 나눈 창이 현재 셸의 작업 폴더에서 열림
 5. 앱을 다시 시작해도 터미널 스크롤백 복원
-6. 창마다 AI 코딩 에이전트(Claude Code, Codex) 상태 표시
+6. 창마다 AI 코딩 에이전트(Claude Code, Codex, Antigravity CLI) 상태 표시
 7. 다시 시작한 뒤에도 AI 에이전트 세션 이어서 열기
 8. 새 git worktree에서 창을 열어 에이전트별 독립 작업
 9. 사이드 패널에서 AI 토큰 사용량과 남은 한도 확인
@@ -228,10 +230,7 @@ The app uses the system Microsoft Edge WebView2 runtime.
 
 ## 6. 언어별 목록에 관한 주의
 
-패키지 매니페스트에 13개 언어(en, ko, ja, zh, hi, es, fr, ar, pt, ru, tr, de, vi)가
-선언되어 있어 Partner Center가 13개 언어 모두의 스토어 목록을 요구합니다.
-선택지는 두 가지입니다.
-
-1. 나머지 11개 언어의 목록도 작성합니다. 위 영어 문구를 번역합니다.
-2. 매니페스트 `Resources`를 실제로 목록을 낼 언어(예: en-US, ko-KR)로 줄입니다.
-   앱 화면은 여전히 13개 언어를 지원하며, 스토어에 표시되는 지원 언어만 줄어듭니다.
+[listingData.csv](../../listingData.csv)에 패키지의 13개 언어별 등록 정보가 들어 있습니다.
+스토어에 올릴 때는 이 파일을 사용하고, 위 영어와 한국어 문구는 참고용으로 사용합니다.
+릴리스마다 `ReleaseNotes`의 모든 언어를 갱신하고 바뀐 기능은 `Description`과
+`Feature1`~`Feature20`에도 반영합니다. 언어 열과 필드 ID, 이미지 참조는 유지합니다.

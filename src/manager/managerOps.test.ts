@@ -96,6 +96,7 @@ function fake(): Fake {
     startChain: () => "started",
     stopChains: () => "stopped",
     chainActive: () => true,
+    linkLog: () => null,
   };
   return f;
 }
@@ -264,6 +265,30 @@ describe("handleManagerRequest", () => {
     expect(await handleManagerRequest(h, req("link_start", { panel: A, text: "go" }), new ManagerCaps())).toEqual({
       result: "started",
     });
+  });
+
+  it("link_start with `to` starts a pair chain, or answers gone for a closed peer", async () => {
+    const h = fake();
+    h.links_ = [{ id: "L1", from: A, to: M, enabled: true, max_rounds: 3, instruction: "", active: false, workspace: 9 }];
+    const started: unknown[][] = [];
+    h.startChain = (...a) => (started.push(a), "started");
+    const caps = new ManagerCaps();
+    expect(await handleManagerRequest(h, req("link_start", { panel: A, text: "go", to: B }), caps)).toEqual({
+      result: "started",
+    });
+    expect(started).toEqual([[A, "go", B]]);
+    expect(
+      await handleManagerRequest(h, req("link_start", { panel: A, text: "go", to: "00000000-0000-4000-8000-0000000000ee" }), caps),
+    ).toEqual({ result: "gone" });
+    expect(started).toHaveLength(1);
+  });
+
+  it("link_log answers the host's conversation, or gone for an unknown link", async () => {
+    const h = fake();
+    expect(await handleManagerRequest(h, req("link_log", { link: "L1" }), new ManagerCaps())).toEqual({ result: "gone" });
+    const log = { active: false, end: "no" as const, entries: [] };
+    h.linkLog = (id) => (id === "L1" ? log : null);
+    expect(await handleManagerRequest(h, req("link_log", { link: "L1" }), new ManagerCaps())).toEqual(log);
   });
 
   it("link_remove of a link that touches the manager pane is refused", async () => {

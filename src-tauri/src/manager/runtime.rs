@@ -327,6 +327,20 @@ pub fn manager_set_root(
     Ok(canon.to_string_lossy().into_owned())
 }
 
+/// Choosing a directory does not grant access. Only manager_set_root can save it.
+#[tauri::command]
+pub async fn manager_pick_root(
+    webview: Webview,
+    request: Request<'_>,
+) -> YmuxResult<Option<String>> {
+    guard_local(&webview, &request, "manager_pick_root")?;
+    Ok(rfd::AsyncFileDialog::new()
+        .set_parent(&webview.window())
+        .pick_folder()
+        .await
+        .map(|folder| folder.path().to_string_lossy().into_owned()))
+}
+
 /// The stored work folder ("" when unset).
 #[tauri::command]
 pub fn manager_get_root(

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-2.5.0-7fdbca?style=flat-square" alt="version 2.5.0" />
+  <img src="https://img.shields.io/badge/version-2.7.0-7fdbca?style=flat-square" alt="version 2.7.0" />
 </p>
 
 <p align="center">
@@ -139,6 +139,9 @@ xattr -dr com.apple.quarantine /Applications/ymux.app
   are typed at the cursor. Nothing runs until you press Enter.
 - **Per-pane settings (⚙)**: set a custom background color and HotKey buttons
   (single- or multi-line commands on labelled buttons above the terminal).
+- **Chat view (experimental, off by default)**: a panel running Claude Code,
+  Codex or Antigravity can be shown as a chat (Settings -> Chat view). The agent
+  keeps running in the same terminal; only the view changes.
 - **Right-click menu**: the terminal's menu keeps copy / paste, queue a prompt,
   restart, switch account, broadcast and split at the top level, and groups the
   rest into submenus: **Open here** (Files, Editor, Git), **Git** (Git panel,
@@ -211,16 +214,11 @@ xattr -dr com.apple.quarantine /Applications/ymux.app
   session was last active. Works without agent tracking, by reading the CLI's
   own transcripts from disk. Shell-only panes keep restoring scrollback.
 
-  For Antigravity CLI the resume command is `agy --conversation <id>`, with
-  the flags the pane was started with that ymux knows. It is used only when
-  ymux could tell which conversation the pane runs: not while another `agy`
-  runs anywhere on the machine, nor after `agy -c`. agy conversations are
-  read from `~/.gemini/antigravity-cli`. A pane whose agy starts several
-  sub-processes before ymux first looks may stay unbound. A freshly started
-  agy pane is tied to its conversation only after you send it a prompt (agy
-  writes nothing before that). Two agy panes started fresh in the same run
-  both stay unbound, so a link between two agy panels waits until ymux is
-  restarted and both resume with `--conversation`.
+  Antigravity CLI creates a transcript after the first prompt. yMux checks
+  which conversation lock each `agy` client holds, so it can distinguish
+  multiple sessions started in the same folder. On restart, it resumes a
+  known conversation with `agy --conversation <id>`. You can also run this
+  command yourself if a previous run did not save the conversation ID.
 
   **Upgrade note.** After you have used agy panes, do not go back to v0.22.1
   or earlier: those versions drop all resume records when the sessions file
@@ -260,7 +258,12 @@ Drag from any of a panel's four connector handles (one per edge) to another pane
 the first agent finishes a turn, the receiver gets its last answer. Links are
 per workspace and need Claude Code, Codex or Antigravity CLI (`agy`) in both panes.
 
-- **Nothing runs until you start it.** Use "Start conversation with linked
+- **Talk to one peer.** Right-click the arrow or counter and turn on **Two-way link**.
+  Enter instructions and choose **Share protocol and instructions with both**
+  to queue a setup message for each agent. Choose **Start on this link…** in
+  the same menu to give just those two agents a task. Each direction has its
+  own round limit and instructions.
+- **Talk to multiple peers.** Use "Start conversation with linked
   agents…" in the panel menu (or the command palette), or the phone. The agent
   must end its turn with `[ymux-reply: yes]` (continue) or `[ymux-reply: no]`
   (stop); a missing or malformed tag stops the chain.
@@ -276,9 +279,10 @@ per workspace and need Claude Code, Codex or Antigravity CLI (`agy`) in both pan
 - **Antigravity CLI turn end.** agy takes part too. Its turn end is a
   quiet-time guess only, so a long silent pause in the middle of a turn can
   end the turn early and pass on a partial answer. Its answer is read only
-  once ymux knows which conversation the pane runs (see Session resume). The
-  phone's conversation view and pictures do not cover agy panels, and agy's
-  `Stop` hook and per-account folders are not supported.
+  once yMux knows which conversation the pane runs (see Session resume).
+  Turn on **Show agent conversations on paired devices** in remote settings
+  to see these conversations. The agy `Stop` hook and per-account folders
+  are unsupported.
 - **Conversation timeline.** The "Conversation" button in a link's popover and
   the "Conversations" button in the toolbar (the whole workspace) list from, to,
   round and status. It is kept in memory for this run only, the last 300
@@ -290,6 +294,11 @@ Link text stays on the machine, except what the phone's conversation view
 already shows (see Remote server).
 
 #### Manager agent
+
+Before starting, select the default agent and use the folder button to pick
+a work folder. Select **All yMux projects** or a workspace, then choose
+**Status report** to draft a request. Review it and send it. The selection
+tells the manager which projects to work on. Work folder restrictions still apply.
 
 One agent CLI (Claude Code by default, Codex selectable) can run yMux for you.
 Open the **Manager** view in the side panel, choose a **work folder**, and
@@ -379,7 +388,7 @@ what comes back. Run **"Fan out prompt to agents…"** from the command palette:
 | Field | Meaning |
 |-------|---------|
 | Repository / Base branch | Where the worktrees branch from |
-| Agents | 1 to 8 lanes; each is Claude Code or Codex, with an optional account |
+| Agents | 1 to 8 lanes; each is Claude Code, Codex or Antigravity CLI. An account can be chosen for Claude Code and Codex only |
 | Branch prefix | Default `fanout`. Branches are named `<prefix>/<run>-<agent>-<n>` |
 | Prompt | Up to 32 KiB, sent to every lane |
 | Open in a new workspace | Put the lanes in a fresh workspace |
@@ -629,7 +638,10 @@ and width persist; drag the left edge to resize.
   - remaining 5-hour and weekly quota with a reset countdown, shown as
     remaining or used (your choice). Quotas are fetched directly from Anthropic
     and OpenAI using the sign-in token those CLIs already stored on your PC
-    (see [Privacy](#privacy)).
+    (see [Privacy](#privacy));
+  - a warning when a running Claude Code or Codex account reaches 80% of its
+    5-hour or weekly limit: a toast, plus a system notification if
+    notifications are on. It works whether the view is open or not.
 
   Local totals refresh every 10 seconds while visible; account quotas are
   fetched at most once a minute (a failed fetch is retried sooner, and the ↻
@@ -788,7 +800,8 @@ are safe to delete.
 ymux has no accounts, analytics or telemetry, and runs no servers of its own. Layouts,
 scrollback, memos and settings stay on your PC. The only requests ymux makes on
 its own are the GitHub update check (the occasional rating / star banner sends
-nothing) and, if you use the Usage view, quota
+nothing) and, if you use the Usage view or run Claude Code or Codex in a
+panel (about once a minute, every 5 minutes while the window is hidden), quota
 requests to Anthropic and OpenAI that send the token those CLIs already stored
 locally to the provider that issued it. If you turn on the activity log you
 may also point ymux at webhook destinations and a summarizer endpoint; data goes

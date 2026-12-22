@@ -45,6 +45,7 @@ pub mod fileimg;
 pub mod json;
 pub mod last;
 pub mod pics;
+pub mod rich;
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -277,6 +278,7 @@ pub fn answer(
                 images,
                 big,
                 redact: true,
+                rich: false,
             },
             b.session_id,
             opened,
@@ -315,6 +317,7 @@ pub fn answer_local(
                 images: false,
                 big: true,
                 redact: false,
+                rich: false,
             },
             b.session_id,
             opened,
@@ -483,6 +486,15 @@ struct Item {
     link: Link,
     /// The picture files listed in `images`: ordinal and resolved path.
     named: Vec<(u32, String)>,
+    /// The local chat view's part ([`rich`]); `None` in every other reading.
+    extra: Option<rich::Extra>,
+}
+
+impl Item {
+    /// What the item costs a page: its text, or all of it for a rich one.
+    fn weight(&self) -> usize {
+        self.extra.as_ref().map_or(self.text.len(), |e| e.bytes)
+    }
 }
 
 /// A `Read` call and the result that answers it, matched by tool-use id. Only
@@ -1085,8 +1097,9 @@ fn line_items(agent: AgentKind, line: &[u8], images: bool) -> Vec<Item> {
 }
 
 /// [`line_items`]; `redact` off only for the local manager view.
+#[cfg(test)]
 fn line_items_r(agent: AgentKind, line: &[u8], images: bool, redact: bool) -> Vec<Item> {
-    with_items_r(agent, line, images, redact, |items| {
+    with_items_r(agent, line, images, redact, None, |items| {
         items.into_iter().map(|i| i.item).collect()
     })
     .unwrap_or_default()
@@ -1101,15 +1114,17 @@ fn with_items<R>(
     images: bool,
     f: impl for<'t> FnOnce(Vec<ItemP<'t>>) -> R,
 ) -> Option<R> {
-    with_items_r(agent, line, images, true, f)
+    with_items_r(agent, line, images, true, None, f)
 }
 
-/// [`with_items`]; `redact` off only for the local manager view.
+/// [`with_items`]; `redact` off only for the local views, `caps` only for the
+/// local chat view (rich items, cleaned and never redacted).
 fn with_items_r<R>(
     agent: AgentKind,
     line: &[u8],
     images: bool,
     redact: bool,
+    caps: Option<&rich::Caps>,
     f: impl for<'t> FnOnce(Vec<ItemP<'t>>) -> R,
 ) -> Option<R> {
     // A CRLF file leaves a `\r` on every line.
@@ -1147,12 +1162,29 @@ fn with_items_r<R>(
         AgentKind::Codex => codex_raw(&v, images),
         AgentKind::Agy => agy_raw(&v),
     };
+    let mut calls = caps
+        .map(|c| rich::calls(agent, &v, c))
+        .unwrap_or_default()
+        .into_iter();
+    let mut left = caps.map_or(0, |c| c.line_text);
     let mut out: Vec<ItemP<'_>> = Vec::new();
     let mut bytes = 0usize;
     let mut ord = 0u32;
     let (mut n_text, mut n_pic) = (0usize, 0usize);
     for r in raw {
+        let mut extra = None;
         let (role, text, pics, link) = match r {
+            Raw::Text(role, t, pics) if caps.is_some() => {
+                let (t, e) = rich::message(&t, &mut left, caps.unwrap_or(&rich::PAGE));
+                extra = Some(e);
+                (role, t, pics, Link::None)
+            }
+            Raw::Tool(name, summary, link) if caps.is_some() => {
+                let text = clip::chat_tool_line_local(&name, &summary);
+                let c = caps.unwrap_or(&rich::PAGE);
+                extra = Some(rich::tool(calls.next(), &name, &summary, &text, c));
+                ("tool", text, Vec::new(), link)
+            }
             Raw::Text(role, t, pics) if redact => (role, clip::chat_text(&t), pics, Link::None),
             Raw::Text(role, t, pics) => (role, clip::chat_text_local(&t), pics, Link::None),
             Raw::Tool(name, summary, link) if redact => (
@@ -1167,7 +1199,10 @@ fn with_items_r<R>(
                 Vec::new(),
                 link,
             ),
-            Raw::ToolPics(pics, link) => ("tool", String::new(), pics, link),
+            Raw::ToolPics(pics, link) => {
+                extra = caps.map(|_| rich::plain());
+                ("tool", String::new(), pics, link)
+            }
         };
         if text.trim().is_empty() && pics.is_empty() {
             continue;
@@ -1185,7 +1220,9 @@ fn with_items_r<R>(
             n_pic += 1;
             LINE_ITEMS_MAX + n_pic - 1
         } else {
-            if n_text >= LINE_ITEMS_MAX || bytes + text.len() > LINE_BYTES_MAX {
+            // A rich line never drops items for their size: texts are cut.
+            let full = caps.is_none() && bytes + text.len() > LINE_BYTES_MAX;
+            if n_text >= LINE_ITEMS_MAX || full {
                 break;
             }
             n_text += 1;
@@ -1220,8 +1257,27 @@ fn with_items_r<R>(
                 images: listed,
                 link,
                 named: Vec::new(),
+                extra,
             },
             pics: numbered,
+        });
+    }
+    let results = caps
+        .map(|c| rich::results(agent, &v, c))
+        .unwrap_or_default();
+    for (n, e) in (rich::RESULT_IDX..).zip(results) {
+        out.push(ItemP {
+            item: Item {
+                role: "result",
+                text: String::new(),
+                ts_ms,
+                idx: n,
+                images: Vec::new(),
+                link: Link::None,
+                named: Vec::new(),
+                extra: Some(e),
+            },
+            pics: Vec::new(),
         });
     }
     Some(f(out))
@@ -1252,6 +1308,9 @@ struct Rd {
     /// Redact texts (the phone). Off only for the local manager view, whose
     /// text never leaves the machine.
     redact: bool,
+    /// The local chat view ([`rich`]): tool calls, results and whole texts.
+    /// Never for a device.
+    rich: bool,
 }
 
 struct Src {
@@ -1403,12 +1462,20 @@ struct Page {
 /// Would adding `n` items of `b` bytes to a page that holds `count` / `bytes`
 /// break a reply bound?
 fn overflows(count: usize, bytes: usize, items: &[Item]) -> bool {
-    count + items.len() > CHAT_ITEMS_MAX
-        || bytes + items.iter().map(|i| i.text.len()).sum::<usize>() > CHAT_BYTES_MAX - PAGE_SLACK
+    // A rich line can be bigger than the plain limits: the first line of a
+    // page is always taken, so paging moves.
+    let rich = items.iter().any(|i| i.extra.is_some());
+    let max = if rich {
+        rich::PAGE_BYTES
+    } else {
+        CHAT_BYTES_MAX - PAGE_SLACK
+    };
+    (!rich || count > 0)
+        && (count + items.len() > CHAT_ITEMS_MAX || bytes + text_bytes(items) > max)
 }
 
 fn text_bytes(items: &[Item]) -> usize {
-    items.iter().map(|i| i.text.len()).sum()
+    items.iter().map(Item::weight).sum()
 }
 
 /// Items of the line `[ls, le)` (`le` exclusive of its newline) held in `buf`
@@ -1432,7 +1499,12 @@ fn items_of(
     };
     let mut items = buf
         .get(a..b)
-        .map(|l| line_items_r(rd.agent, l, rd.images, rd.redact))
+        .and_then(|l| {
+            let caps = rd.rich.then_some(&rich::PAGE);
+            with_items_r(rd.agent, l, rd.images, rd.redact, caps, |items| {
+                items.into_iter().map(|i| i.item).collect::<Vec<_>>()
+            })
+        })
         .unwrap_or_default();
     if let Some(f) = files {
         attach_files(&mut items, f);
@@ -1510,7 +1582,11 @@ fn drop_read_dupes(lines: &mut Vec<(u64, Vec<Item>)>, files: Option<&fileimg::Fi
             }
             named.extend(it.named.iter().map(|(_, p)| p.clone()));
         }
-        items.retain(|it| !(it.text.is_empty() && it.images.is_empty()));
+        items.retain(|it| {
+            !it.text.is_empty()
+                || !it.images.is_empty()
+                || it.extra.as_ref().is_some_and(|e| e.result.is_some())
+        });
     }
     lines.retain(|(_, items)| !items.is_empty());
 }
@@ -1745,10 +1821,26 @@ fn reply(agent: AgentKind, conv: &str, page: Page) -> Value {
                         .images
                         .iter()
                         .map(|m| {
-                            json!({"id": pics::make_id(*off, m.ord), "type": m.kind,
+                            // The chat view names the type without `image/`.
+                            let kind = match it.extra {
+                                Some(_) => m.kind.trim_start_matches("image/"),
+                                None => m.kind,
+                            };
+                            json!({"id": pics::make_id(*off, m.ord), "type": kind,
                                    "size": m.size})
                         })
                         .collect();
+                }
+                if let Some(e) = &it.extra {
+                    if e.more {
+                        v["more"] = json!(true);
+                    }
+                    if let Some(t) = &e.tool {
+                        v["tool"] = t.clone();
+                    }
+                    if let Some(r) = &e.result {
+                        v["result"] = r.clone();
+                    }
                 }
                 v
             })
@@ -1807,6 +1899,7 @@ pub fn read_with(
                 images,
                 big: true,
                 redact: true,
+                rich: false,
             };
             read_opened(rd, session_id, o, conv, pos, &mut 0).ok()
         })
@@ -2178,8 +2271,12 @@ impl Src {
 #[cfg(test)]
 mod file_tests;
 #[cfg(test)]
+mod golden_tests;
+#[cfg(test)]
 mod last_tests;
 #[cfg(test)]
 mod pic_tests;
+#[cfg(test)]
+mod rich_tests;
 #[cfg(test)]
 mod tests;

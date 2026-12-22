@@ -40,6 +40,7 @@ import type { Eol } from "../editor/eol";
 import type { DiffSummary, FileDiff } from "../diff/types";
 import { forgetPane, type AutoAnswerEvent } from "../autocontinue/model";
 import { bumpInput } from "../remote/inputGen";
+import type { ChatDetail, ChatPicture, ChatReply } from "../chat/host";
 
 export interface SpawnArgs {
   id: Uuid;
@@ -445,6 +446,19 @@ export const summarizerApi = {
   test: (): Promise<{ used_llm: boolean; text: string }> => call("summarizer_test"),
   setApiKey: (value: string): Promise<void> => call("summarizer_set_api_key", { value }),
   keyStatus: (): Promise<{ set: boolean }> => call("summarizer_key_status"),
+};
+
+/// The chat view (experimental): a pane's own agent conversation, read by the
+/// desktop from the transcript. Local only.
+export const chatApi = {
+  read: (paneId: Uuid, pos: { conv: string; after?: number; before?: number }): Promise<ChatReply> =>
+    call("agent_chat", { paneId, conv: pos.conv, after: pos.after ?? null, before: pos.before ?? null }),
+  detail: (paneId: Uuid, conv: string, id: string): Promise<ChatDetail> =>
+    call("agent_chat_detail", { paneId, conv, id }),
+  image: (paneId: Uuid, conv: string, id: string): Promise<ChatPicture> =>
+    call("agent_chat_image", { paneId, conv, id }),
+  /// Files to attach; empty when the dialog was cancelled.
+  pickFiles: (): Promise<string[]> => call("agent_chat_pick_files"),
 };
 
 export const api = {
@@ -870,6 +884,7 @@ export const managerApi = {
   chat: (conv: string, after: number | null, before: number | null, logSince: number): Promise<unknown> =>
     call("manager_chat", { conv, after, before, logSince }),
   setRoot: (path: string): Promise<string> => callKind("manager_set_root", { path }),
+  pickRoot: (): Promise<string | null> => call("manager_pick_root"),
   getRoot: (): Promise<string> => call("manager_get_root"),
 };
 

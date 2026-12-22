@@ -27,6 +27,31 @@ describe("detectBlockingScreen", () => {
     ).toBe("trust");
     expect(detectBlockingScreen(["Allow Codex to work in this folder without asking for approval"])).toBe("trust");
   });
+  it("matches Antigravity CLI's trust dialog", () => {
+    expect(
+      detectBlockingScreen([
+        "Accessing workspace:",
+        "C:\\wt",
+        "Do you trust the contents of this project?",
+        "Antigravity CLI requires permission to read, edit, and execute files here.",
+        "> Yes, I trust this folder",
+        "  No, exit",
+        "  ↑/↓ Navigate · enter Confirm",
+      ]),
+    ).toBe("trust");
+    // Its idle prompt is not a dialog.
+    expect(detectBlockingScreen(["> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)"])).toBeNull();
+    // The question alone is enough.
+    expect(detectBlockingScreen(["Do you trust the contents of this project?"])).toBe("trust");
+  });
+  it("finds a dialog drawn at the top of a tall screen", () => {
+    const blank = Array<string>(70).fill("");
+    const codex = ["Folder access", "C:\\repo", "", "Trust this folder? Codex can read, edit, and run files here", "", "› 1. Trust and continue", "  2. Back to Agent Command Center"];
+    expect(detectBlockingScreen([...codex, ...blank])).toBe("trust");
+    expect(detectBlockingScreen(["Pick one", "❯ 1. Light", "  2. Dark", ...blank])).toBe("select");
+    // Old text far above the rows in use is still not a dialog.
+    expect(detectBlockingScreen([...codex, ...Array<string>(40).fill("output"), ...blank])).toBeNull();
+  });
   it("is case-insensitive", () => {
     expect(detectBlockingScreen(["TRUST THIS FOLDER"])).toBe("trust");
   });
@@ -78,6 +103,49 @@ describe("bordered select menus", () => {
   it("still ignores a boxed prompt that is not a numbered option", () => {
     expect(detectBlockingScreen(["│ ❯ 1 file changed │"])).toBeNull();
     expect(detectBlockingScreen(["│ ❯ fix the 2. bug │"])).toBeNull();
+  });
+});
+
+describe("what stands above the agent's input line", () => {
+  const input = ["────────", "❯ ", "────────", "auto mode on"];
+  it("is history: the user's own numbered message, or prose about Enter", () => {
+    expect(detectBlockingScreen(["❯ 1. fix the header", "  2. fix the footer", "● Done.", ...input])).toBeNull();
+    expect(detectBlockingScreen(["• Run it, then press Enter to continue.", "› Ask Codex to do anything", "gpt-5"])).toBeNull();
+    expect(detectBlockingScreen(["then press Enter to continue."])).toBeNull();
+  });
+  it("still is while the next message sits in the input line", () => {
+    const typed = ["❯ 1. fix the header", "  2. fix the footer", "● Done.", "────", "❯ Say only THREE.", "────"];
+    expect(detectBlockingScreen(typed, "Say only THREE.")).toBeNull();
+    const numbered = typed.map((r) => r.replace("Say only THREE.", "1. second list"));
+    expect(detectBlockingScreen(numbered, "1. second list\n2. more")).toBeNull();
+  });
+  it("does not hide an open question", () => {
+    expect(detectBlockingScreen(["❯ 1. fix the header", "❯ run it", "Proceed?", "❯ 1. Yes", "  2. No"])).toBe("select");
+    expect(detectBlockingScreen([...input, "Do you trust this folder?"])).toBe("trust");
+  });
+});
+
+describe("dialogs without numbers", () => {
+  const bypass = [
+    "WARNING: Claude Code running in Bypass Permissions mode",
+    "",
+    "❯ No, exit",
+    "  Yes, I accept",
+    "",
+    "enter to confirm · esc to cancel",
+  ];
+  it("knows them by the key hint at the bottom", () => {
+    expect(detectBlockingScreen([...bypass, "", ""])).toBe("select");
+    expect(detectBlockingScreen(["> Yes", "  No", "↑/↓ Navigate · enter Confirm", "auto · Gemini"])).toBe("select");
+  });
+  it("knows a boxed, a wrapped and a bare one", () => {
+    expect(detectBlockingScreen(["│ Ready │", "│ enter to confirm │", "╰──────╯"])).toBe("select");
+    expect(detectBlockingScreen(["Login successful.", "Press Enter to continue…"])).toBe("select");
+    expect(detectBlockingScreen(["❯ No, exit", "enter to confirm", "· esc to", "cancel · tab", "to switch"])).toBe("select");
+  });
+  it("does not take the same words further up for one", () => {
+    expect(detectBlockingScreen([...bypass, "output", "────", "❯ ", "auto mode on"])).toBeNull();
+    expect(detectBlockingScreen(["press enter to send a message"])).toBeNull();
   });
 });
 

@@ -56,7 +56,7 @@ MakeAppx의 기본 검증을 실행하며 `/nv`로 검증을 생략하지 않습
 
 결과:
 
-- `target/store/ymux_1.13.6.0_x64.msix`
+- `target/store/ymux_X.Y.Z.0_x64.msix`
 - 같은 파일의 `.sha256` 체크섬
 - `package-files.json`: 패키지 파일별 크기와 SHA256
 
@@ -64,7 +64,9 @@ MakeAppx의 기본 검증을 실행하며 `/nv`로 검증을 생략하지 않습
 
 1. yMux 앱(Store ID `9N20Z9NKD2Q1`)에서 새 제출을 엽니다.
 2. Packages에 위 MSIX를 업로드하고 identity, x64, OS 최소 버전과 13개 언어를 확인합니다.
-3. 제한 기능 질문에 아래 사유를 제출합니다. Store 설명, 스크린샷, 개인정보 관련
+3. [listingData.csv](../../listingData.csv)의 13개 언어별 변경 사항을 확인하고 스토어 목록으로 가져옵니다.
+   MSIX 빌드 스크립트는 이 파일을 변경하거나 패키지에 포함하지 않습니다.
+4. 제한 기능 질문에 아래 사유를 제출합니다. Store 설명, 스크린샷, 개인정보 관련
    질문과 인증 테스트 결과를 확인한 다음 제출합니다.
 
 이 MSIX에는 `AppxSignature.p7x`가 없습니다. **Store 업로드용 unsigned 패키지**이며,

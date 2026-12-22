@@ -267,6 +267,9 @@ async function runStart(
     spec.title = t("manager.title");
     let started: { argv: string[]; cwd: string };
     try {
+      // manager_start reads the saved default. Start can beat the debounce.
+      if (!(await manager.flush())) return fail("save");
+      if (cancelled()) return await undo();
       started = await managerApi.start(spec.id, opts.resume);
       backendUp = true;
     } catch (e) {

@@ -49,6 +49,7 @@ function fakeManager(over: Partial<FakeManager> = {}): FakeManager & Record<stri
     workspace: 0,
     workspaces: [] as { id: number }[],
     defaultShell: "sh",
+    flush: async () => true,
     agentTrackingOn: () => m.tracking,
     managerWorkspaceId: () => m.workspace,
     createWorkspaceNamed: async () => {
@@ -129,6 +130,12 @@ describe("error words", () => {
 });
 
 describe("one start path, one state", () => {
+  it("does not launch the stale default if saving the selected agent fails", async () => {
+    const m = fakeManager({ flush: async () => false });
+    const result = await mod.startManager(asM(m), { resume: true });
+    expect(result.ok).toBe(false);
+    expect(calls).not.toContain("api.start:true");
+  });
   it("goes off -> starting -> on, and reports the state to listeners", async () => {
     const seen: string[] = [];
     mod.onManagerRunChange(() => seen.push(mod.managerRunState().state));

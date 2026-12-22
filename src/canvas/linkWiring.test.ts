@@ -84,6 +84,14 @@ describe("pollAnswer", () => {
 });
 
 describe("wireLinks", () => {
+  it("waits for the agy process scan on a first turn and delivers the reply", async () => {
+    setup(async () => ANSWER_YES);
+    host.fetchAnswer.mockResolvedValueOnce({ kind: "unbound" });
+    startA();
+    bus.emit({ kind: "agent-turn-ended", paneId: "A", agent: "agy", at: 200 });
+    await flush();
+    expect(host.enqueued[1]?.[0]).toBe("B");
+  });
   it("deliveries_go_through_the_queue", async () => {
     setup(async () => ANSWER_YES);
     startA();
@@ -251,6 +259,22 @@ describe("wireLinks", () => {
     setup(async () => ANSWER_YES);
     expect(ctl.tryStart("A", "x")).toBe("started");
     expect(ctl.log.entries(1)[0]).toMatchObject({ kind: "start", text: "x" });
+    // Without a peer the new chain is already the link's latest conversation, not the previous one.
+    expect(ctl.log.conversation(1, "L1")).toMatchObject({ active: true, entries: [{ text: "x" }] });
+  });
+  it("try_start_with_a_peer_needs_both_idle_and_a_link_to_the_peer", async () => {
+    setup(async () => ANSWER_YES);
+    expect(ctl.tryStart("A", "x", "C")).toBe("none");
+    links = [{ ...links[0], enabled: false }];
+    expect(ctl.tryStart("A", "x", "B")).toBe("none");
+    links = withLink([], "A", "B", "L1");
+    startA();
+    expect(ctl.tryStart("C", "x", "A")).toBe("busy");
+    expect(ctl.tryStart("A", "x", "B")).toBe("busy");
+
+    setup(async () => ANSWER_YES);
+    expect(ctl.tryStart("A", "x", "B")).toBe("started");
+    expect(ctl.log.entries(1)[0]).toMatchObject({ kind: "start", linkId: "L1" });
   });
   it("stop_chains_of_reports_and_logs", () => {
     setup(async () => ANSWER_YES);

@@ -47,6 +47,7 @@ const SECTIONS: { id: SettingsSection; tKey: string; icon: IconName }[] = [
   { id: "accounts", tKey: "settings.section.accounts", icon: "user" },
   { id: "security", tKey: "settings.section.security", icon: "shield" },
   { id: "canvas", tKey: "settings.section.canvas", icon: "grid" },
+  { id: "chat", tKey: "settings.section.chat", icon: "chat" },
   { id: "activity", tKey: "settings.section.activity", icon: "bell" },
   { id: "remote", tKey: "settings.section.remote", icon: "phone" },
   { id: "syntax", tKey: "settings.section.syntax", icon: "sparkle" },
@@ -296,6 +297,9 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
       case "canvas":
         renderCanvas(section);
         break;
+      case "chat":
+        renderChat(section);
+        break;
       case "security":
         renderSecuritySection(section, manager, switchSection);
         break;
@@ -481,6 +485,45 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
   // Surface colour, dot grid and panel shadow. Empty colour = automatic
   // (derived from the theme, `src/canvas/surface.ts`); every change is saved
   // and applied to all canvases at once.
+
+  function renderChat(host: HTMLElement): void {
+    host.classList.add("settings-chat");
+    const h = document.createElement("h3");
+    h.textContent = t("settings.section.chat");
+    host.appendChild(h);
+    const toggle = (label: string, on: boolean, set: (v: boolean) => void): HTMLInputElement => {
+      const row = document.createElement("label");
+      row.className = "settings-row";
+      const text = document.createElement("span");
+      text.className = "settings-row__label";
+      text.textContent = label;
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = on;
+      box.addEventListener("change", () => set(box.checked));
+      row.append(text, box);
+      host.appendChild(row);
+      return box;
+    };
+    const agents: HTMLInputElement[] = [];
+    toggle(t("settings.chat.enable"), manager.chatEnabled, (on) => {
+      manager.setChatSettings({ chat_ui: on });
+      for (const box of agents) box.disabled = !on;
+    });
+    const hint = document.createElement("p");
+    hint.className = "settings-row__hint";
+    hint.textContent = t("settings.chat.hint");
+    host.appendChild(hint);
+    // Product names are not translated.
+    for (const [kind, name] of [["claude", "Claude Code"], ["codex", "Codex"], ["agy", "Antigravity"]]) {
+      const box = toggle(`${t("settings.chat.openAs")}: ${name}`, manager.chatDefaultAgents.includes(kind), (on) => {
+        const rest = manager.chatDefaultAgents.filter((a) => a !== kind);
+        manager.setChatSettings({ chat_default_agents: on ? [...rest, kind] : rest });
+      });
+      box.disabled = !manager.chatEnabled;
+      agents.push(box);
+    }
+  }
 
   function renderCanvas(host: HTMLElement): void {
     const h = document.createElement("h3");

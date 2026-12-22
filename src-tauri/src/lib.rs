@@ -17,6 +17,7 @@ pub mod agent_scan;
 pub mod agent_scan_disk;
 pub mod agent_sessions;
 pub mod agents;
+pub mod agy_presence;
 pub mod config;
 // Per-pane auto-continue: answers Claude Code's AskUserQuestion from the
 // PreToolUse hook. Pure, so its choice logic is tested on Linux CI.
@@ -85,6 +86,10 @@ pub mod commands;
 // the ungated `fsx`/`textfile`.
 #[cfg(feature = "desktop")]
 pub mod fsops;
+
+// The chat view's `agent_chat*` commands (experimental).
+#[cfg(feature = "desktop")]
+pub mod agent_chat;
 
 // Agent links: the canvas's `canvas_last_answer` command (rule 19).
 #[cfg(feature = "desktop")]

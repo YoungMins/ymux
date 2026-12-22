@@ -462,7 +462,7 @@ fn agy_flag(flag: &str) -> Option<FlagRule> {
         "--model" | "--agent" | "--effort" | "--mode" | "--add-dir" => KeepValue,
         "--dangerously-skip-permissions" | "--sandbox" => KeepBool,
         // An initial prompt is never re-sent.
-        "--conversation" | "-i" | "--prompt-interactive" => DropValue,
+        "--conversation" | "--resume" | "-r" | "-i" | "--prompt-interactive" => DropValue,
         "-c" | "--continue" => Drop,
         _ => return None,
     })
@@ -837,8 +837,7 @@ pub struct PaneObservation {
     /// The agent process the scan found in the pane. `None` from the hook
     /// listener, which cannot see processes.
     pub process: Option<PaneProcess>,
-    /// The id Claude's own `~/.claude/sessions/<pid>.json` names for that
-    /// process, already vetted by `agent_binding::registry_session_id`.
+    /// The vetted Claude pid file or agy presence file held by this process.
     pub pid_file_session_id: Option<String>,
     /// The agent's config directory in this pane (`AgentDirs::for_agent`),
     /// stamped onto the record.
@@ -1178,9 +1177,17 @@ impl SessionTracker {
                     .map(|s| (s, IdSource::Process))
             })
             .or_else(|| {
+                // agy can switch conversations: once its lock has named one,
+                // a scan that misses the lock must not go back to argv's.
+                let bound = self
+                    .bindings
+                    .get(&pane)
+                    .and_then(|b| b.session_id.as_ref())
+                    .filter(|_| agent == AgentKind::Agy);
                 obs.process
                     .as_ref()
                     .and_then(|p| argv_session_id(agent, &p.argv))
+                    .filter(|id| !bound.is_some_and(|b| b != id))
                     .map(|s| (s, IdSource::Process))
             });
         if let Some((id, source)) = exact {
@@ -1963,6 +1970,16 @@ mod tests {
             cmd(AgentKind::Agy, "agy -c --sandbox", Posix),
             format!("{bare} --sandbox")
         );
+        for flag in ["--resume", "-r"] {
+            assert_eq!(
+                cmd(
+                    AgentKind::Agy,
+                    &format!("agy {flag} {ID_B} --sandbox"),
+                    Posix
+                ),
+                format!("{bare} --sandbox")
+            );
+        }
         assert_eq!(
             cmd(AgentKind::Agy, "agy -i 'hello there' --sandbox", Posix),
             format!("{bare} --sandbox")
@@ -3397,6 +3414,55 @@ mod tests {
             });
             assert_eq!(codex_active(&t, a), None, "{argv:?}");
         }
+    }
+
+    #[test]
+    fn agy_process_locks_bind_simultaneous_panes_for_chat_and_restart() {
+        let mut t = SessionTracker::default();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("sessions.json");
+        for (pid, id) in [(100, ID_A), (200, ID_B)] {
+            let pane = Uuid::from_u128(pid as u128);
+            let mut obs = agy_obs(pane, pid, 1000, &["agy"]);
+            obs.pid_file_session_id = Some(id.into());
+            t.observe(
+                &obs,
+                1100,
+                &[agy_other(300 - pid, 1000, CWD)],
+                |_, _| panic!(),
+            );
+            let record = t.servable_record(pane, 1100).unwrap();
+            assert_eq!(record.source, IdSource::Process);
+            assert_eq!(record.session_id, id);
+        }
+        save_to(&file, t.store()).unwrap();
+        let saved = load_from(&file);
+        for (pid, id) in [(100, ID_A), (200, ID_B)] {
+            let plan = outcome_for(
+                saved.get(Uuid::from_u128(pid)),
+                "agy",
+                ShellFamily::PowerShell,
+                1200,
+                |_| true,
+            );
+            let ResumeOutcome::Resume { plan } = plan else {
+                panic!("missing resume plan")
+            };
+            assert_eq!(plan.command, format!("agy --conversation {id}"));
+        }
+    }
+
+    #[test]
+    fn a_missed_agy_lock_does_not_go_back_to_the_conversation_in_argv() {
+        let (a, mut t) = (Uuid::from_u128(1), SessionTracker::default());
+        let mut o = agy_obs(a, 100, 1_000, &["agy", "--conversation", ID_A]);
+        t.observe(&o, 1_100, &[], |_, _| panic!());
+        assert_eq!(codex_active(&t, a).as_deref(), Some(ID_A));
+        o.pid_file_session_id = Some(ID_B.into());
+        t.observe(&o, 1_102, &[], |_, _| panic!());
+        o.pid_file_session_id = None;
+        t.observe(&o, 1_104, &[], |_, _| panic!());
+        assert_eq!(codex_active(&t, a).as_deref(), Some(ID_B));
     }
 
     #[test]

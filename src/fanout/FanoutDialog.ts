@@ -8,7 +8,8 @@ import type { AccountProfile, DetectedAgent } from "../types";
 import type { BranchList } from "../ipc/bridge";
 import { open } from "../ui/Dialog";
 import { t } from "../i18n/i18n";
-import { ACCOUNT_NONE } from "../accounts/accountModel";
+import { ACCOUNT_NONE, agentUsesAccounts } from "../accounts/accountModel";
+import { laneAccount } from "./plan";
 import { MAX_LANES, validateLanes, type Lane, type LaneError } from "./lanes";
 
 export interface FanoutRequest {
@@ -26,7 +27,7 @@ export interface FanoutRequest {
 export interface FanoutInit {
   repo: string;
   branches: BranchList;
-  /// Already limited to the agents a lane may run (claude / codex).
+  /// Already limited to the agents a lane may run (`LANE_AGENTS`).
   agents: readonly DetectedAgent[];
   accounts: readonly AccountProfile[];
 }
@@ -114,6 +115,12 @@ export async function askFanout(init: FanoutInit): Promise<FanoutRequest | null>
       agent.title = t("fanout.agent");
       const account = select(accountOptions, "");
       account.title = t("account.title");
+      const syncAccount = () => {
+        account.value = laneAccount(agent.value, account.value);
+        account.disabled = !agentUsesAccounts(agent.value);
+      };
+      agent.addEventListener("change", syncAccount);
+      syncAccount();
       const rm = document.createElement("button");
       rm.type = "button";
       rm.className = "dialog__btn";

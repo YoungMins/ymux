@@ -4,6 +4,7 @@
 // exactly the ones it accepts. Never throws: a failure is `{result:"failed"}`.
 
 import type { Rect } from "../canvas/geometry";
+import type { LinkConversation } from "../canvas/linkLog";
 import { menuOptions } from "../terminal/menuDetect";
 import type { ManagerRequest, Uuid } from "../types";
 import { rolesRects } from "./recipeLayout";
@@ -105,9 +106,12 @@ export interface ManagerHost {
     opts: { instruction?: string; max_rounds?: number },
   ): { link: HostLink } | { refusal: "self" | "duplicate" | "not-terminal" };
   deleteLink(id: string): void;
-  startChain(id: Uuid, text: string): ChainStart;
+  /// With `peer`, the chain stays between the two panels.
+  startChain(id: Uuid, text: string, peer?: Uuid): ChainStart;
   stopChains(id: Uuid): "stopped" | "none" | "gone";
   chainActive(id: Uuid): boolean;
+  /// The latest conversation on a link; null for an unknown link.
+  linkLog(id: string): LinkConversation | null;
 }
 
 /// What the manager has made and still holds open. A panel closed by anyone
@@ -267,12 +271,16 @@ function removeLink(host: ManagerHost, id: string): Result {
   return { result: "ok" };
 }
 
-function startChain(host: ManagerHost, caps: ManagerCaps, id: Uuid, text: string): Result {
-  // A chain reaching the manager's own pane would type into it.
-  const m = host.managerPaneId();
-  if (m !== null && host.links().some((l) => l.from === id && l.to === m)) return { result: "refused" };
+function startChain(host: ManagerHost, caps: ManagerCaps, id: Uuid, text: string, peer?: Uuid): Result {
+  if (peer !== undefined) {
+    if (!host.isOpen(peer)) return { result: "gone" };
+  } else {
+    // A chain reaching the manager's own pane would type into it.
+    const m = host.managerPaneId();
+    if (m !== null && host.links().some((l) => l.from === id && l.to === m)) return { result: "refused" };
+  }
   if (!caps.chainRoom((p) => host.chainActive(p))) return { result: "full" };
-  const r = host.startChain(id, text);
+  const r = host.startChain(id, text, peer);
   if (r === "started") caps.noteChain(id);
   return { result: r };
 }
@@ -406,8 +414,10 @@ async function run(host: ManagerHost, req: ManagerRequest, caps: ManagerCaps): P
     case "link_start": {
       const id = str(a, "panel");
       if (!host.isOpen(id)) return { result: "gone" };
-      return startChain(host, caps, id, str(a, "text"));
+      return startChain(host, caps, id, str(a, "text"), str(a, "to") || undefined);
     }
+    case "link_log":
+      return { ...(host.linkLog(str(a, "link")) ?? { result: "gone" }) };
     case "link_stop":
       return { result: host.stopChains(str(a, "panel")) };
     case "recipe_apply":

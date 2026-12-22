@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DetectedAgent } from "../types";
-import { laneAgents, laneSpec, plainAgentCommand } from "./plan";
+import { laneAccount, laneAgents, laneSpec, plainAgentCommand } from "./plan";
 
 const agent = (id: string, over: Partial<DetectedAgent> = {}): DetectedAgent => ({
   id,
@@ -17,15 +17,26 @@ describe("plainAgentCommand", () => {
   it("never carries bypass flags", () => {
     expect(plainAgentCommand(agent("claude"), "unknown")).toBe("claude");
   });
+  it("starts agy without its bypass flag", () => {
+    expect(plainAgentCommand(agent("agy"), "unknown")).toBe("agy");
+  });
   it("quotes an off-PATH agent and keeps the null for unrunnable ones", () => {
     expect(plainAgentCommand(agent("codex", { powershell_only: true }), "cmd")).toBeNull();
   });
 });
 
 describe("laneAgents", () => {
-  it("keeps only claude and codex, in that order", () => {
-    const got = laneAgents([agent("opencode"), agent("codex"), agent("claude")]);
-    expect(got.map((a) => a.id)).toEqual(["claude", "codex"]);
+  it("keeps only claude, codex and agy, in that order", () => {
+    const got = laneAgents([agent("agy"), agent("opencode"), agent("codex"), agent("claude")]);
+    expect(got.map((a) => a.id)).toEqual(["claude", "codex", "agy"]);
+  });
+});
+
+describe("laneAccount", () => {
+  it("keeps the choice only for agents that use accounts", () => {
+    expect(laneAccount("claude", "ab12cd34")).toBe("ab12cd34");
+    expect(laneAccount("codex", "none")).toBe("none");
+    expect(laneAccount("agy", "ab12cd34")).toBe("");
   });
 });
 

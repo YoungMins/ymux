@@ -31,6 +31,49 @@ function aToB(l: readonly AgentLink[] = links): Delivery {
 }
 
 describe("LinkRouter", () => {
+  it("releases both panes when the one-way recipient finishes", () => {
+    const graph = withLink([links[0]], "B", "C", "L3");
+    const s = r.start("A", "Go", graph, (p) => p, "B");
+    r.delivered(s.tag, true, 100);
+    r.turnEnded("A", graph);
+    const [hop] = deliveries(r.answer("A", ans("x\n[ymux-reply: yes]", 150), graph, (p) => p));
+    r.delivered(hop.tag, true, 200);
+    expect(r.turnEnded("B", graph)).toEqual({ read: false });
+    expect(r.busy("A") || r.busy("B")).toBe(false);
+  });
+  it("a broadcast ends once every branch has finished, not before", () => {
+    const graph = withLink(withLink([], "A", "B", "L1"), "A", "C", "L2");
+    r.delivered(r.start("A", "Go", graph, (p) => p).tag, true, 100);
+    r.turnEnded("A", graph);
+    const [b, c] = deliveries(r.answer("A", ans("x\n[ymux-reply: yes]", 150), graph, (p) => p));
+    r.delivered(b.tag, true, 200);
+    r.turnEnded("B", graph);
+    expect(r.busy("A")).toBe(true);
+    r.delivered(c.tag, true, 300);
+    r.turnEnded("C", graph);
+    expect(r.busy("A") || r.busy("B") || r.busy("C")).toBe(false);
+  });
+  it("a pair keeps its labels whichever side starts", () => {
+    for (const [from, to] of [["A", "B"], ["B", "A"]]) {
+      const s = r.start(from, "Go", links, () => "Same", to);
+      expect(r.labelOf(s.chain, "A", () => "")).toBe("Same");
+      expect(r.labelOf(s.chain, "B", () => "")).toBe("Same #2");
+    }
+  });
+  it("a line start reaches only its pair, even after a new outgoing link appears", () => {
+    const graph = withLink(withLink(links, "A", "C", "L3"), "B", "C", "L4");
+    const s = r.start("A", "Go", graph, (p) => p, "B");
+    expect(s.text).not.toContain('"C"');
+    r.delivered(s.tag, true, 100);
+    r.turnEnded("A", graph);
+    const hops = deliveries(r.answer("A", ans("x\n[ymux-reply: yes]", 150), graph, (p) => p));
+    expect(hops.map((h) => h.to)).toEqual(["B"]);
+    r.delivered(hops[0].tag, true, 200);
+    const changed = withLink(graph, "B", "D", "L5");
+    r.turnEnded("B", changed);
+    const replies = deliveries(r.answer("B", ans("y\n[ymux-reply: yes]", 250), changed, (p) => p));
+    expect(replies.map((h) => h.to)).toEqual(["A"]);
+  });
   it("start_keeps_the_rounds_of_a_link_in_another_running_chain", () => {
     const two = withLink(withLink(withLink([], "A", "B", "L1"), "B", "A", "L2"), "C", "D", "L3");
     aToB(two); // chain c1 runs A<->B, L1 has 1 round

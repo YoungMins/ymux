@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { linkRefusal, linkTargets, outgoing, patchLink, startBlocker, withLink, withoutLink } from "./linkModel";
+import { linkRefusal, linkTargets, outgoing, patchLink, startBlocker, withLink, withoutLink, withReturnLink } from "./linkModel";
 
 describe("linkModel", () => {
+  it("adds the return path once and preserves an existing reverse instruction", () => {
+    const one = patchLink(withLink([], "a", "b", "L1"), "L1", { instruction: "review", max_rounds: 3 });
+    const pair = withReturnLink(one, one[0], "L2");
+    expect(pair[1]).toMatchObject({ from: "b", to: "a", enabled: true, max_rounds: 3, instruction: "review" });
+    const off = patchLink(pair, "L2", { enabled: false, instruction: "test" });
+    expect(withReturnLink(off, off[0], "L3")).toEqual([one[0], { ...pair[1], instruction: "test" }]);
+  });
   it("refuses_self_duplicate_and_non_terminal", () => {
     const links = withLink([], "a", "b", "L1");
     const term = (id: string) => id !== "f";

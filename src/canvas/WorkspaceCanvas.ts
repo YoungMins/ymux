@@ -45,6 +45,9 @@ export interface CanvasHost {
   onClosePanel(id: Uuid): void;
   onToggleFullscreen(id: Uuid): void;
   onPanelContextMenu(id: Uuid, ev: MouseEvent): void;
+  /** The panel's chat / terminal toggle (experimental); null = no button. */
+  chatToggle?(id: Uuid): { on: boolean } | null;
+  onToggleChat?(id: Uuid): void;
   minimapEnabled(): boolean;
   setMinimapEnabled(on: boolean): void;
   /** The user's colour settings; absent = all automatic. */
@@ -861,7 +864,28 @@ export class WorkspaceCanvas {
     };
   }
 
+  /** The bar's chat button exists only while the panel can be a chat. */
+  private fillChatButton(id: Uuid, f: Frame): void {
+    const state = this.host.chatToggle?.(id) ?? null;
+    let btn = f.bar.querySelector<HTMLButtonElement>(".canvas-panel__chat");
+    if (!state) {
+      btn?.remove();
+      return;
+    }
+    if (!btn) {
+      btn = el("button", "canvas-panel__chat");
+      btn.type = "button";
+      btn.addEventListener("click", () => this.host.onToggleChat?.(id));
+      f.bar.insertBefore(btn, f.bar.querySelector(".canvas-panel__full"));
+    }
+    const label = t(state.on ? "chat.showTerminal" : "chat.showChat");
+    btn.innerHTML = iconSvg(state.on ? "terminal" : "chat", 12);
+    btn.title = label;
+    btn.setAttribute("aria-label", label);
+  }
+
   private fillTexts(id: Uuid, f: Frame): void {
+    this.fillChatButton(id, f);
     const title = this.host.titleOf(id);
     f.title.textContent = title;
     // A pane whose own title row says exactly what the frame bar says (browser,

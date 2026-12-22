@@ -571,21 +571,27 @@ pub fn start_agent_scan(app: tauri::AppHandle) {
                         )
                     })
                     .collect();
-                // Claude's own pid file for each pane's agent, read outside
-                // every lock (it is a file open per Claude pane per tick).
-                // Only the pane's own Claude dir: its agent runs under the
-                // variables the pane spawned with.
+                drop(reg);
+                // agy has one machine-wide data directory. Query it once
+                // per scan, outside the registry and session locks.
+                let agy = pane_agents.iter()
+                    .find(|(_, a)| a.kind == "agy")
+                    .and_then(|(id, _)| pane_dirs.get(id))
+                    .map(|d| crate::agy_presence::conversations(std::path::Path::new(&d.agy)))
+                    .unwrap_or_default();
                 let pid_file_ids: HashMap<Uuid, String> = pane_agents
                     .iter()
-                    .filter(|(_, a)| a.kind == "claude")
                     .filter_map(|(id, a)| {
+                        if a.kind == "agy" && !crate::agent_binding::is_background_agy(&a.process.argv) {
+                            return agy.get(&a.process.pid).map(|s| (*id, s.clone()));
+                        }
+                        if a.kind != "claude" {
+                            return None;
+                        }
                         let dir = pane_dirs.get(id)?.claude.as_str();
                         claude_pid_file_id_in(&[dir], &a.claude_probes).map(|s| (*id, s))
                     })
                     .collect();
-                // Registry lock first, session lock second — the same order
-                // `apply_agent_hook` uses, so the two threads cannot deadlock.
-                drop(reg);
                 // A scan finished, whether or not anything moved: lets the
                 // fan-out ready gate tell "no change" from "no scan yet".
                 // The payload is when the process list was sampled (epoch

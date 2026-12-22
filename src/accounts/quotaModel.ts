@@ -115,12 +115,67 @@ export function switchCandidates(profileIds: readonly string[]): string[] {
   return [ACCOUNT_NONE, ...profileIds.filter((id) => id !== "" && id !== ACCOUNT_NONE)];
 }
 
-/// Whether the 60 s quota poll is worth running: there is a profile to move
-/// to (the default login plus at least one profile) and at least one live
-/// pane whose agent runs under an account at all. `leadKinds`: the kind of
-/// each live lead in a terminal pane.
-export function quotaPollWanted(profileCount: number, leadKinds: readonly string[]): boolean {
-  return profileCount > 0 && leadKinds.some((k) => agentUsesAccounts(k));
+/// Whether the 60 s quota poll is worth running: some live lead in a terminal
+/// pane runs an agent that uses accounts (its quota can be warned about, with
+/// or without a profile). `leadKinds`: the kind of each such lead.
+export function quotaPollWanted(leadKinds: readonly string[]): boolean {
+  return leadKinds.some((k) => agentUsesAccounts(k));
+}
+
+/// A hidden window reads the quota at most every 5 minutes, a visible one on
+/// every tick. The second of slack keeps the fifth 60 s tick from missing.
+export function quotaPollDue(hidden: boolean, sinceLastMs: number): boolean {
+  return !hidden || sinceLastMs >= 5 * 60_000 - 1_000;
+}
+
+/// Used share (percent) from which a plain usage warning is shown.
+export const WARN_PERCENT = 80;
+
+export interface QuotaWarning {
+  agent: string;
+  /// The account owning the quota: "" = default login.
+  account: string;
+  window: 300 | 10080;
+  used: number;
+  resetsAt: number | null;
+}
+
+/// Says once per (folder owner, agent, window) that usage reached
+/// `WARN_PERCENT`. Only a value below it, observed no earlier than the one
+/// warned about, re-arms: a failed fetch (nothing, or an older recorded
+/// snapshot) or an already reset window is no news.
+export class QuotaWarner {
+  /// Key -> `observed_at` of the value warned about.
+  private warned = new Map<string, number>();
+
+  check(
+    providers: readonly ProviderUsage[],
+    running: readonly { account: string; agent: string }[],
+    now: number,
+  ): QuotaWarning[] {
+    const out: QuotaWarning[] = [];
+    for (const { account, agent } of running) {
+      if (!agentUsesAccounts(agent)) continue;
+      const owner = ownerKey(providers, account, agent);
+      for (const p of cards(providers, account, agent)) {
+        for (const q of p.quotas) {
+          const window = q.window_minutes;
+          const left = remainingQuota(q, now);
+          if ((window !== 300 && window !== 10080) || left === null) continue;
+          const key = JSON.stringify([owner, agent, window]);
+          const used = Math.min(100, Math.max(0, q.used_percent));
+          const warnedAt = this.warned.get(key);
+          if (used < WARN_PERCENT) {
+            if (warnedAt !== undefined && q.observed_at >= warnedAt) this.warned.delete(key);
+          } else if (warnedAt === undefined) {
+            this.warned.set(key, q.observed_at);
+            out.push({ agent, account: owner, window, used, resetsAt: q.resets_at });
+          }
+        }
+      }
+    }
+    return out;
+  }
 }
 
 /// The prompt offered after a switch. English on purpose: it is read by the

@@ -125,6 +125,27 @@ fn link_entry(o: &Obj) -> Option<Value> {
     }))
 }
 
+fn log_entry(o: &Obj) -> Option<Value> {
+    let kind = o.get("kind")?.as_str()?;
+    let status = o.get("status")?.as_str()?;
+    if !["start", "hop"].contains(&kind)
+        || !["queued", "sent", "not-sent", "refused"].contains(&status)
+    {
+        return None;
+    }
+    Some(json!({
+        "kind": kind,
+        "from": s(o, "from", 120)?,
+        "to": opt_s(o, "to", 120)?,
+        "round": match o.get("round") {
+            None | Some(Value::Null) => None,
+            _ => Some(int(o, "round")?),
+        },
+        "status": status,
+        "text": s(o, "text", 4000)?,
+    }))
+}
+
 /// Inserts `o[key]` as an integer when present; a wrong type fails.
 fn put_int(m: &mut Obj, o: &Obj, key: &str) -> Option<()> {
     match o.get(key) {
@@ -146,7 +167,7 @@ pub fn rebuild(tool: &str, data: &Value) -> Option<Value> {
     // not produce one (`failed`, `gone`); `ok` always carries the payload.
     if matches!(
         tool,
-        "workspace_list" | "panel_list" | "panel_read" | "link_list"
+        "workspace_list" | "panel_list" | "panel_read" | "link_list" | "link_log"
     ) && o.contains_key("result")
     {
         let c = code(o, codes).filter(|c| c != "ok")?;
@@ -200,6 +221,11 @@ pub fn rebuild(tool: &str, data: &Value) -> Option<Value> {
             let l = list(o.get("links")?, 128, link_entry)?;
             Some(json!({ "links": l }))
         }
+        "link_log" => Some(json!({
+            "active": b(o, "active")?,
+            "end": opt_s(o, "end", 32)?,
+            "entries": list(o.get("entries")?, 20, log_entry)?,
+        })),
         "link_create" => {
             let mut m = Obj::new();
             m.insert("result".into(), json!(code(o, codes)?));
@@ -349,6 +375,7 @@ mod tests {
                 "panel_spawn",
                 "link_create",
                 "recipe_apply",
+                "link_log",
             ];
             if payload.contains(&tool) {
                 continue;
@@ -388,6 +415,48 @@ mod tests {
         );
         // `ok` is not a bare answer: a read carries its lines.
         assert_eq!(rebuild("panel_read", &json!({"result": "ok"})), None);
+    }
+
+    #[test]
+    fn rebuild_link_log_field_by_field() {
+        let e = json!({"kind": "hop", "from": "f".repeat(300), "to": "B", "round": 2,
+                       "status": "sent", "text": "x".repeat(5000), "tag": "secret"});
+        let mut entries = vec![
+            json!({"kind": "stop", "from": "A", "to": null, "round": null, "status": "sent", "text": ""}),
+            json!({"kind": "hop", "from": "A", "to": null, "round": null, "status": "lost", "text": ""}),
+            json!({"kind": "start", "from": "A", "to": null, "round": null, "status": "queued", "text": "go"}),
+        ];
+        entries.extend(vec![e; 25]);
+        let r = rebuild(
+            "link_log",
+            &json!({"active": true, "end": "e".repeat(99), "entries": entries, "junk": 1}),
+        )
+        .unwrap();
+        assert_eq!(r.as_object().unwrap().len(), 3);
+        assert_eq!(r["active"], true);
+        assert_eq!(r["end"].as_str().unwrap().len(), 32);
+        let l = r["entries"].as_array().unwrap();
+        assert_eq!(l.len(), 20);
+        assert_eq!(
+            l[0],
+            json!({"kind": "start", "from": "A", "to": null, "round": null, "status": "queued", "text": "go"})
+        );
+        assert_eq!(l[1]["from"].as_str().unwrap().len(), 120);
+        assert_eq!(l[1]["text"].as_str().unwrap().len(), 4000);
+        assert_eq!(l[1]["round"], 2);
+        assert!(l[1].get("tag").is_none());
+        assert_eq!(
+            rebuild(
+                "link_log",
+                &json!({"active": false, "end": null, "entries": []})
+            ),
+            Some(json!({"active": false, "end": null, "entries": []}))
+        );
+        assert_eq!(
+            rebuild("link_log", &json!({"result": "gone"})),
+            Some(json!({"result": "gone"}))
+        );
+        assert_eq!(rebuild("link_log", &json!({"result": "ok"})), None);
     }
 
     #[test]

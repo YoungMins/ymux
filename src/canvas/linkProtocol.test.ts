@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { RULES_BLOCK, parseReply, peersLine, stripReplyLine, withRules, wrapDelivery } from "./linkProtocol";
+import { linkSetup, RULES_BLOCK, parseReply, peersLine, stripReplyLine, withRules, wrapDelivery } from "./linkProtocol";
+
+it("tells the agent that an answer ended with no reaches nobody", () => {
+  expect(RULES_BLOCK).toContain("NOT delivered");
+});
+
+describe("linkSetup", () => {
+  it("names the direction of an instruction only one side has", () => {
+    const text = linkSetup("a", "b", [{ from: "a", to: "b", text: "do not edit" }, { from: "b", to: "a", text: " " }]);
+    expect(text).toContain('Instruction for messages from "a" to "b": do not edit');
+    expect(text).not.toContain("Shared instruction");
+  });
+});
 
 describe("parseReply", () => {
   it("yes_and_no", () => {

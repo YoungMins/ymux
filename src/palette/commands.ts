@@ -186,6 +186,15 @@ export function builtinCommands(manager: WorkspaceManager): CommandDef[] {
       label: () => t("canvas.zoomReset"),
       action: () => manager.resetZoomOrFont(),
     },
+    ...(manager.chatToggle(manager.activePaneId() ?? "")
+      ? [
+          {
+            id: "pane.chatToggle",
+            label: () => t("chat.toggle"),
+            action: () => manager.toggleChatView(),
+          },
+        ]
+      : []),
     {
       id: "pane.search",
       label: () => t("shortcut.search"),

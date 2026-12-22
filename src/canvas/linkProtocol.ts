@@ -5,7 +5,9 @@ export const RULES_BLOCK = [
   "(ymux protocol) This message came from another agent. Answer it. End your",
   "answer with exactly one line: [ymux-reply: yes] if you want the other agents",
   "to answer you, [ymux-reply: yes to=\"Name, Name\"] to send your answer only to",
-  "the agents you name, or [ymux-reply: no] if the exchange is finished.",
+  "the agents you name, or [ymux-reply: no] to end the exchange. With no, your",
+  "answer is NOT delivered to anyone: if it answers a question or holds a result",
+  "the other agent needs, use yes.",
 ].join("\n");
 
 export function peersLine(peers: readonly string[]): string {
@@ -31,6 +33,25 @@ export function wrapDelivery(m: {
 
 export function withRules(prompt: string, peers: readonly string[] = []): string {
   return prompt.trimEnd() + "\n\n" + RULES_BLOCK + peersTail(peers);
+}
+
+/** `instructions` holds one entry per direction; a blank one is left out. */
+export function linkSetup(
+  self: string,
+  peer: string,
+  instructions: readonly { from: string; to: string; text: string }[],
+): string {
+  const notes = instructions.map((i) => ({ ...i, text: oneLine(i.text) })).filter((i) => i.text !== "");
+  const shared = notes.length === instructions.length && notes.every((n) => n.text === notes[0].text);
+  return [
+    `[ymux-setup] Your label is "${self}". Your peer is "${peer}".`,
+    "Use the following protocol for future linked messages only.",
+    RULES_BLOCK,
+    ...(shared
+      ? notes.slice(0, 1).map((n) => `Shared instruction: ${n.text}`)
+      : notes.map((n) => `Instruction for messages from "${n.from}" to "${n.to}": ${n.text}`)),
+    "For this setup only, acknowledge briefly and wait for the first task. Do not use tools.",
+  ].filter(Boolean).join("\n");
 }
 
 export type ReplyVerdict =

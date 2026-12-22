@@ -47,6 +47,7 @@ fn text_item(text: &str) -> Item {
         images: Vec::new(),
         link: Link::None,
         named: Vec::new(),
+        extra: None,
     }
 }
 
@@ -215,6 +216,7 @@ fn list(root: &Path, p: &Path, files: Option<Files>) -> Value {
         images: true,
         big: true,
         redact: true,
+        rich: false,
     };
     read_opened_with(rd, SID, opened(root, p), "", None, &mut 0, files).unwrap()
 }
@@ -476,6 +478,7 @@ mod read_dupes {
             images: true,
             big: true,
             redact: true,
+            rich: false,
         };
         let src = || {
             let mut s = Src::new(File::open(&p).unwrap(), len);

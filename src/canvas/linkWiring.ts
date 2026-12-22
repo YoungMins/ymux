@@ -27,7 +27,7 @@ export const FETCH_TIMEOUT_MS = 10_000;
 
 const STALE: LastAnswerReply = { kind: "stale" };
 
-/** First reply that is not `stale` wins; a rejected fetch counts as `stale`. */
+/** Allow a first prompt to finish before the next process scan finds its session. */
 export async function pollAnswer(
   fetch: () => Promise<LastAnswerReply>,
   sleep: (ms: number) => Promise<void>,
@@ -35,6 +35,7 @@ export async function pollAnswer(
 ): Promise<LastAnswerReply> {
   const tries = POLL_TOTAL_MS / POLL_INTERVAL_MS + 1;
   const t0 = now();
+  let last: LastAnswerReply = STALE;
   for (let i = 0; i < tries; i++) {
     if (i > 0) {
       await sleep(POLL_INTERVAL_MS);
@@ -47,9 +48,10 @@ export async function pollAnswer(
     } catch {
       reply = STALE;
     }
-    if (reply.kind !== "stale") return reply;
+    if (reply.kind !== "stale" && reply.kind !== "unbound") return reply;
+    last = reply;
   }
-  return STALE;
+  return last;
 }
 
 export function withTimeout(p: Promise<LastAnswerReply>, ms: number): Promise<LastAnswerReply> {
@@ -73,9 +75,10 @@ export interface LinkControl {
   readonly log: LinkLog;
   /** Its answer is being read: a new hop pasted in now would make the read stale, so none may be. */
   isReading(paneId: Uuid): boolean;
-  start(paneId: Uuid, prompt: string): boolean;
-  /** Phone start: never replaces a running chain. "full" means the prompt queue refused (already logged). */
-  tryStart(paneId: Uuid, prompt: string): "started" | "none" | "busy" | "full";
+  start(paneId: Uuid, prompt: string, peer?: Uuid): boolean;
+  /** Phone and manager start: never replaces a running chain. With `peer`, only that pair talks.
+   * "full" means the prompt queue refused (already logged). */
+  tryStart(paneId: Uuid, prompt: string, peer?: Uuid): "started" | "none" | "busy" | "full";
   /** Ends the pane's chain and chains with a hop queued to it; true when any ended. */
   stopChainsOf(paneId: Uuid): boolean;
   /** In a chain, or a hop of a live chain is queued to it. */
@@ -180,13 +183,15 @@ export function wireLinks(
     }),
   ];
 
-  const start = (paneId: Uuid, prompt: string): boolean => {
-    const s = router.start(paneId, prompt, host.linksOfPane(paneId), host.titleOf);
+  const start = (paneId: Uuid, prompt: string, peer?: Uuid): boolean => {
+    const s = router.start(paneId, prompt, host.linksOfPane(paneId), host.titleOf, peer);
     sweep(s.dropped);
     const ws = host.workspaceOf(paneId);
     if (ws !== null) {
       logOf.set(s.chain, { ws, startLabel: s.label });
-      log.add(ws, { chain: s.chain, kind: "start", fromTitle: s.label, text: prompt, status: "queued", tag: s.tag });
+      const linkId = peer === undefined ? undefined : host.linksOfPane(paneId).find((l) => l.from === paneId && l.to === peer)?.id;
+      const linkIds = peer === undefined ? outgoing(host.linksOfPane(paneId), paneId).map((l) => l.id) : undefined;
+      log.add(ws, { chain: s.chain, kind: "start", linkId, linkIds, fromTitle: s.label, text: prompt, status: "queued", tag: s.tag });
     }
     if (!host.enqueueTagged(paneId, s.text, s.tag)) {
       log.setStatus(s.tag, "refused");
@@ -201,10 +206,11 @@ export function wireLinks(
     log,
     isReading: (paneId) => reading.has(paneId),
     start,
-    tryStart(paneId, prompt) {
-      if (router.busy(paneId)) return "busy";
-      if (outgoing(host.linksOfPane(paneId), paneId).length === 0) return "none";
-      return start(paneId, prompt) ? "started" : "full";
+    tryStart(paneId, prompt, peer) {
+      if (router.busy(paneId) || (peer !== undefined && router.busy(peer))) return "busy";
+      const out = outgoing(host.linksOfPane(paneId), paneId);
+      if (!out.some((l) => peer === undefined || l.to === peer)) return "none";
+      return start(paneId, prompt, peer) ? "started" : "full";
     },
     busy: (paneId) => router.busy(paneId),
     stopChainsOf(paneId) {

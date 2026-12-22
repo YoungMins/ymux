@@ -628,6 +628,7 @@ body,
   white-space: nowrap;
 }
 
+.canvas-panel__chat,
 .canvas-panel__full,
 .canvas-panel__close {
   background: none;
@@ -639,6 +640,7 @@ body,
   line-height: 1;
 }
 
+.canvas-panel__chat:hover,
 .canvas-panel__full:hover,
 .canvas-panel__close:hover {
   color: var(--fg);
@@ -1062,6 +1064,7 @@ body,
 }
 
 /* Buttons that hold an inline SVG icon (src/ui/icons.ts): centre it. */
+.canvas-panel__chat,
 .canvas-panel__full,
 .canvas-panel__close,
 .search-bar__btn,
@@ -5101,7 +5104,8 @@ button.toast:hover { border-color: var(--accent); }
   fill: var(--bg-alt);
   stroke: var(--border);
   stroke-width: 1px;
-  pointer-events: none;
+  pointer-events: all;
+  cursor: pointer;
 }
 
 .canvas-link__badge text {
@@ -5244,6 +5248,10 @@ button.toast:hover { border-color: var(--accent); }
   flex-direction: column;
   gap: 6px;
   min-width: 180px;
+  max-width: min(320px, calc(100vw - 8px));
+  max-height: calc(100vh - 8px);
+  overflow: auto;
+  overflow-wrap: anywhere;
   padding: var(--sp-2);
   background: var(--bg-alt);
   color: var(--fg);
@@ -5283,7 +5291,8 @@ button.toast:hover { border-color: var(--accent); }
   cursor: pointer;
 }
 
-.link-popover button:hover { background: var(--bg-hover); }
+.link-popover button:hover:not(:disabled) { background: var(--bg-hover); }
+.link-popover button:disabled { opacity: 0.5; cursor: default; }
 
 /* Bridge the gap between the panel edge and the connector so hover persists. */
 .canvas-link-handle::before {
@@ -5555,6 +5564,7 @@ button.toast:hover { border-color: var(--accent); }
   font-size: var(--fs-md);
   color: var(--fg);
 }
+.settings-chat .settings-row,
 .settings-risk .settings-row {
   grid-template-columns: 1fr auto;
 }
@@ -5589,4 +5599,23 @@ button.toast:hover { border-color: var(--accent); }
 .git__item--sel .git__path,
 .git__item--sel .git__count {
   color: var(--fg-muted-tint);
+}
+
+/* Chat view (experimental): over the terminal, which stays laid out under it.
+   Never set `visibility` here: a hidden panel must hide the chat too. */
+.pane__chat {
+  position: absolute;
+  /* Inside the pane's padding: its status ring and focus ring stay visible. */
+  inset-inline: var(--sp-1);
+  bottom: var(--sp-1);
+  z-index: var(--z-lifted);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.pane__chat > * {
+  flex: 1 1 auto;
+  min-height: 0;
 }

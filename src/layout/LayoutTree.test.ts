@@ -25,6 +25,11 @@ describe("editor_file_path_survives_save_load", () => {
     expect(back.pane_kind).toBe("editor");
   });
 
+  it("paneNode -> nodeToSpec keeps view_mode", () => {
+    const spec = { ...newPane("bash"), view_mode: "chat" };
+    expect(nodeToSpec(paneNode(spec) as LayoutNode & { kind: "pane" }).view_mode).toBe("chat");
+  });
+
   it("survives a JSON round-trip of the tree inside tabs (the save_config payload)", () => {
     const spec = editorSpec("/w/in-tabs.rs");
     const tree: LayoutNode = {

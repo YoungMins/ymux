@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { handoffNote, quotaAlert, quotaPollWanted, quotaLevel, rankSwitchTargets, switchCandidates, usedPercent } from "./quotaModel";
+import { handoffNote, quotaAlert, quotaPollDue, quotaPollWanted, QuotaWarner, quotaLevel, rankSwitchTargets, switchCandidates, usedPercent } from "./quotaModel";
 import type { ProviderUsage } from "../tokenmonitor/model";
 
 const NOW = 1_000_000;
@@ -110,10 +110,87 @@ describe("switchCandidates / handoffNote", () => {
 });
 
 describe("quotaPollWanted", () => {
-  it("needs a profile and a live agent that uses accounts", () => {
-    expect(quotaPollWanted(0, ["claude"])).toBe(false);
-    expect(quotaPollWanted(2, [])).toBe(false);
-    expect(quotaPollWanted(1, ["claude"])).toBe(true);
-    expect(quotaPollWanted(1, ["codex", "opencode"])).toBe(true);
+  it("is true whenever a live lead uses accounts, profiles or not", () => {
+    expect(quotaPollWanted([])).toBe(false);
+    expect(quotaPollWanted(["opencode", "agy"])).toBe(false);
+    expect(quotaPollWanted(["claude"])).toBe(true);
+    expect(quotaPollWanted(["codex", "opencode"])).toBe(true);
+  });
+});
+
+describe("quotaPollDue", () => {
+  it("is every tick when visible and at most every 5 minutes when hidden", () => {
+    expect(quotaPollDue(false, 0)).toBe(true);
+    expect(quotaPollDue(true, 60_000)).toBe(false);
+    expect(quotaPollDue(true, 240_000)).toBe(false);
+    // Five 60 s ticks may add up to a hair under 300 s.
+    expect(quotaPollDue(true, 299_990)).toBe(true);
+    expect(quotaPollDue(true, Number.POSITIVE_INFINITY)).toBe(true);
+  });
+});
+
+describe("QuotaWarner", () => {
+  const run = [{ account: "", agent: "claude" }];
+  const at = (used: number) => [card("claude", "", [[300, used]])];
+
+  it("warns from 80, not at 79.9", () => {
+    const w = new QuotaWarner();
+    expect(w.check(at(79.9), run, NOW)).toEqual([]);
+    expect(w.check(at(80), run, NOW)).toEqual([
+      { agent: "claude", account: "", window: 300, used: 80, resetsAt: NOW + 3600 },
+    ]);
+  });
+
+  it("warns once, and again only after a known value below 80", () => {
+    const w = new QuotaWarner();
+    expect(w.check(at(85), run, NOW)).toHaveLength(1);
+    expect(w.check(at(95), run, NOW)).toEqual([]);
+    expect(w.check(at(10), run, NOW)).toEqual([]);
+    expect(w.check(at(81), run, NOW)).toHaveLength(1);
+  });
+
+  it("does not re-arm on a missing or already reset quota", () => {
+    const w = new QuotaWarner();
+    expect(w.check(at(85), run, NOW)).toHaveLength(1);
+    expect(w.check([], run, NOW)).toEqual([]);
+    expect(w.check([card("claude", "", [])], run, NOW)).toEqual([]);
+    expect(w.check([card("claude", "", [[300, 10, NOW - 1]])], run, NOW)).toEqual([]);
+    expect(w.check(at(85), run, NOW)).toEqual([]);
+  });
+
+  it("does not re-arm on a snapshot older than the warning", () => {
+    const w = new QuotaWarner();
+    expect(w.check(at(85), run, NOW)).toHaveLength(1);
+    const old = at(70).map((c) => ({ ...c, quotas: c.quotas.map((q) => ({ ...q, observed_at: NOW - 600 })) }));
+    expect(w.check(old, run, NOW)).toEqual([]);
+    expect(w.check(at(86), run, NOW)).toEqual([]);
+  });
+
+  it("tracks the two windows independently and skips other windows", () => {
+    const w = new QuotaWarner();
+    const first = w.check([card("claude", "", [[300, 90], [10080, 20], [60, 99]])], run, NOW);
+    expect(first.map((x) => x.window)).toEqual([300]);
+    const second = w.check([card("claude", "", [[300, 91], [10080, 82]])], run, NOW);
+    expect(second.map((x) => x.window)).toEqual([10080]);
+  });
+
+  it("gives one warning for accounts sharing a folder, and keeps agents apart", () => {
+    const w = new QuotaWarner();
+    const providers = [card("claude", "a", [[300, 90]], ["b"]), card("codex", "a", [[300, 90]])];
+    const got = w.check(
+      providers,
+      [
+        { account: "a", agent: "claude" },
+        { account: "b", agent: "claude" },
+        { account: "a", agent: "codex" },
+      ],
+      NOW,
+    );
+    expect(got.map((x) => [x.agent, x.account])).toEqual([["claude", "a"], ["codex", "a"]]);
+  });
+
+  it("ignores agents without accounts", () => {
+    const w = new QuotaWarner();
+    expect(w.check([card("agy", "", [[300, 99]])], [{ account: "", agent: "agy" }], NOW)).toEqual([]);
   });
 });

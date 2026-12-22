@@ -100,6 +100,15 @@ pub struct Config {
     /// `CONFIG_VERSION` bump.
     #[serde(default)]
     pub default_layout_mode: String,
+    /// The experimental chat view is on: a terminal panel running an agent can
+    /// be shown as a chat. User setting, copied in `merge_layouts_from`;
+    /// additive, no `CONFIG_VERSION` bump.
+    #[serde(default)]
+    pub chat_ui: bool,
+    /// Agents ("claude", "codex", "agy") whose panels open as chat. Like
+    /// `chat_ui`.
+    #[serde(default)]
+    pub chat_default_agents: Vec<String>,
     #[serde(default = "default_paste_image_retention_hours")]
     pub paste_image_retention_hours: u32,
     /// Base directory under which ymux creates git worktrees for panes opened
@@ -434,6 +443,8 @@ impl Default for Config {
             canvas_shadow: true,
             appearance: String::new(),
             default_layout_mode: String::new(),
+            chat_ui: false,
+            chat_default_agents: Vec::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: default_font_size(),
@@ -553,6 +564,8 @@ impl Config {
         self.canvas_shadow = incoming.canvas_shadow;
         self.appearance = incoming.appearance;
         self.default_layout_mode = incoming.default_layout_mode;
+        self.chat_ui = incoming.chat_ui;
+        self.chat_default_agents = incoming.chat_default_agents;
         self.paste_image_retention_hours = incoming.paste_image_retention_hours;
         self.worktree_base_dir = incoming.worktree_base_dir;
         self.font_size = incoming.font_size;
@@ -1058,6 +1071,10 @@ pub struct PaneSpec {
     /// one. Empty = an ordinary browser pane. A `String` for rule 3.
     #[serde(default)]
     pub preview_path: String,
+    /// How a terminal pane is shown when the chat view is on: "chat",
+    /// "terminal" or empty (the agent's default). A `String` for rule 3.
+    #[serde(default)]
+    pub view_mode: String,
 }
 
 impl PaneSpec {
@@ -1079,6 +1096,7 @@ impl PaneSpec {
             note_text: String::new(),
             note_color: String::new(),
             preview_path: String::new(),
+            view_mode: String::new(),
         }
     }
 
@@ -1102,6 +1120,7 @@ impl PaneSpec {
             note_text: String::new(),
             note_color: String::new(),
             preview_path: String::new(),
+            view_mode: String::new(),
         }
     }
 
@@ -1123,6 +1142,7 @@ impl PaneSpec {
             note_text: String::new(),
             note_color: String::new(),
             preview_path: String::new(),
+            view_mode: String::new(),
         }
     }
 
@@ -1207,6 +1227,7 @@ mod tests {
             note_text: String::new(),
             note_color: String::new(),
             preview_path: String::new(),
+            view_mode: String::new(),
         })
     }
 
@@ -2013,6 +2034,8 @@ mod tests {
             canvas_shadow: true,
             appearance: String::new(),
             default_layout_mode: String::new(),
+            chat_ui: false,
+            chat_default_agents: Vec::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -2043,6 +2066,8 @@ mod tests {
             canvas_shadow: true,
             appearance: String::new(),
             default_layout_mode: String::new(),
+            chat_ui: false,
+            chat_default_agents: Vec::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -2108,6 +2133,7 @@ mod tests {
                         note_text: String::new(),
                         note_color: String::new(),
                         preview_path: String::new(),
+                        view_mode: String::new(),
                     })),
                     b: Box::new(LayoutNode::Pane(PaneSpec {
                         id: b,
@@ -2126,6 +2152,7 @@ mod tests {
                         note_text: String::new(),
                         note_color: String::new(),
                         preview_path: String::new(),
+                        view_mode: String::new(),
                     })),
                 },
             }],
@@ -2139,6 +2166,8 @@ mod tests {
             canvas_shadow: true,
             appearance: String::new(),
             default_layout_mode: String::new(),
+            chat_ui: false,
+            chat_default_agents: Vec::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -2189,6 +2218,8 @@ mod tests {
             canvas_shadow: true,
             appearance: String::new(),
             default_layout_mode: String::new(),
+            chat_ui: false,
+            chat_default_agents: Vec::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -2342,6 +2373,8 @@ shell = "PowerShell 7"
             canvas_shadow: true,
             appearance: String::new(),
             default_layout_mode: String::new(),
+            chat_ui: false,
+            chat_default_agents: Vec::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -2389,6 +2422,8 @@ shell = "PowerShell 7"
             canvas_shadow: true,
             appearance: String::new(),
             default_layout_mode: String::new(),
+            chat_ui: false,
+            chat_default_agents: Vec::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -2454,6 +2489,7 @@ shell = "PowerShell 7"
             note_text: "한글 memo\nline two \"quoted\"".to_string(),
             note_color: "pink".to_string(),
             preview_path: "C:\\site\\한글 index.html".to_string(),
+            view_mode: "chat".to_string(),
         };
         let config = Config {
             version: CONFIG_VERSION,
@@ -2484,6 +2520,8 @@ shell = "PowerShell 7"
             canvas_shadow: true,
             appearance: String::new(),
             default_layout_mode: String::new(),
+            chat_ui: false,
+            chat_default_agents: Vec::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,
@@ -2519,6 +2557,26 @@ shell = "PowerShell 7"
         assert_eq!(loaded_spec.worktree_path, "C:\\wt\\agent-1");
         assert_eq!(loaded_spec.file_path, "C:\\src\\작업\\main.rs");
         assert_eq!(loaded_spec.account, "acc1");
+        assert_eq!(loaded_spec.view_mode, "chat");
+    }
+
+    #[test]
+    fn chat_view_settings_roundtrip_and_survive_a_frontend_save() {
+        let old: Config = toml::from_str("version = 7").expect("parse");
+        assert!(!old.chat_ui && old.chat_default_agents.is_empty());
+        let page = Config {
+            chat_ui: true,
+            chat_default_agents: vec!["claude".into(), "agy".into()],
+            ..Config::default()
+        };
+        let text = toml::to_string_pretty(&page).expect("serialize");
+        let loaded: Config = toml::from_str(&text).expect("deserialize");
+        assert!(loaded.chat_ui);
+        assert_eq!(loaded.chat_default_agents, page.chat_default_agents);
+        let mut backend = Config::default();
+        backend.merge_layouts_from(loaded);
+        assert!(backend.chat_ui);
+        assert_eq!(backend.chat_default_agents, page.chat_default_agents);
     }
 
     /// `Config.accounts` and `Workspace.account` survive TOML, a pane's
@@ -2963,6 +3021,8 @@ shell = "PowerShell 7"
             canvas_shadow: true,
             appearance: String::new(),
             default_layout_mode: String::new(),
+            chat_ui: false,
+            chat_default_agents: Vec::new(),
             paste_image_retention_hours: 24,
             worktree_base_dir: String::new(),
             font_size: 13,

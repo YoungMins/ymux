@@ -46,6 +46,8 @@ function setup() {
     onActivePaneChange: vi.fn(),
     onTreeChange: vi.fn(() => () => {}),
     managerAgentId: () => "claude",
+    managerWorkspaceId: () => 0,
+    workspaces: [],
     managerPaneId: () => null,
     managerPaneStatus: () => null,
     agentTrackingOn: () => true,

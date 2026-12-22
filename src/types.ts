@@ -72,6 +72,9 @@ export interface PaneSpec {
   /// file's path (the URL's token is per run, so a fresh one is asked for on
   /// spawn). "" = an ordinary browser panel. Plain string, rule 3.
   preview_path?: string;
+  /// Chat view (experimental): "" = the default for its agent, "chat" or
+  /// "terminal". Plain string, rule 3.
+  view_mode?: string;
 }
 
 /// One AI-CLI account: where Claude Code (`CLAUDE_CONFIG_DIR`) and Codex
@@ -204,6 +207,10 @@ export interface Config {
   webhooks?: WebhookDestination[];
   /// Manager agent settings; absent in older configs. `work_root` is backend-owned.
   manager?: ManagerConfig;
+  /// The experimental chat view switch. Absent means off.
+  chat_ui?: boolean;
+  /// Agents ("claude", "codex", "agy") whose panels open as chat.
+  chat_default_agents?: string[];
 }
 
 export interface ManagerConfig {

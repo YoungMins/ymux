@@ -183,7 +183,13 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
     const vis = svg("path", "", g);
     vis.setAttribute("marker-end", `url(#${markerId})`);
     const hit = svg("path", "canvas-link__hit", g);
-    hit.addEventListener("click", (ev) => openPopover(id, ev));
+    const open = (ev: MouseEvent): void => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      openPopover(id, ev);
+    };
+    g.addEventListener("click", open);
+    g.addEventListener("contextmenu", open);
     const badge = svg("g", "canvas-link__badge", g);
     const chip = svg("rect", undefined, badge);
     chip.setAttribute("height", "18");
@@ -212,12 +218,23 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
     if (group.style.display !== display) group.style.display = display;
     applyOffset();
     const seen = new Set<string>();
+    const directions = new Set(links.map((l) => `${l.from}:${l.to}`));
     for (const l of links) {
       const from = canvas.panelRect(l.from);
       const to = canvas.panelRect(l.to);
       if (!from || !to) continue;
       seen.add(l.id);
       const { a, b, sa, sb } = linkAnchors(from, to);
+      if (directions.has(`${l.to}:${l.from}`)) {
+        const sign = l.from < l.to ? 1 : -1;
+        if (sa === "left" || sa === "right") {
+          a.y += sign * 14;
+          b.y += sign * 14;
+        } else {
+          a.x += sign * 34;
+          b.x += sign * 34;
+        }
+      }
       const d = linkPath(a, b, sa, sb);
       const view = manager.linkView(l.id);
       const n = nodes.get(l.id) ?? makeNodes(l.id);
@@ -282,6 +299,9 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
     if (!link) return;
     const el = document.createElement("div");
     el.className = "link-popover";
+    const heading = document.createElement("strong");
+    heading.textContent = `${manager.tabLabelFor(link.from)} → ${manager.tabLabelFor(link.to)}`;
+    el.appendChild(heading);
     const row = (label: string, control: HTMLElement): void => {
       const r = document.createElement("label");
       r.className = "link-popover__row";
@@ -332,7 +352,7 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
     };
     ta.addEventListener("change", save);
     row(t("links.instruction"), ta);
-    const button = (label: string, run: () => void): void => {
+    const button = (label: string, run: () => void): HTMLButtonElement => {
       const b = document.createElement("button");
       b.type = "button";
       b.textContent = label;
@@ -342,12 +362,33 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
         closePopover();
       });
       el.appendChild(b);
+      return b;
     };
+    const reverse = (): AgentLink | undefined => manager.linksOf(wsId).find((l) => l.from === link.to && l.to === link.from);
+    const both = document.createElement("input");
+    both.type = "checkbox";
+    both.addEventListener("change", () => {
+      save();
+      const back = reverse();
+      if (both.checked) {
+        manager.makeBidirectional(id);
+        enabled.checked = true;
+      } else if (back) manager.updateLink(back.id, { enabled: false });
+      syncEnabled();
+    });
+    row(t("links.bidirectional"), both);
+    const share = button(t("links.share"), () => manager.shareLinkProtocol(id));
+    const start = button(t("links.startPair"), () => void manager.startPair(id));
+    const syncEnabled = (): void => {
+      both.checked = enabled.checked && !!reverse()?.enabled;
+      share.disabled = start.disabled = !enabled.checked;
+    };
+    enabled.addEventListener("change", syncEnabled);
+    syncEnabled();
     const lastChain = manager.linkLog.lastChainOfLink(wsId, id);
     button(t("links.conversation"), () => {
       closeTimeline = openLinkTimeline(manager.linkLog, wsId, lastChain);
-    });
-    if (lastChain === null) (el.lastElementChild as HTMLButtonElement).disabled = true;
+    }).disabled = lastChain === null;
     button(t("links.reset"),() => manager.resetLinkRounds(id));
     button(t("links.delete"), () => manager.deleteLink(id));
     document.body.appendChild(el);

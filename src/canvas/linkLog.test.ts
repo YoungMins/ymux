@@ -71,4 +71,27 @@ describe("LinkLog", () => {
     expect(entryHead({ at: 0, chain: "c", kind: "start", fromTitle: "A", text: "", status: "sent" }, tr)).toBe("A · links.log.start · links.log.sent");
     expect(entryHead({ at: 0, chain: "c", kind: "stop", fromTitle: "A", text: "", reason: "took-over" }, tr)).toBe("links.log.stop · links.reason.tookOver");
   });
+  it("conversation_of_a_link_lists_the_newest_chain_and_why_it_ended", () => {
+    const log = new LinkLog();
+    expect(log.conversation(1, "L1")).toEqual({ active: false, end: null, entries: [] });
+    log.add(1, { chain: "c", kind: "start", linkId: "L1", fromTitle: "A", text: "go", status: "sent" });
+    log.add(1, { chain: "c", kind: "stop", fromTitle: "A", text: "", reason: "no-answer" });
+    expect(log.conversation(1, "L1")).toMatchObject({ active: true, end: "no-answer" });
+    for (let i = 1; i <= 21; i++) {
+      log.add(1, { chain: "c", kind: "hop", linkId: "L1", fromTitle: "A", toTitle: "B", round: i, text: `t${i}`, status: "sent" });
+    }
+    const live = log.conversation(1, "L1");
+    expect(live).toMatchObject({ active: true, end: null });
+    expect(live.entries).toHaveLength(20);
+    expect(live.entries[0]).toEqual({ kind: "hop", from: "A", to: "B", round: 2, status: "sent", text: "t2" });
+    log.add(1, { chain: "c", kind: "stop", fromTitle: "A", text: "", reason: "no" });
+    expect(log.conversation(1, "L1")).toMatchObject({ active: false, end: "no" });
+    expect(log.conversation(1, "L1").entries.map((e) => e.kind)).not.toContain("stop");
+    log.add(1, { chain: "d", kind: "start", linkId: "L1", fromTitle: "A", text: "again", status: "queued" });
+    expect(log.conversation(1, "L1")).toEqual({
+      active: true,
+      end: null,
+      entries: [{ kind: "start", from: "A", to: null, round: null, status: "queued", text: "again" }],
+    });
+  });
 });

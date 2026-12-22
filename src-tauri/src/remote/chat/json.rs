@@ -24,8 +24,7 @@ pub const NODE_MAX: usize = 1_500_000;
 pub enum J<'a> {
     Null,
     Bool(bool),
-    /// A number: nothing in a transcript reader needs its value.
-    Num,
+    Num(serde_json::Number),
     Str(Cow<'a, str>),
     Arr(Vec<J<'a>>),
     /// Keys in file order; a repeated key is resolved to the last one, as
@@ -51,6 +50,13 @@ impl<'a> J<'a> {
     pub fn as_array(&self) -> Option<&[J<'a>]> {
         match self {
             J::Arr(a) => Some(a),
+            _ => None,
+        }
+    }
+
+    pub fn as_i64(&self) -> Option<i64> {
+        match self {
+            J::Num(n) => n.as_i64(),
             _ => None,
         }
     }
@@ -116,16 +122,16 @@ impl<'de> Visitor<'de> for Tree<'_> {
         Ok(J::Bool(v))
     }
 
-    fn visit_i64<E: de::Error>(self, _: i64) -> Result<J<'de>, E> {
-        Ok(J::Num)
+    fn visit_i64<E: de::Error>(self, v: i64) -> Result<J<'de>, E> {
+        Ok(J::Num(v.into()))
     }
 
-    fn visit_u64<E: de::Error>(self, _: u64) -> Result<J<'de>, E> {
-        Ok(J::Num)
+    fn visit_u64<E: de::Error>(self, v: u64) -> Result<J<'de>, E> {
+        Ok(J::Num(v.into()))
     }
 
-    fn visit_f64<E: de::Error>(self, _: f64) -> Result<J<'de>, E> {
-        Ok(J::Num)
+    fn visit_f64<E: de::Error>(self, v: f64) -> Result<J<'de>, E> {
+        Ok(serde_json::Number::from_f64(v).map_or(J::Null, J::Num))
     }
 
     fn visit_borrowed_str<E: de::Error>(self, v: &'de str) -> Result<J<'de>, E> {

@@ -1,5 +1,6 @@
 // In-memory conversation log of agent links (pure: no DOM, no IPC).
-// Holds the text agents sent each other: never persisted, never logged, never sent anywhere.
+// Holds the text agents sent each other: never persisted, logged or sent to the
+// phone or a webhook. The local manager agent can read it through `link_log`.
 import type { ChainEndReason } from "./linkRouter";
 
 export const LOG_MAX = 300;
@@ -13,6 +14,8 @@ export interface LinkLogEntry {
   chain: string;
   kind: "start" | "hop" | "stop";
   linkId?: string;
+  /** Start entries without a peer: every link the opening answer may go out on. */
+  linkIds?: readonly string[];
   fromTitle: string;
   toTitle?: string;
   round?: number;
@@ -23,6 +26,16 @@ export interface LinkLogEntry {
   reason?: LogReason;
   /** Internal: matches an entry to its prompt delivery. */
   tag?: string;
+}
+
+/** Stop entries of these reasons leave the chain running (stalled). */
+const STALLED: readonly LogReason[] = ["no-answer", "unbound"];
+const CONVERSATION_MAX = 20;
+
+export interface LinkConversation {
+  active: boolean;
+  end: LogReason | null;
+  entries: { kind: "start" | "hop"; from: string; to: string | null; round: number | null; status: LogStatus; text: string }[];
 }
 
 const camel = (s: string): string => s.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
@@ -100,8 +113,35 @@ export class LinkLog {
 
   lastChainOfLink(ws: number, linkId: string): string | null {
     const list = this.byWs.get(ws) ?? [];
-    for (let i = list.length - 1; i >= 0; i--) if (list[i].linkId === linkId) return list[i].chain;
+    for (let i = list.length - 1; i >= 0; i--) if (list[i].linkId === linkId || list[i].linkIds?.includes(linkId)) return list[i].chain;
     return null;
+  }
+
+  /** The newest chain seen on the link: its newest start and hop entries, and why it ended or stalled. */
+  conversation(ws: number, linkId: string): LinkConversation {
+    const chain = this.lastChainOfLink(ws, linkId);
+    const all = chain === null ? [] : this.entries(ws, chain);
+    let end: LogReason | null = null;
+    let ended = false;
+    for (const e of all) {
+      if (e.kind === "stop") {
+        end = e.reason ?? "stopped";
+        ended ||= !STALLED.includes(end);
+      } else if (end !== null && STALLED.includes(end)) end = null;
+    }
+    const entries: LinkConversation["entries"] = [];
+    for (const e of all) {
+      if (e.kind === "stop") continue;
+      entries.push({
+        kind: e.kind,
+        from: e.fromTitle,
+        to: e.toTitle ?? null,
+        round: e.round ?? null,
+        status: e.status ?? "queued",
+        text: e.text,
+      });
+    }
+    return { active: chain !== null && !ended, end, entries: entries.slice(-CONVERSATION_MAX) };
   }
 }
 

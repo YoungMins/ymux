@@ -79,7 +79,7 @@ pub fn precheck(call: &mut ToolCall, work_root: &str) -> Result<(), &'static str
 
 /// Tools whose calls are not worth an entry in the action log.
 fn is_read_only(name: &str) -> bool {
-    name.ends_with("_list") || name.ends_with("_get") || name == "panel_read"
+    name.ends_with("_list") || name.ends_with("_get") || name == "panel_read" || name == "link_log"
 }
 
 /// What the log calls the call's object: first target pane, else a path or

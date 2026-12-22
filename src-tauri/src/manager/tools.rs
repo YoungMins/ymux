@@ -287,7 +287,19 @@ static TOOLS: &[Tool] = &[
         &[
             f("panel", Kind::Uuid, true, "Panel id"),
             f("text", Kind::Str(TEXT_MAX), true, "Prompt"),
+            f(
+                "to",
+                Kind::Uuid,
+                false,
+                "Talk only with this panel (an enabled link panel -> to must exist)",
+            ),
         ],
+    ),
+    tool(
+        "link_log",
+        "Read the latest conversation on a link.",
+        &["ok", "gone", "failed"],
+        &[f("link", Kind::Link, true, "Link id")],
     ),
     tool(
         "link_stop",
@@ -580,14 +592,14 @@ mod tests {
     const P2: &str = "223e4567-e89b-12d3-a456-426614174000";
 
     #[test]
-    fn catalog_has_22_unique_tools_with_object_schemas() {
+    fn catalog_has_23_unique_tools_with_object_schemas() {
         let c = catalog();
         let arr = c.as_array().unwrap();
-        assert_eq!(arr.len(), 22);
+        assert_eq!(arr.len(), 23);
         let mut names: Vec<&str> = arr.iter().map(|t| t["name"].as_str().unwrap()).collect();
         names.sort();
         names.dedup();
-        assert_eq!(names.len(), 22);
+        assert_eq!(names.len(), 23);
         for t in arr {
             let s = &t["inputSchema"];
             assert_eq!(s["type"], "object");
@@ -734,6 +746,7 @@ mod tests {
             ("panel_move", json!({"panel":P1,"x":0,"y":0,"w":10,"h":10})),
             ("link_create", json!({"from":P2,"to":P1})),
             ("link_start", json!({"panel":P1,"text":"a"})),
+            ("link_start", json!({"panel":P2,"to":P1,"text":"a"})),
             ("link_stop", json!({"panel":P1})),
         ] {
             assert!(refuses_self(&validate(n, &a).unwrap(), &me), "{n}");

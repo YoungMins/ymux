@@ -37,6 +37,7 @@ export const SECTION_SOURCES: Record<SettingsSection, SectionSource> = {
     ],
   },
   canvas: { prefixes: ["settings.canvas."] },
+  chat: { prefixes: ["settings.chat."] },
   activity: { prefixes: ["settings.activity."], exclude: ["settings.activity.selfTest", "settings.activity.selfTestHint"] },
   remote: { prefixes: ["settings.remote."] },
   syntax: { prefixes: ["settings.syntax."] },

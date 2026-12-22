@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mountLinkLayer } from "./LinkLayer";
+import { WorkspaceManager } from "../workspace/WorkspaceManager";
+import { PromptQueues } from "../workspace/promptQueue";
+import { t } from "../i18n/i18n";
 
 const SVG = "http://www.w3.org/2000/svg";
 
@@ -16,7 +19,7 @@ let panelIds: ReturnType<typeof vi.fn>;
 let overlay: SVGSVGElement;
 let rafs: Array<() => void>;
 
-function mount(): () => void {
+function mount(realManager?: WorkspaceManager): () => void {
   overlay = document.createElementNS(SVG, "svg") as SVGSVGElement;
   const canvas = {
     overlay,
@@ -38,9 +41,12 @@ function mount(): () => void {
     linkView: () => ({ state: "idle" }),
     isLinkable,
     onLinksChange: (cb: () => void) => (linkCbs.push(cb), () => {}),
-    linkLog: {},
+    linkLog: { lastChainOfLink: () => null },
+    tabLabelFor: (id: string) => id,
+    linkSummary: () => ({ active: false }),
+    canStartLinkConversation: () => true,
   };
-  return mountLinkLayer(canvas as never, 1, manager as never);
+  return mountLinkLayer(canvas as never, 1, realManager ?? manager as never);
 }
 
 const flush = (): void => {
@@ -65,6 +71,65 @@ beforeEach(() => {
 });
 
 describe("LinkLayer", () => {
+  it("queues the edited protocol for both agents from the arrow menu without starting a chain", () => {
+    const ws = { id: 1, links: [{ id: "ab", from: "a", to: "b", enabled: true, max_rounds: 3 }] };
+    const queues = new PromptQueues();
+    const pump = vi.fn();
+    const manager = Object.assign(Object.create(WorkspaceManager.prototype), {
+      config: { workspaces: [ws] }, linkListeners: new Set(), persistDebounced: vi.fn(),
+      tabLabelFor: () => "Antigravity", isLinkable, linkView: () => ({ state: "idle", rounds: 0 }),
+      _agents: { a: { lead: {} }, b: { lead: {} } },
+      promptQueues: queues, queueChanged: vi.fn(), pumpQueue: pump,
+      linkCtl: { busy: () => false, log: { lastChainOfLink: () => null } },
+    });
+    const dispose = mount(manager);
+    flush();
+    overlay.querySelector(".canvas-link__badge")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+    const menu = document.querySelector<HTMLElement>(".link-popover")!;
+    menu.querySelector("textarea")!.value = "review";
+    Array.from(menu.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')).at(-1)!.click();
+    expect(ws.links[1]).toMatchObject({ from: "b", to: "a", instruction: "review", enabled: true });
+    Array.from(menu.querySelectorAll("button")).find((b) => b.textContent === t("links.share"))!.click();
+    expect(pump.mock.calls).toEqual([["a"], ["b"]]);
+    expect(queues.list("a")[0]).toContain('Your peer is "Antigravity #2"');
+    expect(queues.list("b")[0]).toContain('Your peer is "Antigravity"');
+    for (const id of ["a", "b"]) {
+      expect(queues.list(id)[0]).toContain("Shared instruction: review");
+      expect(queues.list(id)[0]).toContain("[ymux-reply: yes]");
+    }
+    dispose();
+  });
+  it("shares the instruction of each direction with both agents", () => {
+    const ws = { id: 1, links: [
+      { id: "ab", from: "a", to: "b", enabled: true, max_rounds: 0, instruction: "ask the server" },
+      { id: "ba", from: "b", to: "a", enabled: true, max_rounds: 0, instruction: "ask the client" },
+    ] };
+    const queues = new PromptQueues();
+    const manager: WorkspaceManager = Object.assign(Object.create(WorkspaceManager.prototype), {
+      config: { workspaces: [ws] }, tabLabelFor: (id: string) => id, isLinkable,
+      _agents: { a: { lead: {} }, b: { lead: {} } },
+      promptQueues: queues, queueChanged: vi.fn(), pumpQueue: vi.fn(),
+      linkCtl: { busy: () => false },
+    });
+    manager.shareLinkProtocol("ab");
+    for (const id of ["a", "b"]) {
+      expect(queues.list(id)[0]).toContain('Instruction for messages from "a" to "b": ask the server');
+      expect(queues.list(id)[0]).toContain('Instruction for messages from "b" to "a": ask the client');
+    }
+  });
+  it("separates opposing arrows and opens their controls by right-click", () => {
+    const link = { id: "ab", from: "a", to: "b", enabled: true, max_rounds: 3 };
+    links = [link, { ...link, id: "ba", from: "b", to: "a" }];
+    const dispose = mount();
+    flush();
+    const chips = overlay.querySelectorAll(".canvas-link__badge");
+    expect(chips[0].getAttribute("transform")).not.toEqual(chips[1].getAttribute("transform"));
+    const ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    overlay.querySelector(".canvas-link__hit")!.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(true);
+    expect(document.querySelector(".link-popover textarea")).toBeTruthy();
+    dispose();
+  });
   it("does no per-panel work with no links: a geometry change after the first draw touches nothing", () => {
     mount();
     flush();

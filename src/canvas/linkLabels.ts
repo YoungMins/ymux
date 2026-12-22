@@ -24,6 +24,16 @@ export function uniqueLabel(base: string, taken: ReadonlySet<string>): string {
   }
 }
 
+/** Labels of two linked panes, the same whichever of them starts. */
+export function pairLabels(a: Uuid, b: Uuid, titleOf: (id: Uuid) => string): Map<Uuid, string> {
+  const [first, second] = a < b ? [a, b] : [b, a];
+  const label = cleanLabel(titleOf(first));
+  return new Map([
+    [first, label],
+    [second, uniqueLabel(cleanLabel(titleOf(second)), new Set([label.toLowerCase()]))],
+  ]);
+}
+
 /** Labels for the panes a chain started at `start` can reach, in link-creation order. */
 export function chainLabels(
   start: Uuid,

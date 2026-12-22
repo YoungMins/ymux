@@ -36,7 +36,7 @@ describe("treeToPanels", () => {
       kind: "pane", id: "p1", title: "T", shell: "bash", cwd: "C:\\w", startup_cmd: "claude",
       env: [["K", "V"]], pane_kind: "editor", url: "http://x", hotkeys: [{ label: "L", keys: "k" } as never],
       bg_color: "#112233", worktree_path: "C:\\wt", file_path: "C:\\a.md", account: "acc1",
-      note_text: "memo\ntext", note_color: "blue", preview_path: "C:\\site\\index.html",
+      note_text: "memo\ntext", note_color: "blue", preview_path: "C:\\site\\index.html", view_mode: "chat",
     };
     const s = treeToPanels(root, { w: 100, h: 100 })[0].spec;
     expect(s.id).toBe("p1");
@@ -55,6 +55,7 @@ describe("treeToPanels", () => {
     expect(s.note_text).toBe("memo\ntext");
     expect(s.note_color).toBe("blue");
     expect(s.preview_path).toBe("C:\\site\\index.html");
+    expect(s.view_mode).toBe("chat");
   });
 
   it("ratio outside 0.05..0.95 is clamped", () => {

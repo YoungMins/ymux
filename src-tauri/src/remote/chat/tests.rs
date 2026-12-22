@@ -39,6 +39,7 @@ fn read_opened(
             images: false,
             big: true,
             redact: true,
+            rich: false,
         },
         session_id,
         opened,

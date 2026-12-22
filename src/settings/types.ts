@@ -37,6 +37,7 @@ export type SettingsSection =
   | "accounts"
   | "security"
   | "canvas"
+  | "chat"
   | "activity"
   | "remote"
   | "syntax"

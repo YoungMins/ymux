@@ -1,6 +1,6 @@
 # yMux Privacy Policy / 개인정보 처리방침
 
-Effective date / 시행일: 2026-10-16
+Effective date / 시행일: 2026-12-22
 
 ---
 
@@ -54,6 +54,10 @@ removes it.
      it **directly** to the tool's own provider to retrieve your remaining
      usage quota: Anthropic (`api.anthropic.com`) for Claude Code, and
      OpenAI (`chatgpt.com`) for Codex.
+
+   The quota request is made while the Usage view is open, and also about once
+   a minute while Claude Code or Codex runs in a yMux panel (every 5 minutes
+   while the window is hidden), so that yMux can warn you at 80% of a limit.
 
    The token is sent only to the provider that issued it, never to us or to
    any third party, and yMux does not store a copy of it. Anthropic's and
@@ -171,6 +175,10 @@ yMux는 작업 상태를 복원하기 위해 다음 정보를 사용자 프로�
    - 해당 도구가 이미 로컬에 저장해 둔 로그인 토큰을 읽어, 남은 사용 한도를
      확인하기 위해 그 도구의 제공사에 **직접** 보냅니다. Claude Code는
      Anthropic(`api.anthropic.com`), Codex는 OpenAI(`chatgpt.com`)입니다.
+
+   한도 조회 요청은 사용량 화면이 열려 있을 때 보내며, yMux 패널에서 Claude
+   Code나 Codex가 실행되는 동안에도 약 1분에 한 번(창이 숨겨져 있으면 5분에 한
+   번) 보냅니다. 한도의 80%에 도달하면 yMux가 알려 주기 위해서입니다.
 
    토큰은 그것을 발급한 제공사에만 전송되며, 개발자나 다른 제3자에게는
    전송되지 않습니다. yMux는 토큰 사본을 따로 저장하지 않습니다. 이 요청에는

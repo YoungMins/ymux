@@ -60,6 +60,13 @@ export function withoutLink(links: readonly AgentLink[], id: string): AgentLink[
   return links.filter((l) => l.id !== id);
 }
 
+export function withReturnLink(links: readonly AgentLink[], link: AgentLink, id: string): AgentLink[] {
+  const reverse = links.find((l) => l.from === link.to && l.to === link.from);
+  const enabled = patchLink(links, link.id, { enabled: true });
+  if (reverse) return patchLink(enabled, reverse.id, { enabled: true });
+  return [...enabled, { ...link, id, from: link.to, to: link.from, enabled: true }];
+}
+
 export function patchLink(
   links: readonly AgentLink[],
   id: string,

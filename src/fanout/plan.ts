@@ -1,10 +1,11 @@
 import type { DetectedAgent, PaneSpec } from "../types";
 import { newPane } from "../layout/LayoutTree";
+import { agentUsesAccounts } from "../accounts/accountModel";
 import { agentCommand } from "../workspace/agentLaunch";
 import type { ShellFamily } from "../terminal/shellQuote";
 
 /// Agent CLIs a lane may run.
-export const LANE_AGENTS = ["claude", "codex"] as const;
+export const LANE_AGENTS = ["claude", "codex", "agy"] as const;
 
 /// The agent's command line with no bypass/permission flags (owner decision:
 /// fan-out lanes run the plain CLI). `null` when this shell cannot run it.
@@ -20,6 +21,11 @@ export function laneAgents(agents: readonly DetectedAgent[]): DetectedAgent[] {
     if (a) out.push(a);
   }
   return out;
+}
+
+/// The account a lane may carry: "" for an agent without per-account folders.
+export function laneAccount(agentId: string, account: string): string {
+  return agentUsesAccounts(agentId) ? account : "";
 }
 
 /// One lane's terminal pane in its worktree. `account` "" = inherit.

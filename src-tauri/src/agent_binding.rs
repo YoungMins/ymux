@@ -160,18 +160,24 @@ pub fn argv_session_id(agent: AgentKind, argv: &[String]) -> Option<String> {
 /// `agy` subcommands, read off `agy --help`. One as the first positional
 /// means the process runs no interactive conversation.
 pub(crate) const AGY_SUBCOMMANDS: &[&str] = &[
+    "acp",
     "agent",
     "agents",
     "changelog",
+    "conversations",
     "help",
     "install",
+    "login",
+    "logout",
     "mcp",
     "mic-serve",
     "models",
     "plugin",
     "plugins",
     "remote-control",
+    "server",
     "update",
+    "usage",
 ];
 
 /// agy flags that take a separate value when written without `=`.
@@ -179,6 +185,9 @@ const AGY_VALUE_FLAGS: &[&str] = &[
     "add-dir",
     "agent",
     "conversation",
+    "resume",
+    "r",
+    "settings",
     "effort",
     "input-format",
     "json-schema",
@@ -265,7 +274,7 @@ fn agy_argv_id(args: &[String]) -> Option<String> {
     let mut i = 0;
     while i < args.len() {
         let (name, value) = agy_flag(&args[i])?;
-        if name == "conversation" {
+        if matches!(name, "conversation" | "resume" | "r") {
             let v = match value {
                 Some(v) => v,
                 None => args.get(i + 1)?.as_str(),
@@ -614,6 +623,8 @@ mod tests {
     fn agy_argv_id_reads_go_style_flags() {
         for a in [
             argv(&["agy", "--conversation", ID_A]),
+            argv(&["agy", "--resume", ID_A]),
+            argv(&["agy", &format!("-r={ID_A}")]),
             argv(&["agy", &format!("-conversation={ID_A}")]),
             argv(&["C:\\x\\agy.exe", "--model", "m", "--conversation", ID_A]),
         ] {
@@ -638,6 +649,8 @@ mod tests {
             argv(&["agy", "-p", "x"]),
             argv(&["agy", "--print=x"]),
             argv(&["agy", "models"]),
+            argv(&["agy", "server", "run"]),
+            argv(&["agy", "conversations", "list"]),
             argv(&["agy", "--model", "m", "mcp", "list"]),
             argv(&["agy", "--bg-updater"]),
             argv(&["agy", "--help"]),

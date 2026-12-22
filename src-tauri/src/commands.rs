@@ -309,6 +309,7 @@ pub fn spawn_pane(
         note_text: String::new(),
         note_color: String::new(),
         preview_path: String::new(),
+        view_mode: String::new(),
     };
 
     let spawned = state.pty.spawn(
@@ -733,7 +734,7 @@ pub struct PaneSessionInput<'a> {
     pub hook_session_id: Option<String>,
     /// The agent process the scan found; `None` from the hook listener.
     pub process: Option<crate::agent_binding::PaneProcess>,
-    /// What Claude's pid file says that process is running, already vetted.
+    /// The id verified through Claude's pid file or agy's presence lock.
     pub pid_file_session_id: Option<String>,
     /// Every other agent process on the machine (empty from the hook
     /// listener, which never guesses).

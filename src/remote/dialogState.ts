@@ -62,6 +62,15 @@ export function screenShowsDialog(rows: readonly string[], echoOf?: string): boo
     .some((row) => STRONG.some((p) => row.toLowerCase().includes(p)));
 }
 
+/// Whether the menu found in `rows` (any length) is a question still open, not
+/// the user's own numbered message echoed back or one answered long ago. For
+/// the chat view, whose buttons type into a terminal nobody sees.
+export function menuIsPending(rows: readonly string[], echoOf?: string): boolean {
+  const lines = echoOf ? dropEchoRows(rows, echoOf) : [...rows];
+  const menu = findMenu(lines);
+  return menu.options.length >= 2 && isPending(lines.slice(menu.end + 1), menu.pointer);
+}
+
 /// A raw yes/no per pane is turned into a stable one: a change is believed
 /// only when seen on two evaluations at least `gapMs` apart with nothing to
 /// the contrary between them. Flapping input therefore never moves the state.

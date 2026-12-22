@@ -1,7 +1,7 @@
 // Conversation router decisions between linked agents (pure: no DOM, no IPC).
 // A chain exists only after start(); every hop needs an explicit `yes`.
 import type { AgentLink, LastAnswerReply, Uuid } from "../types";
-import { chainLabels, cleanLabel, uniqueLabel } from "./linkLabels";
+import { chainLabels, pairLabels, cleanLabel, uniqueLabel } from "./linkLabels";
 import { outgoing, UNLIMITED_ROUNDS } from "./linkModel";
 import { parseReply, stripReplyLine, withRules, wrapDelivery } from "./linkProtocol";
 
@@ -14,7 +14,7 @@ export type StopReason = "no" | "missing" | "malformed" | "capped" | "no-answer"
 export type ChainEndReason = "no" | "missing" | "malformed" | "capped" | "left" | "unknown-recipient" | "took-over" | "not-sent" | "replaced" | "stopped" | "queue-refused";
 export type AnswerOutcome = { kind: "deliver"; deliveries: Delivery[] } | { kind: "stop"; reason: StopReason };
 
-interface Chain { id: string; members: Set<Uuid>; left: Set<Uuid>; labels: Map<Uuid, string> }
+interface Chain { id: string; members: Set<Uuid>; left: Set<Uuid>; labels: Map<Uuid, string>; pair?: Set<Uuid> }
 interface Pending { chain: string; linkId: string; to: Uuid }
 
 export class LinkRouter {
@@ -106,13 +106,20 @@ export class LinkRouter {
     prompt: string,
     links: readonly AgentLink[],
     titleOf?: (id: Uuid) => string,
+    peer?: Uuid,
   ): { text: string; tag: string; dropped: string[]; chain: string; label: string } {
+    const pair = peer === undefined ? undefined : new Set([paneId, peer]);
+    if (pair) links = links.filter((l) => pair.has(l.from) && pair.has(l.to));
     this.remember(links);
     const dropped = this.leave(paneId, true, "replaced");
     const id = this.newId();
     // Without a titleOf the labels are filled lazily from answer()'s titleOf.
-    const labels = titleOf ? chainLabels(paneId, links, titleOf) : new Map<Uuid, string>();
-    this.chains.set(id, { id, members: new Set([paneId]), left: new Set(), labels });
+    const labels = !titleOf
+      ? new Map<Uuid, string>()
+      : peer !== undefined
+        ? pairLabels(paneId, peer, titleOf)
+        : chainLabels(paneId, links, titleOf);
+    this.chains.set(id, { id, members: new Set([paneId]), left: new Set(), labels, pair });
     this.chainOf.set(paneId, id);
     // Fresh caps only for the links this chain can reach; a link touching a
     // pane of another running chain keeps its rounds.
@@ -135,7 +142,7 @@ export class LinkRouter {
     this.emit();
     const peers = outgoing(links, paneId).flatMap((l) => labels.get(l.to) ?? []);
     return {
-      text: withRules(prompt, peers),
+      text: withRules(prompt, peers) + (pair ? "\nSend your first contribution to your peer. End it with [ymux-reply: yes] on its own line." : ""),
       tag: `link:${id}:start:${paneId}`,
       dropped,
       chain: id,
@@ -204,12 +211,35 @@ export class LinkRouter {
     return dropped;
   }
 
+  private scopedLinks(paneId: Uuid, links: readonly AgentLink[]): readonly AgentLink[] {
+    const pair = this.chains.get(this.chainOf.get(paneId) ?? "")?.pair;
+    return pair ? links.filter((l) => pair.has(l.from) && pair.has(l.to)) : links;
+  }
+
+  /** No hop is queued and no member still owes an answer. */
+  private finished(id: string): boolean {
+    if ([...this.pending.values()].some((p) => p.chain === id)) return false;
+    return [...(this.chains.get(id)?.members ?? [])].every(
+      (p) => (this.sentAt.get(p) ?? -Infinity) <= (this.forwardedAt.get(p) ?? -Infinity),
+    );
+  }
+
   turnEnded(paneId: Uuid, links: readonly AgentLink[]): TurnPlan {
+    links = this.scopedLinks(paneId, links);
     this.remember(links);
     if (!this.chainOf.has(paneId) || this.reading.has(paneId)) return { read: false };
-    if (outgoing(links, paneId).length === 0) return { read: false };
     const sent = this.sentAt.get(paneId);
     if (sent === undefined || sent <= (this.forwardedAt.get(paneId) ?? -Infinity)) return { read: false };
+    if (outgoing(links, paneId).length === 0) {
+      // This branch finishes here; a broadcast may still have others.
+      this.forwardedAt.set(paneId, sent);
+      const id = this.chainOf.get(paneId)!;
+      if (this.finished(id)) {
+        this.endChain(id, "stopped");
+        this.emit();
+      }
+      return { read: false };
+    }
     this.reading.set(paneId, { chain: this.chainOf.get(paneId)!, sentAt: sent });
     return { read: true, sinceMs: sent };
   }
@@ -220,6 +250,7 @@ export class LinkRouter {
     links: readonly AgentLink[],
     titleOf: (id: Uuid) => string,
   ): AnswerOutcome {
+    links = this.scopedLinks(paneId, links);
     this.remember(links);
     const rec = this.reading.get(paneId);
     this.reading.delete(paneId);

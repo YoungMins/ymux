@@ -40,6 +40,8 @@
   padding: 3px 6px;
 }
 .manager-view__rootinput { flex: 1 1 120px; min-width: 0; }
+.manager-view__browse { display: inline-flex; align-items: center; min-height: 25px; }
+.manager-view__projects { flex: 1 1 120px; min-width: 0; max-width: 100%; }
 .manager-view__btn {
   background: var(--bg-alt);
   color: var(--fg);

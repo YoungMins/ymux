@@ -5,7 +5,7 @@
 
 export type BlockKind = "trust" | "select";
 
-/// Rows of the visible screen the caller should look at.
+/// How many rows are looked at, counted up from the last row with text.
 export const SCAN_ROWS = 30;
 
 /// Phrases only a trust / first-run dialog prints (lowercase). One is enough.
@@ -15,6 +15,7 @@ export const SCAN_ROWS = 30;
 export const STRONG = [
   "do you trust the files in this folder",
   "do you trust the contents of this directory",
+  "do you trust the contents of this project",
   "do you trust this folder",
   "do you trust this directory",
   "trust this folder",
@@ -29,6 +30,21 @@ export const STRONG = [
 /// inside a box border (`│ ❯ 1. Yes │`).
 const SELECT = /^[\s│┃|]*[❯›]\s*\d+[.)]\s+\S/;
 
+/// The key hint under a dialog whose options carry no numbers, among them
+/// Claude Code's "Bypass Permissions" warning, where Enter means "No, exit":
+/// `enter to confirm · esc to cancel`, `enter continue · esc back`.
+const FOOTER = /\benter (?:to )?(?:confirm|select|continue)\b/;
+/// Prose ("then press Enter to continue.") is told apart by the shape: a hint
+/// starts with a key or lists several.
+const HINT = /^(?:press )?(?:enter|esc|↑|↓|tab)|·|\besc\b/;
+/// It is the lowest thing on the screen, but for a border or a status row.
+const FOOTER_ROWS = 5;
+
+/// The agent's own input line (`❯ `, `› Ask anything`). A dialog replaces it,
+/// so whatever stands above one is history, among it the user's own numbered
+/// message echoed as `❯ 1. do x`.
+const INPUT = /^\s*[❯›](?!\s*\d+[.)]\s)/;
+
 /// How much of the pasted text's first line identifies its echo.
 const ECHO_CHARS = 40;
 const ECHO_MIN = 4;
@@ -42,14 +58,33 @@ export function dropEchoRows(lines: readonly string[], pasted: string): string[]
   return lines.filter((row) => !row.includes(needle));
 }
 
-/// `echoOf`: text this program pasted into the pane; rows echoing it are not
+/// The lowest `SCAN_ROWS` rows of the visible screen, not counting the blank
+/// rows below them: Codex and agy draw their trust dialog at the TOP of the
+/// screen, which in a tall panel is far above the bottom rows.
+function scanned(lines: readonly string[]): string[] {
+  let end = lines.length;
+  while (end > 0 && lines[end - 1].trim() === "") end--;
+  return lines.slice(Math.max(0, end - SCAN_ROWS), end);
+}
+
+/// `lines`: the whole visible screen. `echoOf`: text this program pasted into the pane; rows echoing it are not
 /// evidence of a dialog.
 export function detectBlockingScreen(lines: readonly string[], echoOf?: string): BlockKind | null {
-  const rows = (echoOf ? dropEchoRows(lines, echoOf) : [...lines]).slice(-SCAN_ROWS);
+  const mine = (rows: readonly string[]): readonly string[] => (echoOf ? dropEchoRows(rows, echoOf) : rows);
+  const rows = scanned(mine(lines));
   for (const row of rows) {
     const low = row.toLowerCase();
     if (STRONG.some((p) => low.includes(p))) return "trust";
   }
-  for (const row of rows) if (SELECT.test(row)) return "select";
+  // Found before our own text is dropped: right after a paste it is the very
+  // text in the input line.
+  const screen = scanned(lines);
+  let live = screen.length;
+  const isInput = (r: string): boolean => INPUT.test(r) || (/^\s*[❯›]/.test(r) && mine([r]).length === 0);
+  while (live > 0 && !isInput(screen[live - 1])) live--;
+  if (mine(screen.slice(live)).some((r) => SELECT.test(r))) return "select";
+  const last = rows.filter((r) => r.trim() !== "").slice(-FOOTER_ROWS)
+    .map((r) => r.toLowerCase().replace(/^[\s│┃|]+|[\s│┃|]+$/g, ""));
+  if (last.some((r, i) => FOOTER.test(r) && HINT.test(r) && !last.slice(i + 1).some((x) => INPUT.test(x)))) return "select";
   return null;
 }

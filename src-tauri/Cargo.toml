@@ -1,6 +1,6 @@
 [package]
 name = "ymux"
-version = "2.5.0"
+version = "2.7.0"
 description = "A lightweight tmux-inspired terminal multiplexer for Windows and macOS"
 edition = "2021"
 license = "MIT"
@@ -119,6 +119,7 @@ arboard = { version = "3.6.1", default-features = false, features = ["image-data
 # would pull the freedesktop/DBus stack that `--no-default-features` exists
 # to avoid, and ymux ships on Windows and macOS.
 trash = { version = "5.2", optional = true }
+rfd = { version = "0.16", optional = true }
 
 # Remote server (CLAUDE.md rule 19). ECDSA P-256 for the signatures the phone
 # and this desktop exchange; pure Rust and NOT behind `desktop` so the
@@ -157,6 +158,8 @@ windows = { version = "0.56", features = [
     "Win32_System_Registry",
     "Win32_Foundation",
     "Win32_System_Threading",
+    "Win32_System_IO",
+    "Wdk_Storage_FileSystem",
     # ReplaceFileW / SetFileAttributesW: the editor's atomic save keeps a
     # file's ACLs and hidden/system attributes (fsops::imp::write_text).
     "Win32_Storage_FileSystem",
@@ -183,4 +186,4 @@ libc = "0.2"
 
 [features]
 default = ["desktop"]
-desktop = ["dep:tauri", "dep:tauri-build", "dep:reqwest", "dep:tauri-plugin-notification", "dep:tauri-plugin-single-instance", "dep:tauri-plugin-window-state", "dep:arboard", "dep:trash", "dep:tungstenite", "dep:rustls", "dep:webpki-roots"]
+desktop = ["dep:tauri", "dep:tauri-build", "dep:reqwest", "dep:tauri-plugin-notification", "dep:tauri-plugin-single-instance", "dep:tauri-plugin-window-state", "dep:arboard", "dep:trash", "dep:rfd", "dep:tungstenite", "dep:rustls", "dep:webpki-roots"]

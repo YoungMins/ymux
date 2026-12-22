@@ -14,7 +14,7 @@ import type { UnlistenFn } from "@tauri-apps/api/event";
 
 import type { Agent, HotKeyDef, PaneSpec, Uuid } from "../types";
 import { ReadyGate, deliveryCheck, enterDecision, plainWriteAllowed, shellReady } from "../fanout/readyGate";
-import { detectBlockingScreen, SCAN_ROWS, type BlockKind } from "../fanout/blockingScreen";
+import { detectBlockingScreen, type BlockKind } from "../fanout/blockingScreen";
 import type { Pane } from "../layout/Pane";
 import { api, describeError, onPaneCwd, onPaneData, onPaneExit } from "../ipc/bridge";
 import { registerResubscriber, reportWriteFailure } from "../ipc/ipcFallback";
@@ -50,6 +50,9 @@ import { mirrorableInput } from "../workspace/broadcast";
 import { launchPlan } from "../workspace/autoResume";
 import { paintPaneTitle } from "../accounts/badge";
 import { iconSvg } from "../ui/icons";
+import { showToast } from "../ui/Toast";
+import type { ChatViewHandle } from "../chat/host";
+import type { ResolvedPath } from "../types";
 import { isAccountPending, type AccountBadge } from "../accounts/accountModel";
 
 export interface TerminalPaneOptions {
@@ -120,6 +123,8 @@ export interface TerminalPaneOptions {
   /// viewer, in this pane's group. Absent means every path goes to the OS
   /// opener (`pathOpen.ts` decides which paths qualify).
   openInViewer?: (path: string) => Promise<void>;
+  /// Build the chat view of this pane (experimental; loaded on first use).
+  createChatView?: () => Promise<ChatViewHandle>;
   /// Something the user typed (or an IME committed) in this pane, as sent to
   /// the PTY. Not fired for terminal auto-replies or for programmatic writes
   /// (sendToPane, fan-out, queued prompts). Broadcast input
@@ -169,6 +174,18 @@ export class TerminalPane implements Pane {
   readonly id: Uuid;
   readonly element: HTMLElement;
   private termHost: HTMLElement;
+  /// Chat view (experimental): an overlay over the terminal, which stays
+  /// laid out underneath (no refit, no PTY resize, the buffer stays live).
+  private chatMode = false;
+  private chatEl: HTMLElement | null = null;
+  private chatView: ChatViewHandle | null = null;
+  /// Files dropped while the view was still loading.
+  private chatDrops: string[] = [];
+  private chatLoading = false;
+  /// The view could not be loaded: the pane stays a terminal.
+  private chatFailed = false;
+  private chatOnScreen = true;
+  private chatObserver: IntersectionObserver | null = null;
   /// Canvas zoom: the font the user chose, and the factor applied on top.
   private baseFontSize = DEFAULT_FONT_SIZE;
   private canvasZoom = 1;
@@ -471,20 +488,7 @@ export class TerminalPane implements Pane {
     this.pathLinks = new PathLinks(this.term, {
       cwd: () => this.liveCwd,
       probe: (paths, cwd) => api.resolvePaths(paths, cwd),
-      // Same treatment as a failed `openUrl` above: log it rather than
-      // writing into the buffer, which belongs to the shell.
-      open: (resolved) => {
-        const openInViewer = this.opts.openInViewer;
-        if (pathOpenTarget(resolved, openInViewer !== undefined) === "viewer") {
-          void Promise.resolve(openInViewer?.(resolved.absolute)).catch((e) =>
-            console.warn("openInViewer failed:", describeError(e)),
-          );
-          return;
-        }
-        void api
-          .openPath(resolved.absolute)
-          .catch((e) => console.warn("openPath failed:", describeError(e)));
-      },
+      open: (resolved) => this.openResolved(resolved),
     });
     this.pathLinks.install();
     this.term.open(this.termHost);
@@ -590,6 +594,8 @@ export class TerminalPane implements Pane {
       void api.writePane(this.id, bytes).catch((e) => reportWriteFailure(this.id, e));
       if (mirrorableInput(data)) {
         this.userInputAt = Date.now();
+        // Enter, Escape, Ctrl+C and Ctrl+U leave no half-typed line behind.
+        this.typing = !/[\r\x03\x15]|^\x1b$/.test(data) && (this.typing || !data.startsWith("\x1b"));
         this.opts.onUserInput?.(data);
       }
     });
@@ -610,7 +616,12 @@ export class TerminalPane implements Pane {
     // `this.element`). `focus` would only fire if `this.element` itself
     // received focus, which never happens once xterm is inside it.
     this.element.addEventListener("focusin", () => this.opts.onFocus?.());
-    this.element.addEventListener("pointerdown", () => this.focus());
+    this.element.addEventListener("pointerdown", (ev) => {
+      // A press in the chat view must not move DOM focus: that would end a
+      // text selection. The composer takes it on click instead.
+      if (this.chatMode && this.chatEl?.contains(ev.target as Node)) this.markActive();
+      else this.focus();
+    });
 
     this.cleanupLang = onLangChange(() => this.updateLang());
     this.cleanupAppearance = onAppearanceChange(() => this.applyPalette());
@@ -979,11 +990,166 @@ export class TerminalPane implements Pane {
   }
 
   focus(): void {
+    if (this.chatMode) {
+      // Never xterm: typing must not reach the hidden terminal.
+      if (this.chatView) this.chatView.focus();
+      else this.element.focus({ preventScroll: true });
+    } else {
+      this.element.focus({ preventScroll: true });
+      this.term.focus();
+    }
+    this.markActive();
+  }
+
+  private markActive(): void {
     this.isFocused = true;
     this.statusMachine.onFocus();
-    this.element.focus({ preventScroll: true });
-    this.term.focus();
     this.opts.onFocus?.();
+  }
+
+  /// A path the shell or the agent printed: Markdown into ymux's viewer, the
+  /// rest to the OS. A failure is logged rather than written into the buffer,
+  /// which belongs to the shell.
+  private openResolved(resolved: ResolvedPath): void {
+    const openInViewer = this.opts.openInViewer;
+    if (pathOpenTarget(resolved, openInViewer !== undefined) === "viewer") {
+      void Promise.resolve(openInViewer?.(resolved.absolute)).catch((e) =>
+        console.warn("openInViewer failed:", describeError(e)),
+      );
+      return;
+    }
+    void api.openPath(resolved.absolute).catch((e) => console.warn("openPath failed:", describeError(e)));
+  }
+
+  // ── Chat view (experimental) ──────────────────────────────────────────
+
+  get chatOn(): boolean {
+    return this.chatMode;
+  }
+
+  /// Show this pane as a chat or as a terminal. The PTY, the grid and the
+  /// terminal's box are not touched.
+  setChatMode(on: boolean): void {
+    if (on === this.chatMode || this.disposed || (on && (this.chatFailed || !this.opts.createChatView))) return;
+    this.chatMode = on;
+    if (on) this.enterChat();
+    else this.leaveChat();
+  }
+
+  private enterChat(): void {
+    const focused = this.element.contains(document.activeElement);
+    if (this.searchBar?.classList.contains("search-bar--visible")) {
+      this.searchBar.classList.remove("search-bar--visible");
+      (this.search as unknown as { clearDecorations?: () => void }).clearDecorations?.();
+    }
+    this.term.blur();
+    if (focused) this.element.focus({ preventScroll: true });
+    this.element.classList.add("pane--chat");
+    this.termHost.style.visibility = "hidden";
+    if (this.hotkeyBar) this.hotkeyBar.element.style.visibility = "hidden";
+    if (!this.chatEl) this.buildChatEl();
+    this.chatEl!.style.display = "";
+    this.placeChat();
+    if (this.chatView) {
+      this.chatView.setShown(this.chatOnScreen);
+      if (focused) this.chatView.focus();
+    } else {
+      void this.loadChatView();
+    }
+  }
+
+  private leaveChat(): void {
+    const focused = this.element.contains(document.activeElement);
+    this.element.classList.remove("pane--chat");
+    this.termHost.style.visibility = "";
+    if (this.hotkeyBar) this.hotkeyBar.element.style.visibility = "";
+    this.chatView?.setShown(false);
+    if (this.chatEl) this.chatEl.style.display = "none";
+    // Rule 14: shown again after being hidden.
+    this.scheduleFit({ pinGrid: this.canvasZoom !== 1 });
+    // Not the terminal: the view can fall away on its own (the agent exits)
+    // mid-sentence, and the rest must not be typed into the shell. A user's
+    // toggle calls `focus()` itself.
+    if (focused) this.element.focus({ preventScroll: true });
+  }
+
+  private buildChatEl(): void {
+    const el = document.createElement("div");
+    el.className = "pane__chat";
+    el.addEventListener("click", (ev) => {
+      const hit = (ev.target as HTMLElement).closest("button, a, input, textarea, select, summary, label, [role=button]");
+      if ((hit && el.contains(hit)) || (window.getSelection()?.toString() ?? "") !== "") return;
+      this.chatView?.focus();
+    });
+    this.element.appendChild(el);
+    this.chatEl = el;
+    // Off the canvas view, a card, behind a fullscreen panel or in another
+    // workspace: no box on screen, so the view stops polling.
+    if (typeof IntersectionObserver !== "undefined") {
+      this.chatObserver = new IntersectionObserver((entries) => {
+        this.chatOnScreen = entries[entries.length - 1].isIntersecting;
+        if (this.chatOnScreen) this.placeChat();
+        this.chatView?.setShown(this.chatMode && this.chatOnScreen);
+      });
+      this.chatObserver.observe(el);
+    }
+  }
+
+  /// The overlay starts at the hotkey bar; the title row (account badge) stays.
+  /// Measured again whenever that may have moved: a pane entering chat in a
+  /// hidden workspace has no layout yet.
+  private placeChat(): void {
+    if (this.chatMode && this.chatEl) {
+      this.chatEl.style.top = `${(this.hotkeyBar?.element ?? this.termHost).offsetTop}px`;
+    }
+  }
+
+  private async loadChatView(): Promise<void> {
+    if (this.chatLoading) return;
+    this.chatLoading = true;
+    try {
+      const view = await this.opts.createChatView!();
+      if (this.disposed) {
+        view.dispose();
+        return;
+      }
+      this.chatView = view;
+      this.chatEl!.appendChild(view.element);
+      if (this.chatDrops.length > 0) view.attach(this.chatDrops.splice(0));
+      view.setFontSize(this.baseFontSize * this.canvasZoom);
+      view.setShown(this.chatMode && this.chatOnScreen);
+      // The pane held the focus while the view was loading.
+      if (this.chatMode && document.activeElement === this.element) view.focus();
+    } catch (e) {
+      console.error("chat view failed to load", e);
+      this.chatFailed = true;
+      this.setChatMode(false);
+    } finally {
+      this.chatLoading = false;
+    }
+  }
+
+  /// The context menu's Paste in chat mode: into the composer.
+  private async pasteIntoChat(): Promise<void> {
+    try {
+      const image = await api.pasteClipboardImage();
+      if (!this.chatMode || !this.chatView) return;
+      if (image) {
+        this.chatView.attach([image]);
+        return;
+      }
+      const text = IS_MAC ? await api.readClipboardText() : await navigator.clipboard.readText();
+      // Re-checked after the awaits: `insertText` goes to whatever has focus.
+      if (!text || !this.chatMode) return;
+      // Not `view.focus()`: it leaves focus alone while text is selected.
+      const input = this.chatView.element.querySelector<HTMLTextAreaElement>(".chat-composer__input");
+      if (!input) return;
+      input.focus();
+      // Fires `input` like typing, so the composer grows and keeps its draft.
+      document.execCommand("insertText", false, text);
+    } catch (e) {
+      showToast(t("terminal.pasteImageFailed").replace("{error}", describeError(e)));
+    }
   }
 
   /// Called when this pane loses focus (another pane is focused instead).
@@ -1004,7 +1170,7 @@ export class TerminalPane implements Pane {
     const buf = this.term.buffer.active;
     const lines: string[] = [];
     const end = Math.min(buf.length, buf.baseY + this.term.rows);
-    for (let y = Math.max(buf.baseY, end - SCAN_ROWS); y < end; y++) {
+    for (let y = buf.baseY; y < end; y++) {
       lines.push(buf.getLine(y)?.translateToString(true) ?? "");
     }
     return detectBlockingScreen(lines, echoOf);
@@ -1013,6 +1179,9 @@ export class TerminalPane implements Pane {
   /// The last text this program put into the pane as a prompt (a paste, or
   /// text typed with its Enter), or null. The agent echoes it back on screen.
   lastSentText: string | null = null;
+  /// The user is in the middle of a line in the terminal: nothing may take the
+  /// keyboard away from them.
+  typing = false;
 
   /// `lastSentText` as the default echo for `screenBlock`, so a numbered
   /// prompt sent earlier cannot read as a menu and block the next one. Only a
@@ -1378,12 +1547,18 @@ export class TerminalPane implements Pane {
 
   /// Whether the terminal currently has selected text, for enabling "Copy".
   hasSelection(): boolean {
+    if (this.chatMode) return (this.chatView?.selection() ?? "") !== "";
     return this.term.hasSelection();
   }
 
+  /// The selected text of whichever view is shown.
+  selectedText(): string {
+    return this.chatMode ? (this.chatView?.selection() ?? "") : this.term.getSelection();
+  }
+
   /// Copy the current selection to the clipboard. No-op without a selection.
-  async copySelection(): Promise<void> {
-    const text = this.term.getSelection();
+  /// `text`: taken earlier, for a menu whose click may drop a DOM selection.
+  async copySelection(text = this.selectedText()): Promise<void> {
     if (!text) return;
     try {
       await navigator.clipboard.writeText(text);
@@ -1395,13 +1570,18 @@ export class TerminalPane implements Pane {
   /// Paste the clipboard into the PTY — the same pipeline as Ctrl/Cmd+V,
   /// images included. Used by the right-click menu.
   async paste(): Promise<void> {
-    await this.pasteClipboard();
+    if (this.chatMode) await this.pasteIntoChat();
+    else await this.pasteClipboard();
   }
 
   /// Toggle the search bar. Once shown, pressing Enter calls `findNext`,
   /// Shift+Enter calls `findPrevious`, Esc hides it. Multiple panes each get
   /// their own independent bar.
   toggleSearch(): void {
+    if (this.chatMode) {
+      this.chatView?.openSearch();
+      return;
+    }
     if (!this.searchBar) this.buildSearchBar();
     const bar = this.searchBar!;
     const visible = bar.classList.toggle("search-bar--visible");
@@ -1483,6 +1663,7 @@ export class TerminalPane implements Pane {
   /// size — long lines wrap in the wrong place until the window is resized.
   setFontSize(px: number): void {
     this.baseFontSize = px;
+    this.chatView?.setFontSize(px * this.canvasZoom);
     this.term.options.fontSize = px * this.canvasZoom;
     this.scheduleFit();
   }
@@ -1492,6 +1673,7 @@ export class TerminalPane implements Pane {
   /// "unmeasured" when the cell metrics are not available yet; in that case
   /// the font and zoom are left untouched so nothing can drift.
   setCanvasZoom(zoom: number): { width: number; height: number } | "unmeasured" {
+    this.chatView?.setFontSize(this.baseFontSize * zoom);
     if (!this.readCellMetrics()) return "unmeasured";
     this.canvasZoom = zoom;
     // A pending debounced real fit must not land at the new zoom.
@@ -1684,6 +1866,11 @@ export class TerminalPane implements Pane {
   /// Type `paths`, each quoted for this pane's shell, space-separated and
   /// without a newline — what a file drop onto the pane does.
   typePaths(paths: readonly string[]): void {
+    if (this.chatMode) {
+      if (this.chatView) this.chatView.attach(paths);
+      else this.chatDrops.push(...paths);
+      return;
+    }
     const { text, refused } = formatDroppedPathsChecked(
       paths,
       this.shellFamily,
@@ -1775,6 +1962,7 @@ export class TerminalPane implements Pane {
     const check = (): void => {
       const w = this.termHost.clientWidth;
       const h = this.termHost.clientHeight;
+      this.placeChat();
       if (this.observerHeld) return;
       if (!hostBoxChanged(this.lastHostBox, w, h)) return;
       this.lastHostBox = { w, h };
@@ -2107,6 +2295,9 @@ export class TerminalPane implements Pane {
   ///    caller is added without reading this comment.
   dispose(permanent = false): void {
     this.disposed = true;
+    this.chatObserver?.disconnect();
+    this.chatView?.dispose();
+    this.chatView = null;
     this.cleanupLang();
     this.cleanupAppearance();
     this.cancelPendingPrompt();
