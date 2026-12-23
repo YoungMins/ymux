@@ -1,7 +1,7 @@
 // Conversation router decisions between linked agents (pure: no DOM, no IPC).
 // A chain exists only after start(); every hop needs an explicit `yes`.
 import type { AgentLink, LastAnswerReply, Uuid } from "../types";
-import { chainLabels, pairLabels, cleanLabel, uniqueLabel } from "./linkLabels";
+import { componentLabels, cleanLabel, uniqueLabel } from "./linkLabels";
 import { outgoing, UNLIMITED_ROUNDS } from "./linkModel";
 import { parseReply, stripReplyLine, withRules, wrapDelivery } from "./linkProtocol";
 
@@ -11,11 +11,20 @@ export interface LinkView { rounds: number; state: LinkState; reason?: "took-ove
 export interface Delivery { linkId: string; to: Uuid; text: string; tag: string; chain: string; body: string; round: number; fromLabel: string; toLabel: string }
 export type TurnPlan = { read: false } | { read: true; sinceMs: number };
 export type StopReason = "no" | "missing" | "malformed" | "capped" | "no-answer" | "unbound" | "left" | "unknown-recipient";
-export type ChainEndReason = "no" | "missing" | "malformed" | "capped" | "left" | "unknown-recipient" | "took-over" | "not-sent" | "replaced" | "stopped" | "queue-refused";
+export type ChainEndReason = "no" | "missing" | "malformed" | "capped" | "left" | "unknown-recipient" | "took-over" | "not-sent" | "replaced" | "stopped" | "queue-refused" | "no-answer" | "unbound";
 export type AnswerOutcome = { kind: "deliver"; deliveries: Delivery[] } | { kind: "stop"; reason: StopReason };
+/** A send an agent made outside any chain: `to` is the tag's recipient list. */
+export interface Send { to: string | null; body: string }
+/** `refused` has no chain: its id only groups the log entries. */
+export type OpenOutcome =
+  | { kind: "open"; chain: string; sender: Uuid; label: string; body: string; linkIds: string[]; deliveries: Delivery[] }
+  | { kind: "refused"; reason: "capped" | "unknown-recipient"; chain: string; sender: Uuid; label: string; body: string; linkIds: string[] }
+  | { kind: "none" };
 
-interface Chain { id: string; members: Set<Uuid>; left: Set<Uuid>; labels: Map<Uuid, string>; pair?: Set<Uuid> }
-interface Pending { chain: string; linkId: string; to: Uuid }
+interface Chain { id: string; members: Set<Uuid>; left: Set<Uuid>; labels: Map<Uuid, string>; pair?: Set<Uuid>; opened?: boolean }
+/** `names`: what the queued message calls the panes (lower-cased label -> pane). */
+interface Pending { chain: string; linkId: string; to: Uuid; from: Uuid; body: string; names: Map<string, Uuid> }
+interface Held { linkId: string; from: Uuid; to: Uuid; body: string }
 
 export class LinkRouter {
   private chains = new Map<string, Chain>();
@@ -25,9 +34,13 @@ export class LinkRouter {
   private reading = new Map<Uuid, { chain: string; sentAt: number }>();
   private pending = new Map<string, Pending>();
   private views = new Map<string, LinkView>();
+  /** Agent-opened sends waiting for both ends to be free, one per from->to. */
+  private held = new Map<string, Held>();
   private ends = new Map<string, { from: Uuid; to: Uuid }>();
   private subs = new Set<() => void>();
   private endSubs = new Set<(e: { chain: string; reason: ChainEndReason }) => void>();
+  /** Whether an agent leads the pane: an agent-opened chain queues nothing into a bare shell. */
+  hasAgent: (paneId: Uuid) => boolean = () => true;
 
   constructor(private newId: () => string) {}
 
@@ -89,15 +102,58 @@ export class LinkRouter {
   /** The pane is taken over (or gone): no chain may deliver to it again. Returns the hops to drop. */
   private markLeft(paneId: Uuid, reason: ChainEndReason): string[] {
     const dropped: string[] = [];
-    for (const c of this.chains.values()) c.left.add(paneId);
+    // Decided before anything changes: leaving forgets what the pane owed.
+    const kept = new Set([...this.chains.values()].filter((c) => this.survives(c, paneId, reason)).map((c) => c.id));
+    for (const c of this.chains.values()) if (!kept.has(c.id)) c.left.add(paneId);
     for (const [tag, p] of [...this.pending]) {
-      if (p.to !== paneId) continue;
+      if (p.to !== paneId || kept.has(p.chain)) continue;
       this.pending.delete(tag);
       dropped.push(tag);
       if (this.view(p.linkId).state === "in-flight") this.setView(p.linkId, { state: "idle" });
     }
-    dropped.push(...this.leave(paneId, false, reason));
+    const own = this.chains.get(this.chainOf.get(paneId) ?? "");
+    if (!own || !kept.has(own.id)) dropped.push(...this.leave(paneId, false, reason));
+    // An agent-opened chain with nothing queued and nobody owing must not hold its
+    // members, also when the pane was only the target of a queued hop.
+    for (const c of [...this.chains.values()]) {
+      if (c.opened && this.finished(c.id)) dropped.push(...this.endChain(c.id, reason));
+    }
     return dropped;
+  }
+
+  /** One branch is over. A user-started chain ends with it; an agent-opened one only when nothing else is coming. */
+  private endBranch(cid: string, reason: ChainEndReason): string[] {
+    const c = this.chains.get(cid);
+    return !c || (c.opened && !this.finished(cid)) ? [] : this.endChain(cid, reason);
+  }
+
+  private owes(paneId: Uuid): boolean {
+    return (this.sentAt.get(paneId) ?? -Infinity) > (this.forwardedAt.get(paneId) ?? -Infinity);
+  }
+
+  /**
+   * Typing takes a pane out of an agent-opened chain only while it owes it an
+   * answer, so the answer to the owner's own prompt is never forwarded, and a
+   * peer's reply to a pane that owes nothing still arrives.
+   */
+  private survives(c: Chain, paneId: Uuid, reason: ChainEndReason): boolean {
+    return reason === "took-over" && !!c.opened && !(c.members.has(paneId) && this.owes(paneId));
+  }
+
+  /** The link belongs to an agent-opened chain the pane has not left. */
+  private kept(linkId: string, paneId: Uuid): boolean {
+    const e = this.ends.get(linkId);
+    return [...this.chains.values()].some(
+      (c) =>
+        !!c.opened &&
+        !c.left.has(paneId) &&
+        ([...this.pending.values()].some((p) => p.chain === c.id && p.linkId === linkId) ||
+          (!!e && (c.members.has(e.from) || c.members.has(e.to)))),
+    );
+  }
+
+  private queuedIn(chain: string): boolean {
+    return [...this.pending.values()].some((p) => p.chain === chain);
   }
 
   /** `dropped`: undelivered hops of the chain this start replaced, for the caller to drop. */
@@ -109,16 +165,19 @@ export class LinkRouter {
     peer?: Uuid,
   ): { text: string; tag: string; dropped: string[]; chain: string; label: string } {
     const pair = peer === undefined ? undefined : new Set([paneId, peer]);
+    // Numbered over every linked pane, as agents are taught, also for a pair.
+    // Without a titleOf the labels are filled lazily from answer()'s titleOf.
+    const labels = titleOf ? componentLabels(paneId, links, titleOf) : new Map<Uuid, string>();
     if (pair) links = links.filter((l) => pair.has(l.from) && pair.has(l.to));
     this.remember(links);
-    const dropped = this.leave(paneId, true, "replaced");
+    const dropped: string[] = [];
+    for (const p of [...this.pending.values()]) {
+      if ((p.to === paneId || p.to === peer) && this.chains.get(p.chain)?.opened) {
+        dropped.push(...this.endChain(p.chain, "replaced"));
+      }
+    }
+    dropped.push(...this.leave(paneId, true, "replaced"));
     const id = this.newId();
-    // Without a titleOf the labels are filled lazily from answer()'s titleOf.
-    const labels = !titleOf
-      ? new Map<Uuid, string>()
-      : peer !== undefined
-        ? pairLabels(paneId, peer, titleOf)
-        : chainLabels(paneId, links, titleOf);
     this.chains.set(id, { id, members: new Set([paneId]), left: new Set(), labels, pair });
     this.chainOf.set(paneId, id);
     // Fresh caps only for the links this chain can reach; a link touching a
@@ -169,6 +228,8 @@ export class LinkRouter {
     const c = this.chains.get(cid);
     c?.members.delete(paneId);
     this.forgetPaneClocks(paneId);
+    // The sender of a queued send may type on without cancelling it.
+    if (reason === "took-over" && c?.opened && this.queuedIn(cid)) return [];
     return c && c.members.size === 0 ? this.endChain(cid, reason) : [];
   }
 
@@ -249,6 +310,7 @@ export class LinkRouter {
     reply: LastAnswerReply,
     links: readonly AgentLink[],
     titleOf: (id: Uuid) => string,
+    taught?: ReadonlyMap<string, Uuid>,
   ): AnswerOutcome {
     links = this.scopedLinks(paneId, links);
     this.remember(links);
@@ -266,62 +328,296 @@ export class LinkRouter {
     this.forwardedAt.set(paneId, rec.sentAt);
     const verdict = parseReply(reply.text);
     if (verdict.verdict !== "yes") {
-      this.endChain(cid, verdict.verdict);
+      this.endBranch(cid, verdict.verdict);
       this.emit();
       return { kind: "stop", reason: verdict.verdict };
     }
     const chain = this.chains.get(cid)!;
     const body = stripReplyLine(reply.text);
-    const names = (verdict.to ?? "").split(",").map((n) => n.trim().toLowerCase()).filter((n) => n !== "");
-    let candidates = out;
-    if (names.length > 0) {
-      candidates = out.filter((l) => names.includes(this.labelOf(cid, l.to, titleOf).toLowerCase()));
-      if (candidates.length === 0) {
-        this.endChain(cid, "unknown-recipient");
-        for (const l of out) this.setView(l.id, { state: "stopped", reason: "unknown-recipient" });
-        this.emit();
-        return { kind: "stop", reason: "unknown-recipient" };
-      }
+    // The chain's labels are what its messages named; what was taught is the fallback.
+    const name = (p: Uuid): string =>
+      out.some((l) => l.to === p) ? this.labelOf(cid, p, titleOf) : (chain.labels.get(p) ?? cleanLabel(titleOf(p)));
+    const candidates = this.recipients(paneId, out, links, verdict.to, verdict.send === true, name, taught, false);
+    if (candidates.length === 0 && /[^\s,]/.test(verdict.to ?? "")) {
+      this.endBranch(cid, "unknown-recipient");
+      for (const l of out) this.setView(l.id, { state: "stopped", reason: "unknown-recipient" });
+      this.emit();
+      return { kind: "stop", reason: "unknown-recipient" };
     }
-    const from = this.labelOf(cid, paneId, titleOf);
     const deliveries: Delivery[] = [];
     let capped = false;
+    let held = false;
     for (const l of candidates) {
       if (chain.left.has(l.to)) continue;
-      const v = this.view(l.id);
-      if (l.max_rounds !== UNLIMITED_ROUNDS && v.rounds >= l.max_rounds) {
-        this.setView(l.id, { state: "capped" });
-        capped = true;
+      // Nobody asked a busy bystander (or a bare shell): it gets this when it can.
+      if (chain.opened && (this.busyElsewhere(l.to, cid) || !this.hasAgent(l.to))) {
+        this.hold(l, body);
+        held = true;
         continue;
       }
-      const round = v.rounds + 1;
-      this.setView(l.id, { rounds: round, state: "in-flight" });
-      const peers = outgoing(links, l.to)
-        .filter((p) => !chain.left.has(p.to))
-        .map((p) => this.labelOf(cid, p.to, titleOf));
-      const tag = `link:${cid}:${l.id}:${l.to}`;
-      const toLabel = this.labelOf(cid, l.to, titleOf);
-      this.pending.set(tag, { chain: cid, linkId: l.id, to: l.to });
-      deliveries.push({
-        linkId: l.id,
-        to: l.to,
-        tag,
-        chain: cid,
-        body,
-        round,
-        fromLabel: from,
-        toLabel,
-        text: wrapDelivery({ sourceTitle: from, round, linkId: l.id, body, instruction: l.instruction, peers }),
-      });
+      const d = this.hop(cid, paneId, l, body, links, titleOf);
+      if (d) deliveries.push(d);
+      else capped = true;
     }
     if (deliveries.length === 0) {
       const reason = capped ? "capped" : "left";
-      this.endChain(cid, reason);
+      this.endBranch(cid, held && !capped ? "stopped" : reason);
       this.emit();
       return { kind: "stop", reason };
     }
     this.emit();
     return { kind: "deliver", deliveries };
+  }
+
+  /** The links a tag's `to` names; all of them when it names none. */
+  private recipients(
+    paneId: Uuid,
+    out: AgentLink[],
+    links: readonly AgentLink[],
+    to: string | null,
+    send: boolean,
+    labelOf: (p: Uuid) => string,
+    taught: ReadonlyMap<string, Uuid> | undefined,
+    taughtFirst: boolean,
+  ): AgentLink[] {
+    const names = (to ?? "").split(",").map((n) => n.trim().toLowerCase()).filter((n) => n !== "");
+    if (names.length === 0) return out;
+    // Every pane a name could mean, linked from here or not; peers win a shared label.
+    const near = [...links, ...[...this.ends.values()].filter((e) => e.from === paneId || e.to === paneId)];
+    const known = new Set([...out.map((l) => l.to), ...near.flatMap((e) => [e.from, e.to])]);
+    known.delete(paneId);
+    const current = new Map<string, Uuid>();
+    for (const p of known) {
+      const label = labelOf(p).toLowerCase();
+      if (!current.has(label)) current.set(label, p);
+    }
+    const picked = new Set<AgentLink>();
+    let resolved = false;
+    for (const n of names) {
+      const old = taught?.get(n);
+      const now = current.get(n);
+      const pane = taughtFirst ? (old ?? now) : (now ?? old);
+      if (pane === undefined) continue;
+      resolved = true;
+      const hit = out.find((l) => l.to === pane);
+      if (hit) picked.add(hit);
+    }
+    // A name that means no pane at all: with one link a send cannot mean anyone else.
+    if (!resolved && send && out.length === 1) return out;
+    return out.filter((l) => picked.has(l));
+  }
+
+  /** One delivery of `body` along `l`, counted and queued in the chain; null at the link's cap. */
+  private hop(
+    cid: string,
+    from: Uuid,
+    l: AgentLink,
+    body: string,
+    links: readonly AgentLink[],
+    titleOf: (id: Uuid) => string,
+  ): Delivery | null {
+    const chain = this.chains.get(cid)!;
+    const v = this.view(l.id);
+    if (l.max_rounds !== UNLIMITED_ROUNDS && v.rounds >= l.max_rounds) {
+      this.setView(l.id, { state: "capped" });
+      return null;
+    }
+    const round = v.rounds + 1;
+    this.setView(l.id, { rounds: round, state: "in-flight" });
+    const addressable = outgoing(links, l.to).filter((p) => !chain.left.has(p.to));
+    const peers = addressable.map((p) => this.labelOf(cid, p.to, titleOf));
+    const tag = `link:${cid}:${l.id}:${l.to}`;
+    const fromLabel = this.labelOf(cid, from, titleOf);
+    const toLabel = this.labelOf(cid, l.to, titleOf);
+    const names = new Map(addressable.map((p, i) => [peers[i].toLowerCase(), p.to]));
+    names.set(fromLabel.toLowerCase(), from);
+    this.pending.set(tag, { chain: cid, linkId: l.id, to: l.to, from, body, names });
+    return {
+      linkId: l.id,
+      to: l.to,
+      tag,
+      chain: cid,
+      body,
+      round,
+      fromLabel,
+      toLabel,
+      text: wrapDelivery({ sourceTitle: fromLabel, round, linkId: l.id, body, instruction: l.instruction, peers }),
+    };
+  }
+
+  private busyElsewhere(paneId: Uuid, chain: string): boolean {
+    const own = this.chainOf.get(paneId);
+    if (own !== undefined && own !== chain) return true;
+    return [...this.pending.values()].some((p) => p.to === paneId && p.chain !== chain);
+  }
+
+  private hold(l: AgentLink, body: string): void {
+    this.held.set(`${l.from}>${l.to}`, { linkId: l.id, from: l.from, to: l.to, body });
+  }
+
+  /**
+   * A pane that owes no answer sends on its own. The chain it opens has the sender
+   * as a member that already answered, and the links keep their rounds, so the
+   * cap also bounds repeated openings. While either end is busy the send waits.
+   */
+  open(
+    paneId: Uuid,
+    send: Send,
+    links: readonly AgentLink[],
+    titleOf: (id: Uuid) => string,
+    taught?: ReadonlyMap<string, Uuid>,
+  ): OpenOutcome {
+    const out = outgoing(links, paneId);
+    if (out.length === 0) return { kind: "none" };
+    this.remember(links);
+    const labels = componentLabels(paneId, links, titleOf);
+    const name = (p: Uuid): string => labels.get(p) ?? cleanLabel(titleOf(p));
+    const targets = this.recipients(paneId, out, links, send.to, true, name, taught, true);
+    if (targets.length === 0) {
+      for (const l of out) {
+        if (this.view(l.id).state !== "in-flight") this.setView(l.id, { state: "stopped", reason: "unknown-recipient" });
+      }
+      this.emit();
+      return this.refusal("unknown-recipient", paneId, labels, send.body, out);
+    }
+    const free = targets.filter((l) => {
+      this.held.delete(`${l.from}>${l.to}`);
+      if (!this.busy(paneId) && this.free(l.to)) return true;
+      this.hold(l, send.body);
+      return false;
+    });
+    return free.length === 0 ? { kind: "none" } : this.opening(paneId, free, send.body, links, labels, titleOf);
+  }
+
+  private refusal(
+    reason: "capped" | "unknown-recipient",
+    sender: Uuid,
+    labels: ReadonlyMap<Uuid, string>,
+    body: string,
+    links: readonly AgentLink[],
+  ): OpenOutcome {
+    return { kind: "refused", reason, chain: this.newId(), sender, label: labels.get(sender) ?? "", body, linkIds: links.map((l) => l.id) };
+  }
+
+  private opening(
+    paneId: Uuid,
+    targets: readonly AgentLink[],
+    body: string,
+    links: readonly AgentLink[],
+    labels: Map<Uuid, string>,
+    titleOf: (id: Uuid) => string,
+  ): OpenOutcome {
+    const id = this.newId();
+    this.chains.set(id, { id, members: new Set([paneId]), left: new Set(), labels, opened: true });
+    const deliveries = targets.flatMap((l) => this.hop(id, paneId, l, body, links, titleOf) ?? []);
+    if (deliveries.length === 0) {
+      this.chains.delete(id);
+      this.emit();
+      return this.refusal("capped", paneId, labels, body, targets);
+    }
+    this.chainOf.set(paneId, id);
+    this.emit();
+    return { kind: "open", chain: id, sender: paneId, label: labels.get(paneId) ?? "", body, linkIds: deliveries.map((d) => d.linkId), deliveries };
+  }
+
+  private free(paneId: Uuid): boolean {
+    return !this.busy(paneId) && this.hasAgent(paneId);
+  }
+
+  /** The agent-opened chain the pane owes an answer to, and since which delivery. */
+  owed(paneId: Uuid): { chain: string; sentAt: number } | null {
+    const chain = this.chainOf.get(paneId);
+    if (chain === undefined || !this.chains.get(chain)?.opened || !this.owes(paneId)) return null;
+    return { chain, sentAt: this.sentAt.get(paneId)! };
+  }
+
+  /** No answer is coming from the pane: its branch of an agent-opened chain is over. Returns the hops to drop. */
+  giveUp(paneId: Uuid, reason: "no-answer" | "unbound"): string[] {
+    const o = this.owed(paneId);
+    if (!o) return [];
+    this.forwardedAt.set(paneId, o.sentAt);
+    const state = reason === "unbound" ? "waiting-session" : "no-answer";
+    for (const [id, e] of this.ends) if (e.from === paneId && this.view(id).rounds > 0) this.setView(id, { state });
+    const dropped = this.endBranch(o.chain, reason);
+    this.emit();
+    return dropped;
+  }
+
+  /** The names a queued message shows its reader. */
+  namesOf(tag: string): ReadonlyMap<string, Uuid> | undefined {
+    return this.pending.get(tag)?.names;
+  }
+
+  /** Panes a hop of an agent-opened chain is queued to. */
+  queuedTargets(): Uuid[] {
+    return [...new Set([...this.pending.values()].filter((p) => this.chains.get(p.chain)?.opened).map((p) => p.to))];
+  }
+
+  /**
+   * The pane has no agent to paste into: its queued hops of agent-opened chains
+   * wait as sends again, their rounds undone. Returns the hops to drop.
+   */
+  park(paneId: Uuid): string[] {
+    const dropped: string[] = [];
+    const chains = new Set<string>();
+    for (const [tag, p] of [...this.pending]) {
+      if (p.to !== paneId || !this.chains.get(p.chain)?.opened) continue;
+      this.pending.delete(tag);
+      dropped.push(tag);
+      chains.add(p.chain);
+      this.setView(p.linkId, { rounds: Math.max(0, this.view(p.linkId).rounds - 1), state: "idle" });
+      // A send made meanwhile is newer and stays.
+      const key = `${p.from}>${p.to}`;
+      if (!this.held.has(key)) this.held.set(key, { linkId: p.linkId, from: p.from, to: p.to, body: p.body });
+    }
+    for (const id of chains) if (this.finished(id)) dropped.push(...this.endChain(id, "left"));
+    this.emit();
+    return dropped;
+  }
+
+  /** Opens the held sends whose two ends are free now. Those of a gone or disabled link are forgotten. */
+  flushHeld(linksOf: (paneId: Uuid) => readonly AgentLink[], titleOf: (id: Uuid) => string): OpenOutcome[] {
+    const done: OpenOutcome[] = [];
+    const taken = new Set<string>();
+    for (const [key, h] of this.held) {
+      if (taken.has(key)) continue;
+      const links = linksOf(h.from);
+      const out = outgoing(links, h.from);
+      if (!out.some((l) => l.id === h.linkId)) {
+        this.held.delete(key);
+        continue;
+      }
+      if (this.busy(h.from) || !this.free(h.to)) continue;
+      // The same answer for several free peers goes out as one chain.
+      const group = [...this.held].filter(
+        ([, g]) => g.from === h.from && g.body === h.body && this.free(g.to) && out.some((l) => l.id === g.linkId),
+      );
+      const targets = group.flatMap(([k, g]) => {
+        taken.add(k);
+        this.held.delete(k);
+        return out.filter((l) => l.id === g.linkId);
+      });
+      done.push(this.opening(h.from, targets, h.body, links, componentLabels(h.from, links, titleOf), titleOf));
+    }
+    return done;
+  }
+
+  hasHeld(): boolean {
+    return this.held.size > 0;
+  }
+
+  /** The link was disabled or deleted. */
+  dropHeld(linkId: string): void {
+    for (const [key, h] of this.held) if (h.linkId === linkId) this.held.delete(key);
+  }
+
+  private dropHeldOf(panes: ReadonlySet<Uuid>): void {
+    for (const [key, h] of this.held) if (panes.has(h.from) || panes.has(h.to)) this.held.delete(key);
+  }
+
+  /** The panes that still owe their chain an answer. */
+  owing(): Uuid[] {
+    return [...this.chainOf.keys()].filter((p) => this.owes(p));
   }
 
   /** The human typed in the pane. Returns the undelivered hops to it, for the caller to drop. */
@@ -333,7 +629,14 @@ export class LinkRouter {
       const v = this.view(id);
       // A link that was doing something shows why it stopped; an idle one has nothing to show.
       const active = v.rounds !== 0 || (v.state !== "idle" && v.reason !== "took-over");
-      this.views.set(id, active ? { rounds: 0, state: "stopped", reason: "took-over" } : { rounds: 0, state: "idle" });
+      this.views.set(
+        id,
+        this.kept(id, paneId)
+          ? { rounds: 0, state: v.state === "in-flight" || this.queuedOn(id) ? "in-flight" : "idle" }
+          : active
+            ? { rounds: 0, state: "stopped", reason: "took-over" }
+            : { rounds: 0, state: "idle" },
+      );
     }
     this.emit();
     return dropped;
@@ -341,17 +644,26 @@ export class LinkRouter {
 
   /** Typing runs per keystroke: false when it changes nothing. A live chain may still reach the pane later, so it must be marked left first. */
   private humanInputMatters(paneId: Uuid): boolean {
-    if (this.busy(paneId)) return true;
+    const own = this.chains.get(this.chainOf.get(paneId) ?? "");
+    if (own && !this.survives(own, paneId, "took-over")) return true;
+    for (const p of this.pending.values()) {
+      const c = this.chains.get(p.chain);
+      if (p.to === paneId && c && !this.survives(c, paneId, "took-over")) return true;
+    }
     let inLink = false;
     for (const [id, e] of this.ends) {
       if (e.from !== paneId && e.to !== paneId) continue;
       inLink = true;
       const v = this.view(id);
-      if (v.rounds !== 0 || (v.state !== "idle" && v.reason !== "took-over")) return true;
+      if (v.rounds !== 0 || (v.state !== "idle" && v.reason !== "took-over" && !this.kept(id, paneId))) return true;
     }
     if (!inLink) return false;
-    for (const c of this.chains.values()) if (!c.left.has(paneId)) return true;
+    for (const c of this.chains.values()) if (!c.left.has(paneId) && !this.survives(c, paneId, "took-over")) return true;
     return false;
+  }
+
+  private queuedOn(linkId: string): boolean {
+    return [...this.pending.values()].some((p) => p.linkId === linkId);
   }
 
   /** A link stopped/deleted or a panel removed: its chain ends; links in flight take `state`. Returns the hops to drop. */
@@ -388,6 +700,9 @@ export class LinkRouter {
     const own = this.chainOf.get(paneId);
     if (own !== undefined) cids.add(own);
     for (const p of this.pending.values()) if (p.to === paneId) cids.add(p.chain);
+    const stopped = new Set<Uuid>([paneId]);
+    for (const cid of cids) for (const p of this.chains.get(cid)?.members ?? []) stopped.add(p);
+    this.dropHeldOf(stopped);
     const dropped: string[] = [];
     for (const cid of cids) dropped.push(...this.endChainById(cid, "stopped", reason));
     return dropped;
@@ -400,6 +715,7 @@ export class LinkRouter {
 
   /** Ends every chain. Returns the undelivered hops, for the caller to drop. */
   stopAll(): string[] {
+    this.held.clear();
     const dropped: string[] = [];
     for (const id of [...this.chains.keys()]) dropped.push(...this.endChain(id, "stopped"));
     for (const [id, v] of this.views) if (v.state === "in-flight") this.views.set(id, { ...v, state: "stopped" });
@@ -413,6 +729,7 @@ export class LinkRouter {
   }
 
   forgetPane(paneId: Uuid): string[] {
+    this.dropHeldOf(new Set([paneId]));
     const dropped = this.markLeft(paneId, "left");
     this.emit();
     return dropped;

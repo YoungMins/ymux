@@ -202,10 +202,9 @@ import { paneEvents } from "../canvas/events";
 import { mountLinkLayer } from "../canvas/LinkLayer";
 import type { LinkLog } from "../canvas/linkLog";
 import { wireLinks, type LinkControl } from "../canvas/linkWiring";
+import { isSetupTag } from "../canvas/linkTeach";
 import { LinkRouter, type LinkView } from "../canvas/linkRouter";
 import { LINK_REFUSAL_KEY, linkRefusal, linkTargets, outgoing, patchLink, startBlocker, withLink, withoutLink, withReturnLink, type LinkRefusal } from "../canvas/linkModel";
-import { linkSetup } from "../canvas/linkProtocol";
-import { pairLabels } from "../canvas/linkLabels";
 import { registerPanelMenu } from "../canvas/panelMenu";
 import { ArrangeMode } from "../canvas/arrangeMode";
 import type { AgentLink } from "../types";
@@ -530,6 +529,11 @@ export class WorkspaceManager {
         dropTaggedPrompts: (pred) => this.dropTaggedPrompts(pred),
         fetchAnswer: (id, since) => canvasApi.lastAnswer(id, since),
         readEnded: (id) => this.pumpQueue(id),
+        hasAgent: (id) => !!this._agents[id]?.lead,
+        working: (id) => {
+          const phase = this.queuePhaseOf(id);
+          return phase === "working" || phase === "waiting";
+        },
       },
       paneEvents,
     );
@@ -1408,14 +1412,17 @@ export class WorkspaceManager {
       },
       isVisible: () => this.isPaneVisible(spec.id),
       onContextMenu: (ev) => this.showPaneContextMenu(spec.id, ev),
+      onRestart: () => this.linkCtl.teacher.restarted(spec.id),
       onUserInput: (data) => {
         this.forBroadcastTargets(spec.id, (p) => p.mirrorInput(data));
         // Answering the agent's own permission prompt or menu is not a takeover.
-        if (!this.answeringPrompt(spec.id)) paneEvents.emit({ kind: "user-input", paneId: spec.id, at: Date.now() });
+        if (!this.answeringPrompt(spec.id)) {
+          paneEvents.emit({ kind: "user-input", paneId: spec.id, at: Date.now(), submit: data.includes("\r") });
+        }
       },
       onUserPaste: (text) => {
         this.forBroadcastTargets(spec.id, (p) => p.mirrorPaste(text));
-        paneEvents.emit({ kind: "user-input", paneId: spec.id, at: Date.now() });
+        paneEvents.emit({ kind: "user-input", paneId: spec.id, at: Date.now(), submit: false });
       },
       onUserAction: () => {
         // Same rule as typed keys: answering the agent's own prompt is not a takeover.
@@ -4070,6 +4077,7 @@ export class WorkspaceManager {
         if (opts.max_rounds !== undefined) patch.max_rounds = opts.max_rounds;
         if (opts.instruction) patch.instruction = opts.instruction;
         const next = patchLink(withLink(links, from, to, id), id, patch);
+        this.linkCtl.teacher.markQuiet(id);
         this.setLinks(wsId, next);
         return { link: hostLink(wsId, next.find((l) => l.id === id)!) };
       },
@@ -4204,7 +4212,9 @@ export class WorkspaceManager {
     const links = this.linksOf(wsId);
     const refusal = linkRefusal(links, from, to, (id) => this.findPaneById(id) instanceof TerminalPane);
     if (refusal) return refusal;
-    this.setLinks(wsId, withLink(links, from, to, crypto.randomUUID()));
+    const next = withLink(links, from, to, crypto.randomUUID());
+    this.setLinks(wsId, next);
+    this.linkCtl.teacher.linked(next[next.length - 1]);
     return null;
   }
 
@@ -4220,13 +4230,21 @@ export class WorkspaceManager {
     const found = this.linkWorkspace(id);
     if (!found) return;
     this.setLinks(found.wsId, patchLink(this.linksOf(found.wsId), id, patch));
-    if (patch.enabled === false) this.linkCtl.endChainOf(found.link.from, "stopped");
+    if (patch.enabled === false) {
+      this.linkCtl.dropHeld(id);
+      this.linkCtl.endChainOf(found.link.from, "stopped");
+      this.linkCtl.teacher.unlinked(found.link);
+    }
+    if (patch.enabled === true && !found.link.enabled) this.linkCtl.teacher.linked(found.link);
   }
 
   makeBidirectional(id: string): void {
     const found = this.linkWorkspace(id);
     if (!found) return;
-    this.setLinks(found.wsId, withReturnLink(this.linksOf(found.wsId), found.link, crypto.randomUUID()));
+    const next = withReturnLink(this.linksOf(found.wsId), found.link, crypto.randomUUID());
+    this.setLinks(found.wsId, next);
+    const { from, to } = found.link;
+    for (const l of next) if ((l.from === from && l.to === to) || (l.from === to && l.to === from)) this.linkCtl.teacher.linked(l);
   }
 
   /// `replace`: a start takes over a running chain, like the panel menu's start.
@@ -4248,25 +4266,12 @@ export class WorkspaceManager {
     return true;
   }
 
+  /// The manual way (after /clear, for old links): teaches both ends their peers now.
   shareLinkProtocol(id: string): void {
-    const found = this.linkWorkspace(id);
-    if (!found?.link.enabled || !this.pairReady(found.link)) return;
-    const { link, wsId } = found;
-    const labels = pairLabels(link.from, link.to, (p) => this.tabLabelFor(p));
-    const a = labels.get(link.from)!;
-    const b = labels.get(link.to)!;
-    // Each direction has its own instruction: both agents are told both.
-    const back = this.linksOf(wsId).find((l) => l.enabled && l.from === link.to && l.to === link.from);
-    const instructions = [
-      { from: a, to: b, text: link.instruction ?? "" },
-      { from: b, to: a, text: back?.instruction ?? "" },
-    ];
-    this.promptQueues.add(link.from, linkSetup(a, b, instructions));
-    this.promptQueues.add(link.to, linkSetup(b, a, instructions));
-    for (const pane of [link.from, link.to]) {
-      this.queueChanged(pane);
-      this.pumpQueue(pane);
-    }
+    const link = this.linkWorkspace(id)?.link;
+    if (!link?.enabled || !this.pairReady(link)) return;
+    this.linkCtl.teacher.teach(link.from);
+    this.linkCtl.teacher.teach(link.to);
     showToast(t("links.shared"));
   }
 
@@ -4283,8 +4288,10 @@ export class WorkspaceManager {
   deleteLink(id: string): void {
     const found = this.linkWorkspace(id);
     if (!found) return;
+    this.linkCtl.dropHeld(id);
     this.linkCtl.endChainOf(found.link.from, "stopped");
     this.setLinks(found.wsId, withoutLink(this.linksOf(found.wsId), id));
+    this.linkCtl.teacher.unlinked(found.link);
   }
 
   resetLinkRounds(id: string): void {
@@ -4444,10 +4451,15 @@ export class WorkspaceManager {
       this.dropTaggedPrompts((t) => t === head);
       paneEvents.emit({ kind: "tagged-prompt-delivered", paneId, tag: head, sent: false, at: Date.now() });
     }
-    // While the pane's answer is being read, a link hop pasted in would make
-    // that read stale; the queue is pumped again when the read ends.
     const next = this.promptQueues.headTag(paneId);
-    if (next !== undefined && LinkRouter.isLinkTag(next) && this.linkCtl.isReading(paneId)) return;
+    if (next !== undefined && (LinkRouter.isLinkTag(next) || isSetupTag(next))) {
+      // While the pane's answer is being read, a link hop or setup pasted in would
+      // make that read stale; the queue is pumped again when the read ends.
+      if (this.linkCtl.isReading(paneId)) return;
+      // Nor behind text the owner has not sent. A box that reads empty, or cannot
+      // be read, holds nothing back; every scan pumps the queue again.
+      if (hasDraft(paneId) && pane.inputBoxText()) return;
+    }
     const text = this.promptQueues.claim(
       paneId,
       this.queuePhaseOf(paneId),
@@ -4554,6 +4566,7 @@ export class WorkspaceManager {
           ) {
             this.queueSent.set(paneId, { n: (this.queueSent.get(paneId)?.n ?? 0) + 1, text });
             mark.entered();
+            this.linkCtl.prompted(paneId, delivery.enteredAt ?? Date.now());
           } else if (delivery.stopped && (await this.clearCancelled(paneId, pane))) {
             delivery.restored = text;
           }
@@ -4718,8 +4731,7 @@ export class WorkspaceManager {
 
   private forgetInbox(paneId: Uuid): void {
     this.codexTurns.reset(paneId);
-    const dropped = this.linkCtl.router.forgetPane(paneId);
-    this.dropTaggedPrompts((t) => dropped.includes(t) || (LinkRouter.isLinkTag(t) && !this.linkCtl.router.liveTag(t)));
+    this.linkCtl.forgetPane(paneId);
     this.fireLinksChange();
     this.promptQueues.forget(paneId);
     this.modelUnsent.delete(paneId);
@@ -5233,7 +5245,10 @@ export class WorkspaceManager {
     for (const id of Object.keys(this._agents)) {
       if (this._agents[id]?.lead?.kind === "codex" && next[id]?.lead?.kind !== "codex") this.codexTurns.reset(id);
     }
+    const gone = Object.keys(this._agents).filter((id) => !next[id]);
     this._agents = next;
+    for (const id of [...Object.keys(next), ...gone]) this.observeForLinks(id);
+    this.linkCtl.agentsChanged();
     this.syncChatViews();
     // The remote menu ids' status generation moves with every snapshot's raw
     // lead status/tool (not the attention-coerced one, not the coalesced
@@ -5248,6 +5263,14 @@ export class WorkspaceManager {
     // delivery wait REARM_MS.
     for (const id of Object.keys(next)) this.promptQueues.observe(id, this.queuePhaseOf(id));
     for (const id of this.promptQueues.queuedPanes()) this.pumpQueue(id);
+  }
+
+  /// Tell the link teacher which agent leads the pane now.
+  private observeForLinks(id: Uuid): void {
+    this.linkCtl.teacher.observe(id, this._agents[id]?.lead?.kind ?? null, () => {
+      const pane = this.findPaneById(id);
+      return !(pane instanceof TerminalPane) || pane.startedAgentItself;
+    });
   }
 
   private screenInterrupted(id: Uuid): boolean {

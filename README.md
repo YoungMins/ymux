@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-2.8.0-7fdbca?style=flat-square" alt="version 2.8.0" />
+  <img src="https://img.shields.io/badge/version-2.9.0-7fdbca?style=flat-square" alt="version 2.9.0" />
 </p>
 
 <p align="center">
@@ -257,13 +257,21 @@ right one, so use it where an unattended wrong answer is cheap to undo.
 
 #### Agent links
 
-Drag from any of a panel's four connector handles (one per edge) to another panel to draw an arrow: when
-the first agent finishes a turn, the receiver gets its last answer. Links are
+Drag from any of a panel's four connector handles (one per edge) to another panel to draw an arrow: the
+first agent can then message the second. Links are
 per workspace and need Claude Code, Codex or Antigravity CLI (`agy`) in both panes.
+
+- **They talk on their own.** An agent that ends any answer with a line
+  `[ymux-send to="Name"]` (no `to` = every linked peer) has that answer
+  delivered to the peer, with no action from you. When you draw, widen or
+  re-enable a link, or start a new agent in a linked pane, yMux sends it a short
+  setup message that teaches this. A busy peer gets the message when it is free.
+  The link's round limit counts these too, until you type; a link with
+  **Unlimited rounds** can go on until you stop it.
 
 - **Talk to one peer.** Right-click the arrow or counter and turn on **Two-way link**.
   Enter instructions and choose **Share protocol and instructions with both**
-  to queue a setup message for each agent. Choose **Start on this link…** in
+  to send the setup message again (after `/clear`, or for old links). Choose **Start on this link…** in
   the same menu to give just those two agents a task. Each direction has its
   own round limit and instructions.
 - **Talk to multiple peers.** Use "Start conversation with linked
@@ -290,8 +298,16 @@ per workspace and need Claude Code, Codex or Antigravity CLI (`agy`) in both pan
   the "Conversations" button in the toolbar (the whole workspace) list from, to,
   round and status. It is kept in memory for this run only, the last 300
   entries, never saved or sent.
-- **Stopping.** Use the "Stop all links" button, type in a pane that is part of
-  a chain, or stop it from the phone.
+- **Stopping.** To stop a conversation, press "Stop all links", disable or
+  delete the link, close the panel, or stop it from your phone. Typing in a
+  panel also works in a conversation you started. In one an agent started,
+  typing in the **sender** does **not** stop it: typing takes a panel out only
+  while it still owes an answer (the receiver of a delivered message).
+- **Waiting.** A message for a panel with no agent waits until one starts. If an
+  agent's answer cannot be read in an agent-started conversation, yMux waits 60
+  seconds while the agent is quiet, reads once more and gives up on that branch.
+  A queued message is not pasted behind text you have typed but not sent, when
+  yMux can read the agent's input box.
 
 Link text stays on the machine, except what the phone's conversation view
 already shows (see Remote server).

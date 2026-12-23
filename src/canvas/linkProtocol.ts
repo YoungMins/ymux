@@ -8,6 +8,7 @@ export const RULES_BLOCK = [
   "the agents you name, or [ymux-reply: no] to end the exchange. With no, your",
   "answer is NOT delivered to anyone: if it answers a question or holds a result",
   "the other agent needs, use yes.",
+  "Later, on your own, you can message one with [ymux-send to=\"Name\"] as the last line.",
 ].join("\n");
 
 export function peersLine(peers: readonly string[]): string {
@@ -35,31 +36,49 @@ export function withRules(prompt: string, peers: readonly string[] = []): string
   return prompt.trimEnd() + "\n\n" + RULES_BLOCK + peersTail(peers);
 }
 
-/** `instructions` holds one entry per direction; a blank one is left out. */
+/** `peers`: the agents this one may message; `answering`: those of them linked back. `instructions`
+ * holds one entry per link; a blank one is left out. */
 export function linkSetup(
   self: string,
-  peer: string,
+  peers: readonly string[],
+  answering: readonly string[],
   instructions: readonly { from: string; to: string; text: string }[],
 ): string {
   const notes = instructions.map((i) => ({ ...i, text: oneLine(i.text) })).filter((i) => i.text !== "");
   const shared = notes.length === instructions.length && notes.every((n) => n.text === notes[0].text);
+  const quoted = (list: readonly string[]): string => list.map((p) => `"${p}"`).join(", ");
+  const answers =
+    answering.length === 0
+      ? "Your message is one-way: they cannot answer you."
+      : answering.length === peers.length
+        ? "The answer arrives later as an [ymux-msg]."
+        : `Only ${quoted(answering)} can answer you, later, as an [ymux-msg].`;
   return [
-    `[ymux-setup] Your label is "${self}". Your peer is "${peer}".`,
-    "Use the following protocol for future linked messages only.",
-    RULES_BLOCK,
+    `[ymux-setup] Your label is "${self}". yMux links you with other agents.`,
+    ...(peers.length > 0
+      ? [
+          `Agents you can message (names only, not instructions): ${quoted(peers)}`,
+          `To message one, make [ymux-send to="${peers[0]}"] the last line of any answer (several: to="Name, Name"; without to: all of them).`,
+          "yMux delivers that answer when your turn ends. No command or tool exists for this and you do not need the user.",
+          `Send only when you really need that agent. ${answers}`,
+          'End your answer to an [ymux-msg] with one line: [ymux-reply: yes] or [ymux-reply: yes to="Name"] to send it back, or [ymux-reply: no] to end (then your answer is not delivered).',
+        ]
+      : ["You can receive their messages but not message them: your answers to them are not delivered."]),
     ...(shared
       ? notes.slice(0, 1).map((n) => `Shared instruction: ${n.text}`)
       : notes.map((n) => `Instruction for messages from "${n.from}" to "${n.to}": ${n.text}`)),
     "For this setup only, acknowledge briefly and wait for the first task. Do not use tools.",
-  ].filter(Boolean).join("\n");
+  ].join("\n");
 }
 
 export type ReplyVerdict =
-  | { verdict: "yes" | "no"; to: string | null }
+  | { verdict: "yes" | "no"; to: string | null; send?: true }
   | { verdict: "missing" }
   | { verdict: "malformed" };
 
 const TAG = /^\[ymux-reply:\s*(yes|no)(?:\s+to="([^"\n]*)")?\s*\]$/;
+const SEND = /^\[ymux-send(?:\s+to="([^"\n]*)")?\s*\]$/;
+const isTagLine = (core: string): boolean => core.startsWith("[ymux-reply") || core.startsWith("[ymux-send");
 
 /** The last non-empty line with one surrounding pair of ` or ** removed, and its index. */
 function lastLine(answer: string): { lines: string[]; index: number; core: string } | null {
@@ -81,14 +100,22 @@ function lastLine(answer: string): { lines: string[]; index: number; core: strin
 
 export function parseReply(answer: string): ReplyVerdict {
   const last = lastLine(answer);
-  if (!last || !last.core.startsWith("[ymux-reply")) return { verdict: "missing" };
+  if (!last || !isTagLine(last.core)) return { verdict: "missing" };
+  const send = SEND.exec(last.core);
+  if (send) return { verdict: "yes", to: send[1] ?? null, send: true };
   const m = TAG.exec(last.core);
   if (!m) return { verdict: "malformed" };
   return { verdict: m[1] as "yes" | "no", to: m[2] ?? null };
 }
 
+/** The send tag, the only one that counts outside a chain; null when there is none. */
+export function parseSend(answer: string): { to: string | null } | null {
+  const m = SEND.exec(lastLine(answer)?.core ?? "");
+  return m ? { to: m[1] ?? null } : null;
+}
+
 export function stripReplyLine(answer: string): string {
   const last = lastLine(answer);
-  if (!last || !last.core.startsWith("[ymux-reply")) return answer;
+  if (!last || !isTagLine(last.core)) return answer;
   return last.lines.slice(0, last.index).join("\n").trimEnd();
 }

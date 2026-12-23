@@ -47,7 +47,7 @@ Panels
 Links (agent-to-agent hand-offs)
 - `link_list`, `link_create`, `link_remove`: manage links between two panels.
 - `link_start`: send a first prompt along a link and let the chain run. With `to`, only `panel` and `to` talk; an enabled link from `panel` to `to` must exist.
-- `link_log`: the latest conversation on a link (`active`, `end`, newest 20 entries). `link_stop`: stop a running chain.
+- `link_log`: the latest conversation on a link (`active`, `end`, newest 20 entries); linked agents may also start one themselves (`[ymux-send]`). `link_stop`: stop a running chain.
 
 Projects and recipes
 - `project_create`: make a project folder inside the work folder (optionally `git init`; `adopt` accepts a non-empty folder).

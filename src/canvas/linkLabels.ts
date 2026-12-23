@@ -1,6 +1,5 @@
 // Peer labels for agent links (pure): the names an agent can put in `to="..."`.
 import type { AgentLink, Uuid } from "../types";
-import { outgoing } from "./linkModel";
 
 export const LABEL_MAX = 40;
 
@@ -24,37 +23,27 @@ export function uniqueLabel(base: string, taken: ReadonlySet<string>): string {
   }
 }
 
-/** Labels of two linked panes, the same whichever of them starts. */
-export function pairLabels(a: Uuid, b: Uuid, titleOf: (id: Uuid) => string): Map<Uuid, string> {
-  const [first, second] = a < b ? [a, b] : [b, a];
-  const label = cleanLabel(titleOf(first));
-  return new Map([
-    [first, label],
-    [second, uniqueLabel(cleanLabel(titleOf(second)), new Set([label.toLowerCase()]))],
-  ]);
-}
-
-/** Labels for the panes a chain started at `start` can reach, in link-creation order. */
-export function chainLabels(
-  start: Uuid,
+/**
+ * Labels of every pane linked to `pane`, directly or not. Numbered in id order,
+ * so a pane is called the same whoever sends or starts.
+ */
+export function componentLabels(
+  pane: Uuid,
   links: readonly AgentLink[],
   titleOf: (id: Uuid) => string,
 ): Map<Uuid, string> {
-  const reach = new Set<Uuid>([start]);
-  const queue: Uuid[] = [start];
-  while (queue.length > 0) {
-    for (const l of outgoing(links, queue.shift()!)) {
-      if (!reach.has(l.to)) {
-        reach.add(l.to);
-        queue.push(l.to);
-      }
+  const reach = new Set<Uuid>([pane]);
+  // A Set visits what is added while it is walked.
+  for (const p of reach) {
+    for (const l of links) {
+      if (!l.enabled) continue;
+      if (l.from === p) reach.add(l.to);
+      if (l.to === p) reach.add(l.from);
     }
   }
-  const order: Uuid[] = [start];
-  for (const l of links) if (l.enabled && reach.has(l.from) && !order.includes(l.to)) order.push(l.to);
   const labels = new Map<Uuid, string>();
   const taken = new Set<string>();
-  for (const p of order) {
+  for (const p of [...reach].sort()) {
     const label = uniqueLabel(cleanLabel(titleOf(p)), taken);
     taken.add(label.toLowerCase());
     labels.set(p, label);

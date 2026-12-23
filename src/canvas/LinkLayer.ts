@@ -352,6 +352,10 @@ export function mountLinkLayer(canvas: WorkspaceCanvas, wsId: number, manager: W
     };
     ta.addEventListener("change", save);
     row(t("links.instruction"), ta);
+    const hint = document.createElement("small");
+    hint.className = "link-popover__hint";
+    hint.textContent = t("links.autoHint");
+    el.appendChild(hint);
     const button = (label: string, run: () => void): HTMLButtonElement => {
       const b = document.createElement("button");
       b.type = "button";

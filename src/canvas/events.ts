@@ -5,7 +5,8 @@ import type { Uuid } from "../types";
 
 export type PaneEvent =
   | { kind: "agent-turn-ended"; paneId: Uuid; agent: string; at: number }
-  | { kind: "user-input"; paneId: Uuid; at: number }
+  /** `submit: false`: keys or a paste that started no turn. Unset counts as a submit. */
+  | { kind: "user-input"; paneId: Uuid; at: number; submit?: boolean }
   | { kind: "tagged-prompt-delivered"; paneId: Uuid; tag: string; sent: boolean; at: number };
 // future: "agent-waiting", "process-exited", "output-matched"
 

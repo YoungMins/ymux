@@ -3,9 +3,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mountLinkLayer } from "./LinkLayer";
 import { WorkspaceManager } from "../workspace/WorkspaceManager";
 import { PromptQueues } from "../workspace/promptQueue";
+import { LinkTeacher } from "./linkTeach";
 import { t } from "../i18n/i18n";
 
 const SVG = "http://www.w3.org/2000/svg";
+
+/** A real teacher that queues into `queues`, as the manager's wiring does. */
+const teacherFor = (ws: { links: unknown[] }, queues: PromptQueues, title: (id: string) => string, pump: (id: string) => void) =>
+  new LinkTeacher({
+    linksOfPane: () => ws.links as never,
+    titleOf: title,
+    hasAgent: () => true,
+    busy: () => false,
+    send: (id, text, tag) => (queues.add(id, text, tag), pump(id), true),
+  });
 
 let links: Array<{ id: string; from: string; to: string; enabled: boolean; max_rounds: number }>;
 let rects: Record<string, { x: number; y: number; w: number; h: number }>;
@@ -80,7 +91,7 @@ describe("LinkLayer", () => {
       tabLabelFor: () => "Antigravity", isLinkable, linkView: () => ({ state: "idle", rounds: 0 }),
       _agents: { a: { lead: {} }, b: { lead: {} } },
       promptQueues: queues, queueChanged: vi.fn(), pumpQueue: pump,
-      linkCtl: { busy: () => false, log: { lastChainOfLink: () => null } },
+      linkCtl: { busy: () => false, log: { lastChainOfLink: () => null }, teacher: teacherFor(ws, queues, () => "Antigravity", pump) },
     });
     const dispose = mount(manager);
     flush();
@@ -91,8 +102,8 @@ describe("LinkLayer", () => {
     expect(ws.links[1]).toMatchObject({ from: "b", to: "a", instruction: "review", enabled: true });
     Array.from(menu.querySelectorAll("button")).find((b) => b.textContent === t("links.share"))!.click();
     expect(pump.mock.calls).toEqual([["a"], ["b"]]);
-    expect(queues.list("a")[0]).toContain('Your peer is "Antigravity #2"');
-    expect(queues.list("b")[0]).toContain('Your peer is "Antigravity"');
+    expect(queues.list("a")[0]).toContain('[ymux-send to="Antigravity #2"]');
+    expect(queues.list("b")[0]).toContain('[ymux-send to="Antigravity"]');
     for (const id of ["a", "b"]) {
       expect(queues.list(id)[0]).toContain("Shared instruction: review");
       expect(queues.list(id)[0]).toContain("[ymux-reply: yes]");
@@ -109,12 +120,32 @@ describe("LinkLayer", () => {
       config: { workspaces: [ws] }, tabLabelFor: (id: string) => id, isLinkable,
       _agents: { a: { lead: {} }, b: { lead: {} } },
       promptQueues: queues, queueChanged: vi.fn(), pumpQueue: vi.fn(),
-      linkCtl: { busy: () => false },
+      linkCtl: { busy: () => false, teacher: teacherFor(ws, queues, (id) => id, () => {}) },
     });
     manager.shareLinkProtocol("ab");
     for (const id of ["a", "b"]) {
       expect(queues.list(id)[0]).toContain('Instruction for messages from "a" to "b": ask the server');
       expect(queues.list(id)[0]).toContain('Instruction for messages from "b" to "a": ask the client');
+    }
+  });
+  it("deleting or disabling a link forgets the send held on it", () => {
+    for (const act of [
+      (m: WorkspaceManager) => m.deleteLink("ab"),
+      (m: WorkspaceManager) => m.updateLink("ab", { enabled: false }),
+    ]) {
+      const ws = { id: 1, links: [{ id: "ab", from: "a", to: "b", enabled: true, max_rounds: 3 }] };
+      const calls: string[] = [];
+      const manager: WorkspaceManager = Object.assign(Object.create(WorkspaceManager.prototype), {
+        config: { workspaces: [ws] }, linkListeners: new Set(), persistDebounced: vi.fn(),
+        linkCtl: {
+          dropHeld: (id: string) => calls.push(`drop ${id}`),
+          endChainOf: () => calls.push("end"),
+          teacher: { unlinked: () => {} },
+        },
+      });
+      act(manager);
+      // Dropped first: ending the chain may free the peer and flush it.
+      expect(calls).toEqual(["drop ab", "end"]);
     }
   });
   it("separates opposing arrows and opens their controls by right-click", () => {

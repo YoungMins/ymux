@@ -65,6 +65,8 @@ export interface TerminalPaneOptions {
   fontSize?: number;
   /// Called when the child exits so the shell can be annotated in the UI.
   onExit?: (code: number) => void;
+  /** A fresh shell replaces this pane's old one (after an exit, or an account switch). */
+  onRestart?: () => void;
   /// Called when the user focuses this pane (via pointerdown or key).
   onFocus?: () => void;
   /// Called when the user mutates the HotKey list (add / edit / delete /
@@ -731,6 +733,7 @@ export class TerminalPane implements Pane {
   /// an agent session (the user exited that process on purpose); the pane's
   /// own startup command does run again.
   private async doSpawn(restart: boolean): Promise<void> {
+    if (restart) this.opts.onRestart?.();
     const gen = ++this.spawnGen;
     // What the previous shell printed says nothing about this one's prompt.
     this.lastOutputAt = 0;
@@ -1309,6 +1312,11 @@ export class TerminalPane implements Pane {
   /// When output last arrived (epoch ms), or null before any.
   get outputAt(): number | null {
     return this.lastOutputAt > 0 ? this.lastOutputAt : null;
+  }
+
+  /** An agent found here may be one the pane resumed or started on opening: nothing was typed. */
+  get startedAgentItself(): boolean {
+    return this.userInputAt === null && (this.resumePlan !== null || !!this.spec.startup_cmd);
   }
 
   /// Bracketed paste is on in the foreground app (a shell's line editor or an

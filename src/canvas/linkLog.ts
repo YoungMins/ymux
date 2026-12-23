@@ -7,7 +7,7 @@ export const LOG_MAX = 300;
 export const LOG_TEXT_MAX = 4000;
 
 export type LogStatus = "queued" | "sent" | "not-sent" | "refused";
-export type LogReason = ChainEndReason | "no-answer" | "unbound";
+export type LogReason = ChainEndReason;
 
 export interface LinkLogEntry {
   at: number;
@@ -24,6 +24,8 @@ export interface LinkLogEntry {
   status?: LogStatus;
   /** Set on stop entries. */
   reason?: LogReason;
+  /** A stop entry: whether the chain ended with it; unset = its reason tells. */
+  ended?: boolean;
   /** Internal: matches an entry to its prompt delivery. */
   tag?: string;
 }
@@ -126,8 +128,8 @@ export class LinkLog {
     for (const e of all) {
       if (e.kind === "stop") {
         end = e.reason ?? "stopped";
-        ended ||= !STALLED.includes(end);
-      } else if (end !== null && STALLED.includes(end)) end = null;
+        ended ||= e.ended ?? !STALLED.includes(end);
+      } else if (!ended) end = null;
     }
     const entries: LinkConversation["entries"] = [];
     for (const e of all) {

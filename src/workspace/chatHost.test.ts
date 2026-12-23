@@ -102,10 +102,12 @@ describe("the chat view's host", () => {
     expect(await host.send("two", [])).toBe("blocked");
     expect(sends).toBe(1);
     (mgr as unknown as { chatUnsent: Set<string> }).chatUnsent.clear();
-    expect(await host.send("two", [])).toBe("sent");
-
     const seen: string[] = [];
     const off = paneEvents.subscribe("user-input", (e) => void seen.push(e.paneId));
+    expect(await host.send("two", [])).toBe("sent");
+    // A chat message is the owner typing: links get fresh rounds from it.
+    expect(seen).toEqual([ID]);
+    seen.length = 0;
     host.interrupt();
     off();
     expect(typed).toEqual(["\x1b"]);
@@ -686,7 +688,7 @@ describe("a Stop that overtakes a send", () => {
     const queues = new PromptQueues();
     Object.assign(r.mgr, {
       promptQueues: queues,
-      linkCtl: { router: {} },
+      linkCtl: { router: {}, prompted: () => {} },
       agentSnapshotAt: Number.MAX_SAFE_INTEGER,
       queuePhaseOf: () => "ready",
       queueChanged: () => {},
@@ -709,7 +711,7 @@ describe("a Stop that overtakes a send", () => {
     const queues = new PromptQueues();
     Object.assign(r.mgr, {
       promptQueues: queues,
-      linkCtl: { router: {} },
+      linkCtl: { router: {}, prompted: () => {} },
       agentSnapshotAt: 0,
       queuePhaseOf: () => "ready",
       queueChanged: () => {},
@@ -1068,5 +1070,37 @@ describe("a phone prompt left unsent", () => {
     box = "";
     await host.send("p12", "say C");
     expect(sent).toEqual(["say A", "say C"]);
+  });
+});
+
+describe("a queued link message and the owner's draft", () => {
+  const ID = "draft";
+  it.each([
+    ["link:c:L:draft", "half typed", 0],
+    ["setup:draft", "half typed", 0],
+    ["link:c:L:draft", "", 1],
+    ["link:c:L:draft", null, 1],
+    [undefined, "half typed", 1],
+  ] as const)("tag %s, box %s: claimed %i", (tag, box, claims) => {
+    resetInput(ID);
+    noteWrite(ID, "h");
+    const claim = vi.fn(() => null);
+    const pane = Object.assign(Object.create(TerminalPane.prototype) as TerminalPane, {
+      userInputAt: null,
+      inputBoxText: () => box,
+      screenBlock: () => null,
+    });
+    const mgr = Object.create(WorkspaceManager.prototype) as WorkspaceManager;
+    Object.assign(mgr, {
+      chatUnsent: new Set(),
+      modelBusy: new Set(),
+      modelStuck: () => false,
+      queuePhaseOf: () => "ready",
+      findPaneById: () => pane,
+      promptQueues: { headTag: () => tag, claim },
+      linkCtl: { router: { liveTag: () => true }, isReading: () => false },
+    });
+    (mgr as unknown as { pumpQueue(id: string): void }).pumpQueue(ID);
+    expect(claim).toHaveBeenCalledTimes(claims);
   });
 });

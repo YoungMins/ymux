@@ -3,7 +3,7 @@ import type { AgentLink, LastAnswerReply } from "../types";
 import { PaneEventBus } from "./events";
 import { withLink } from "./linkModel";
 import { LinkRouter } from "./linkRouter";
-import { FETCH_TIMEOUT_MS, pollAnswer, wireLinks, type LinkControl, type LinkHost } from "./linkWiring";
+import { ANSWER_GRACE_MS, FETCH_TIMEOUT_MS, pollAnswer, wireLinks, type LinkControl, type LinkHost } from "./linkWiring";
 
 const ANSWER_YES: LastAnswerReply = { kind: "answer", text: "ok\n[ymux-reply: yes]", at_ms: 150, id: "1", truncated: false };
 const flush = async () => {
@@ -30,6 +30,8 @@ function setup(fetchAnswer: (p: string, s: number) => Promise<LastAnswerReply>, 
     dropTaggedPrompts: vi.fn(),
     fetchAnswer: vi.fn(fetchAnswer),
     readEnded: vi.fn(),
+    hasAgent: () => true,
+    working: () => false,
   };
   bus = new PaneEventBus();
   ctl = wireLinks(host, bus, new LinkRouter(() => "c1"), sleep);
@@ -168,8 +170,8 @@ describe("wireLinks", () => {
     turnA(); // arrives while the first read is in flight
     releases[0]({ kind: "answer", text: "no\n[ymux-reply: no]", at_ms: 150, id: "1", truncated: false });
     await flush();
-    // the chain ended on "no", so the re-check reads nothing more, but it did look
-    expect(host.fetchAnswer).toHaveBeenCalledTimes(1);
+    // the chain ended on "no"; the re-check looks outside the chain (for a send tag)
+    expect(host.fetchAnswer).toHaveBeenCalledTimes(2);
     expect(ctl.router.inChain("A")).toBe(false);
   });
   it("a_turn_end_during_a_stale_read_triggers_another_read", async () => {
@@ -289,5 +291,369 @@ describe("wireLinks", () => {
     startA();
     ctl.stopAll();
     expect(ctl.log.entries(1)).toEqual([]);
+  });
+});
+
+describe("agent-opened sends", () => {
+  let at = 0;
+  const reply = (text: string, t = (at += 10)): LastAnswerReply => ({ kind: "answer", text, at_ms: Date.now() + t, id: `${t}.0`, truncated: false });
+  const send = () => reply('Look at this\n[ymux-send to="TB"]');
+  const end = async (paneId: string) => {
+    bus.emit({ kind: "agent-turn-ended", paneId, agent: "claude", at: 0 });
+    for (let i = 0; i < 4; i++) await flush();
+  };
+  const deliver = async (i: number, t = 100) => {
+    const [paneId, , tag] = host.enqueued[i];
+    bus.emit({ kind: "tagged-prompt-delivered", paneId, tag, sent: true, at: t });
+    await flush();
+  };
+  const to = (p: string) => host.enqueued.filter(([q]) => q === p);
+
+  it("opens a chain, logs who sent what, and the reply comes back", async () => {
+    links = withLink(links, "B", "A", "L2");
+    setup(async (p) => (p === "A" ? send() : reply("done\n[ymux-reply: yes]")));
+    await end("A");
+    expect(to("B")[0][1]).toContain("Look at this");
+    expect(to("B")[0][1]).not.toContain("[ymux-send to=\"TB\"]");
+    expect(ctl.log.entries(1).map((e) => [e.kind, e.fromTitle, e.text])).toEqual([["start", "TA", "Look at this"], ["hop", "TA", "Look at this"]]);
+    expect(ctl.log.conversation(1, "L1").active).toBe(true);
+    await deliver(0);
+    await end("B");
+    expect(to("A")[0][1]).toContain("done");
+  });
+  it("an ordinary turn, or a habitual reply tag, touches nothing", async () => {
+    for (const text of ["just done", "done\n[ymux-reply: yes]"]) {
+      setup(async () => reply(text));
+      await end("A");
+      expect(host.enqueued).toEqual([]);
+      expect(ctl.log.entries(1)).toEqual([]);
+      expect(ctl.router.view("L1")).toEqual({ rounds: 0, state: "idle" });
+    }
+    for (const kind of ["stale", "none", "unbound"] as const) {
+      setup(async () => ({ kind }));
+      await end("A");
+      expect(ctl.log.entries(1)).toEqual([]);
+      expect(ctl.router.view("L1").state).toBe("idle");
+    }
+  });
+  it("a double turn end sends once, also after the chain is over", async () => {
+    const same = send();
+    setup(async () => same);
+    await end("A");
+    await end("A");
+    await deliver(0);
+    await end("B");
+    await end("A");
+    expect(to("B")).toHaveLength(1);
+  });
+  it("the setup acknowledgement opens nothing; the next real send goes out", async () => {
+    setup(async () => send());
+    bus.emit({ kind: "tagged-prompt-delivered", paneId: "A", tag: "setup:A", sent: true, at: 1 });
+    await end("A");
+    expect(host.enqueued).toEqual([]);
+    host.fetchAnswer.mockResolvedValue(send());
+    await end("A");
+    expect(to("B")).toHaveLength(1);
+  });
+  it("typing in either pane while the send is queued does not lose it", async () => {
+    for (const typist of ["A", "B"]) {
+      setup(async () => send());
+      await end("A");
+      bus.emit({ kind: "user-input", paneId: typist, at: 1 });
+      await flush();
+      expect(ctl.router.liveTag(to("B")[0][2])).toBe(true);
+      await deliver(0);
+      await end("B");
+      host.fetchAnswer.mockResolvedValue(send());
+      await end("A");
+      expect(to("B")).toHaveLength(2);
+    }
+  });
+  it("the peer's reply arrives after the owner typed in the sender", async () => {
+    links = withLink(links, "B", "A", "L2");
+    setup(async () => send());
+    await end("A");
+    await deliver(0);
+    bus.emit({ kind: "user-input", paneId: "A", at: 1 });
+    host.fetchAnswer.mockResolvedValue(reply("for the owner\n[ymux-reply: yes]"));
+    await end("A");
+    expect(to("B")).toHaveLength(1);
+    host.fetchAnswer.mockResolvedValue(reply("answer\n[ymux-reply: yes]"));
+    await end("B");
+    expect(to("A")[0][1]).toContain("answer");
+  });
+  it("an owing pane the owner took over does not forward its reply tag", async () => {
+    links = withLink(links, "B", "A", "L2");
+    setup(async () => send());
+    await end("A");
+    await deliver(0);
+    bus.emit({ kind: "user-input", paneId: "B", at: 1 });
+    host.fetchAnswer.mockResolvedValue(reply("for the owner\n[ymux-reply: yes]"));
+    await end("B");
+    expect(to("A")).toEqual([]);
+  });
+  it("a send from a member that owes nothing is delivered once, after the chain ends", async () => {
+    links = withLink(links, "B", "A", "L2");
+    setup(async () => send());
+    await end("A");
+    await deliver(0);
+    const also = reply('also\n[ymux-send]');
+    host.fetchAnswer.mockResolvedValue(also);
+    await end("A");
+    await end("A");
+    expect(to("B")).toHaveLength(1);
+    // The reply hop lands in A, A answers it and ends the conversation.
+    host.fetchAnswer.mockResolvedValue(reply("answer\n[ymux-reply: yes]"));
+    await end("B");
+    await deliver(1);
+    host.fetchAnswer.mockResolvedValue(reply("thanks\n[ymux-reply: no]"));
+    await end("A");
+    expect(to("B")).toHaveLength(2);
+    expect(to("B")[1][1]).toContain("also");
+    expect(to("A")).toHaveLength(1);
+  });
+  it("stop all drops such a send", async () => {
+    setup(async () => send());
+    await end("A");
+    host.fetchAnswer.mockResolvedValue(reply("also\n[ymux-send]"));
+    await end("A");
+    expect(ctl.router.hasHeld()).toBe(true);
+    ctl.stopAll();
+    await flush();
+    expect(ctl.router.hasHeld()).toBe(false);
+    expect(to("B")).toHaveLength(1);
+  });
+  it("waits for a transcript that still shows the previous answer", async () => {
+    const old = reply("old");
+    setup(async () => old);
+    await end("A");
+    host.fetchAnswer.mockResolvedValueOnce(old).mockResolvedValue(send());
+    await end("A");
+    expect(to("B")).toHaveLength(1);
+  });
+  it("an answer used inside a chain is not sent again", async () => {
+    const same = reply('x\n[ymux-send]');
+    setup(async () => same);
+    startA();
+    await end("A");
+    await deliver(1);
+    await end("B");
+    await end("A");
+    expect(to("B")).toHaveLength(1);
+  });
+  it("crossing sends both arrive", async () => {
+    links = withLink(links, "B", "A", "L2");
+    const a = reply('from a\n[ymux-send]');
+    const b = reply('from b\n[ymux-send]');
+    setup(async (p) => (p === "A" ? a : b));
+    await end("A");
+    await end("B");
+    expect(to("A")).toEqual([]);
+    await deliver(0);
+    host.fetchAnswer.mockResolvedValue(reply("ok\n[ymux-reply: no]"));
+    await end("B");
+    expect(to("A")[0][1]).toContain("from b");
+    expect(to("B")).toHaveLength(1);
+  });
+  it("stop all, a disabled link and a closed pane forget a held send", async () => {
+    for (const forget of [
+      () => ctl.stopAll(),
+      () => ctl.dropHeld("L1"),
+      () => ctl.forgetPane("A"),
+    ]) {
+      links = withLink(withLink([], "A", "B", "L1"), "C", "B", "L3");
+      const a = send();
+      setup(async () => a);
+      ctl.start("C", "hold B");
+      await deliver(0);
+      await end("C");
+      await end("A");
+      const before = to("B").length;
+      expect(ctl.router.hasHeld()).toBe(true);
+      forget();
+      await flush();
+      expect(ctl.router.hasHeld()).toBe(false);
+      expect(to("B")).toHaveLength(before);
+    }
+  });
+  it("stop all during the read opens nothing", async () => {
+    let release!: (r: LastAnswerReply) => void;
+    setup(() => new Promise((r) => (release = r)));
+    await end("A");
+    ctl.stopAll();
+    release(send());
+    await flush();
+    expect(host.enqueued).toEqual([]);
+  });
+  it("a turn that was running when the user stopped all does not reopen", async () => {
+    links = withLink(links, "B", "A", "L2");
+    setup(async () => send());
+    startA();
+    ctl.stopAll();
+    await end("A");
+    expect(to("B")).toEqual([]);
+  });
+  it("an unknown name with several links is shown and logged", async () => {
+    links = withLink(links, "A", "C", "L3");
+    setup(async () => reply('x\n[ymux-send to="Zed"]'));
+    await end("A");
+    expect(host.enqueued).toEqual([]);
+    expect(ctl.router.view("L1")).toMatchObject({ state: "stopped", reason: "unknown-recipient" });
+    expect(ctl.log.conversation(1, "L3")).toMatchObject({ active: false, end: "unknown-recipient" });
+  });
+
+  const settle = async () => {
+    for (let i = 0; i < 20; i++) await flush();
+  };
+
+  it("holds a send for a peer with no agent until one shows up", async () => {
+    setup(async () => send());
+    let there = false;
+    host.hasAgent = (p) => p !== "B" || there;
+    await end("A");
+    expect(host.enqueued).toEqual([]);
+    expect(ctl.busy("A")).toBe(false);
+    there = true;
+    ctl.agentsChanged();
+    await settle();
+    expect(to("B")).toHaveLength(1);
+  });
+  it("gives up on a peer whose answer cannot be read, after a grace", async () => {
+    vi.useFakeTimers();
+    links = withLink(links, "B", "A", "L2");
+    for (const kind of ["none", "unbound"] as const) {
+      setup(async (p) => (p === "A" ? send() : { kind }));
+      await end("A");
+      await deliver(0);
+      await end("B");
+      await settle();
+      expect(ctl.busy("A")).toBe(true);
+      host.working = () => true;
+      await vi.advanceTimersByTimeAsync(ANSWER_GRACE_MS);
+      await settle();
+      expect(ctl.busy("A")).toBe(true);
+      host.working = () => false;
+      await vi.advanceTimersByTimeAsync(ANSWER_GRACE_MS);
+      await settle();
+      expect(ctl.busy("A") || ctl.busy("B")).toBe(false);
+      expect(ctl.log.conversation(1, "L1")).toMatchObject({ active: false, end: kind === "none" ? "no-answer" : "unbound" });
+      ctl.dispose();
+    }
+  });
+  it("a late answer inside the grace is forwarded; Stop clears the timer", async () => {
+    vi.useFakeTimers();
+    links = withLink(links, "B", "A", "L2");
+    setup(async (p) => (p === "A" ? send() : { kind: "none" }));
+    await end("A");
+    await deliver(0);
+    await end("B");
+    await settle();
+    host.fetchAnswer.mockResolvedValue(reply("late\n[ymux-reply: yes]"));
+    await vi.advanceTimersByTimeAsync(ANSWER_GRACE_MS);
+    await settle();
+    expect(to("A")[0][1]).toContain("late");
+    host.fetchAnswer.mockResolvedValue({ kind: "none" });
+    await deliver(1);
+    await end("A");
+    await settle();
+    ctl.stopAll();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it("reads nothing older than the pane's last input, ignoring typing during a turn", async () => {
+    setup(async () => reply("x"));
+    const since = () => host.fetchAnswer.mock.calls.at(-1)![1] as number;
+    const at = Date.now() + 1000;
+    bus.emit({ kind: "user-input", paneId: "A", at });
+    host.working = () => true;
+    bus.emit({ kind: "user-input", paneId: "A", at: at + 5000 });
+    await end("A");
+    expect(since()).toBe(at);
+    bus.emit({ kind: "tagged-prompt-delivered", paneId: "A", tag: "setup:A", sent: true, at: at + 9000 });
+    await end("A");
+    expect(since()).toBe(at + 9000);
+  });
+  it("a peer whose agent exits after the hop landed does not keep the sender busy", async () => {
+    vi.useFakeTimers();
+    links = withLink(links, "B", "A", "L2");
+    setup(async (p) => (p === "A" ? send() : { kind: "none" }));
+    await end("A");
+    await deliver(0);
+    host.hasAgent = (p) => p !== "B";
+    ctl.agentsChanged();
+    await vi.advanceTimersByTimeAsync(ANSWER_GRACE_MS / 2);
+    ctl.agentsChanged(); // a later snapshot does not restart the wait
+    await vi.advanceTimersByTimeAsync(ANSWER_GRACE_MS / 2);
+    await settle();
+    expect(ctl.busy("A") || ctl.busy("B")).toBe(false);
+  });
+  it("one branch that names nobody leaves the conversation active", async () => {
+    links = withLink(withLink(links, "A", "C", "L2"), "B", "A", "L3");
+    setup(async (p) => (p === "A" ? reply("all\n[ymux-send]") : reply('x\n[ymux-reply: yes to="Nobody"]')));
+    await end("A");
+    await deliver(0);
+    await end("B");
+    expect(ctl.log.conversation(1, "L1")).toMatchObject({ active: true, end: "unknown-recipient" });
+    await deliver(1);
+    expect(ctl.log.conversation(1, "L2").active).toBe(true);
+  });
+  it("a delivered queued prompt is the floor too", async () => {
+    setup(async () => reply("x"));
+    const at = Date.now() + 1000;
+    ctl.prompted("A", at);
+    await end("A");
+    expect(host.fetchAnswer.mock.calls.at(-1)![1]).toBe(at);
+  });
+  it("a hop queued to a peer that stays without an agent goes back to waiting", async () => {
+    vi.useFakeTimers();
+    setup(async () => send());
+    await end("A");
+    const gone = async (ms: number) => {
+      host.hasAgent = (p) => p !== "B";
+      ctl.agentsChanged();
+      await vi.advanceTimersByTimeAsync(ms);
+    };
+    // A short gap, as /clear makes, changes nothing.
+    await gone(6_000);
+    host.hasAgent = () => true;
+    ctl.agentsChanged();
+    await vi.advanceTimersByTimeAsync(ANSWER_GRACE_MS);
+    expect(ctl.busy("A")).toBe(true);
+    await gone(ANSWER_GRACE_MS);
+    await settle();
+    expect(ctl.busy("A") || ctl.busy("B")).toBe(false);
+    expect(ctl.router.view("L1").rounds).toBe(0);
+    host.hasAgent = () => true;
+    ctl.agentsChanged();
+    await settle();
+    expect(to("B")).toHaveLength(2);
+    expect(ctl.router.view("L1").rounds).toBe(1);
+  });
+  it("a delivered message's names replace older ones when the group has grown", async () => {
+    links = withLink(withLink([], "Z", "B", "L1"), "B", "Z", "L2");
+    setup(async (p) => (p === "A" ? reply("hi\n[ymux-send]") : reply("ok\n[ymux-reply: no]")));
+    host.titleOf = () => "claude";
+    ctl.teacher.teach("Z"); // "claude" is B here
+    links = withLink(withLink(links, "A", "Z", "L3"), "Z", "A", "L4");
+    await end("A"); // now "claude" is A
+    await deliver(host.enqueued.length - 1);
+    await end("Z");
+    host.fetchAnswer.mockResolvedValue(reply('more\n[ymux-send to="claude"]'));
+    await end("Z");
+    expect(host.enqueued.at(-1)![0]).toBe("A");
+  });
+  it("a key that submits nothing does not move the floor, an Enter does", async () => {
+    setup(async () => reply("x"));
+    const since = () => host.fetchAnswer.mock.calls.at(-1)![1] as number;
+    const at = Date.now() + 1000;
+    bus.emit({ kind: "user-input", paneId: "A", at, submit: true });
+    await end("A");
+    bus.emit({ kind: "user-input", paneId: "A", at: at + 100, submit: false });
+    await end("A");
+    expect(since()).toBe(at);
+    // A process-led pane already counts as working when its Enter is reported.
+    host.working = () => true;
+    bus.emit({ kind: "user-input", paneId: "A", at: at + 200, submit: true });
+    await end("A");
+    expect(since()).toBe(at + 200);
   });
 });

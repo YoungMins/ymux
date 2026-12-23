@@ -5330,6 +5330,8 @@ button.toast:hover { border-color: var(--accent); }
   font-size: var(--fs-md);
 }
 
+.link-popover__hint { max-width: 260px; color: var(--fg-muted); }
+
 .link-popover__row {
   display: flex;
   align-items: center;

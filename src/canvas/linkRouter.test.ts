@@ -630,3 +630,298 @@ describe("LinkRouter chain ends and delivery fields", () => {
     expect(r.chainIdOf("Z")).toBeUndefined();
   });
 });
+
+describe("agent-opened chains", () => {
+  const titles: Record<string, string> = { A: "Impl", B: "Rev", C: "Test" };
+  const titleOf = (id: string) => titles[id] ?? id;
+  const send = (to: string | null = null) => ({ to, body: "hello" });
+  const opened = (from: string, l: readonly AgentLink[] = links, to: string | null = null) => {
+    const o = r.open(from, send(to), l, titleOf);
+    if (o.kind !== "open") throw new Error("expected open, got " + JSON.stringify(o));
+    return o;
+  };
+  const finish = (from: string, text: string, at: number, l: readonly AgentLink[] = links) => {
+    r.turnEnded(from, l);
+    return r.answer(from, ans(text, at), l, titleOf);
+  };
+
+  it("delivers without prompting the sender, and the reply flows back", () => {
+    const o = opened("A");
+    expect(o.deliveries.map((d) => [d.to, d.round, d.fromLabel])).toEqual([["B", 1, "Impl"]]);
+    expect(o.deliveries[0].text).toContain("hello");
+    expect(r.inChain("A")).toBe(true);
+    expect(r.turnEnded("A", links)).toEqual({ read: false });
+    r.delivered(o.deliveries[0].tag, true, 100);
+    expect(deliveries(finish("B", "ok\n[ymux-reply: yes]", 150)).map((d) => d.to)).toEqual(["A"]);
+  });
+  it("finishes cleanly with no return link", () => {
+    const one = [links[0]];
+    const o = opened("A", one);
+    r.delivered(o.deliveries[0].tag, true, 100);
+    expect(r.turnEnded("B", one)).toEqual({ read: false });
+    expect(r.busy("A") || r.busy("B")).toBe(false);
+  });
+  it("reopening keeps the rounds, the cap stops it and human input refreshes", () => {
+    const one = [{ ...links[0], max_rounds: 2 }];
+    for (const round of [1, 2]) {
+      const o = opened("A", one);
+      expect(o.deliveries[0].round).toBe(round);
+      r.delivered(o.deliveries[0].tag, true, round * 100);
+      r.turnEnded("B", one);
+    }
+    expect(r.open("A", send(), one, titleOf)).toMatchObject({ kind: "refused", reason: "capped" });
+    expect(r.view("L1").state).toBe("capped");
+    expect(r.busy("A")).toBe(false);
+    r.humanInput("A");
+    expect(opened("A", one).deliveries[0].round).toBe(1);
+  });
+  it("crossing sends both arrive", () => {
+    const ab = opened("A");
+    expect(r.open("B", send(), links, titleOf)).toEqual({ kind: "none" });
+    expect(r.hasHeld()).toBe(true);
+    r.delivered(ab.deliveries[0].tag, true, 100);
+    expect(r.flushHeld(() => links, titleOf)).toEqual([]);
+    finish("B", "got it\n[ymux-reply: no]", 150);
+    const [ba] = r.flushHeld(() => links, titleOf);
+    expect(ba).toMatchObject({ kind: "open", sender: "B" });
+    expect(ba.kind === "open" && ba.deliveries.map((d) => d.to)).toEqual(["A"]);
+    expect(r.hasHeld()).toBe(false);
+  });
+  it("a sender with a hop queued to it waits, so that hop cannot kill its send", () => {
+    const graph = withLink([links[0]], "B", "C", "L3");
+    opened("A", graph);
+    expect(r.open("B", send(), graph, titleOf)).toEqual({ kind: "none" });
+    expect(r.busy("C")).toBe(false);
+  });
+  it("a busy recipient is held while the rest get theirs, newest wins", () => {
+    const graph = withLink([links[0]], "A", "C", "L3");
+    r.start("C", "busy", graph, titleOf);
+    const o = opened("A", graph);
+    expect(o.deliveries.map((d) => d.to)).toEqual(["B"]);
+    r.open("A", { to: null, body: "newer" }, graph, titleOf);
+    r.delivered(o.deliveries[0].tag, true, 100);
+    finish("B", "ok\n[ymux-reply: no]", 150, graph);
+    r.turnEnded("C", graph);
+    r.answer("C", ans("z\n[ymux-reply: no]", 160), graph, titleOf);
+    const flushed = r.flushHeld(() => graph, titleOf);
+    expect(flushed.map((f) => f.kind === "open" && f.body)).toContain("newer");
+    expect(flushed.map((f) => f.kind === "open" && f.body)).not.toContain("hello");
+  });
+  it("stopping the busy recipient forgets what was held for it", () => {
+    const graph = withLink([links[0]], "A", "C", "L3");
+    r.start("C", "busy", graph, titleOf);
+    opened("A", graph);
+    r.stopChainsOf("C", "stopped");
+    expect(r.flushHeld(() => graph, titleOf)).toEqual([]);
+  });
+  it("stop, a closed pane and a dropped or disabled link forget held sends", () => {
+    for (const forget of [() => r.stopAll(), () => r.forgetPane("A"), () => r.dropHeld("L2"), () => r.stopChainsOf("B", "stopped")]) {
+      r = new LinkRouter(() => `c${++n}`);
+      opened("A");
+      r.open("B", send(), links, titleOf);
+      forget();
+      expect(r.hasHeld()).toBe(false);
+    }
+    r = new LinkRouter(() => `c${++n}`);
+    r.start("B", "x", links, titleOf);
+    r.open("A", send(), [links[0]], titleOf);
+    r.stopAll();
+    expect(r.hasHeld()).toBe(false);
+    r.start("B", "x", links, titleOf);
+    r.open("A", send(), [links[0]], titleOf);
+    expect(r.flushHeld(() => [{ ...links[0], enabled: false }], titleOf)).toEqual([]);
+    expect(r.hasHeld()).toBe(false);
+  });
+  it("names: one link takes any name, several match taught then current labels", () => {
+    expect(opened("A", [links[0]], "Nobody").deliveries.map((d) => d.to)).toEqual(["B"]);
+    const two = withLink([links[0]], "A", "C", "L3");
+    r = new LinkRouter(() => `c${++n}`);
+    expect(r.open("A", send("Old name"), two, titleOf, new Map([["old name", "C"]]))).toMatchObject({ deliveries: [{ to: "C" }] });
+    r = new LinkRouter(() => `c${++n}`);
+    expect(opened("A", two, "test").deliveries.map((d) => d.to)).toEqual(["C"]);
+    r = new LinkRouter(() => `c${++n}`);
+    expect(r.open("A", send("Nobody"), two, titleOf)).toMatchObject({ kind: "refused", reason: "unknown-recipient" });
+    expect(r.view("L1")).toMatchObject({ state: "stopped", reason: "unknown-recipient" });
+    expect(r.view("L3")).toMatchObject({ state: "stopped", reason: "unknown-recipient" });
+  });
+  it("labels of equal titles do not depend on who sends", () => {
+    const same = () => "claude";
+    const a = r.open("A", send(), links, same);
+    r = new LinkRouter(() => `c${++n}`);
+    const b = r.open("B", send(), links, same);
+    expect(a).toMatchObject({ label: "claude", deliveries: [{ toLabel: "claude #2" }] });
+    expect(b).toMatchObject({ label: "claude #2", deliveries: [{ toLabel: "claude" }] });
+  });
+  it("typing keeps a queued send of an agent-opened chain; a user chain drops the hop and keeps the sender", () => {
+    for (const typist of ["A", "B"]) {
+      r = new LinkRouter(() => `c${++n}`);
+      const o = opened("A");
+      expect(r.humanInput(typist)).toEqual([]);
+      expect(r.view("L1").state).toBe("in-flight");
+      expect(r.liveTag(o.deliveries[0].tag)).toBe(true);
+      r.delivered(o.deliveries[0].tag, true, 100);
+      expect(r.inChain("B")).toBe(true);
+    }
+    // A user chain drops it, as it always has.
+    r = new LinkRouter(() => `c${++n}`);
+    const s = r.start("A", "Go", links);
+    r.delivered(s.tag, true, 100);
+    r.turnEnded("A", links);
+    r.answer("A", ans("x\n[ymux-reply: yes]", 150), links, titleOf);
+    expect(r.humanInput("B")).toHaveLength(1);
+    expect(r.inChain("A")).toBe(true);
+    expect(r.view("L1")).toEqual({ rounds: 0, state: "stopped", reason: "took-over" });
+  });
+  it("typing in a member that owes nothing keeps it reachable and refreshes the rounds", () => {
+    const o = opened("A");
+    r.delivered(o.deliveries[0].tag, true, 100);
+    r.humanInput("A");
+    expect(r.view("L1")).toEqual({ rounds: 0, state: "idle" });
+    expect(deliveries(finish("B", "ok\n[ymux-reply: yes]", 150)).map((d) => d.to)).toEqual(["A"]);
+  });
+  it("an owing pane taken over forwards nothing, frees the others and can send again", () => {
+    const o = opened("A");
+    r.delivered(o.deliveries[0].tag, true, 100);
+    r.humanInput("B");
+    expect(r.view("L1").reason).toBe("took-over");
+    expect(r.busy("A") || r.busy("B")).toBe(false);
+    expect(r.turnEnded("B", links)).toEqual({ read: false });
+    expect(opened("B").deliveries.map((d) => d.to)).toEqual(["A"]);
+  });
+  it("a member that owes nothing sends again only after the chain is over", () => {
+    const graph = withLink([links[0]], "A", "C", "L3");
+    const o = opened("A", graph, "Rev");
+    expect(r.open("A", { to: "Test", body: "also" }, graph, titleOf)).toEqual({ kind: "none" });
+    expect(r.flushHeld(() => graph, titleOf)).toEqual([]);
+    r.delivered(o.deliveries[0].tag, true, 100);
+    r.turnEnded("B", graph);
+    expect(r.flushHeld(() => graph, titleOf)).toMatchObject([{ body: "also", deliveries: [{ to: "C" }] }]);
+  });
+  it("in a user-started chain a label means what its message said, not what was taught", () => {
+    const graph = withLink(withLink([links[1]], "C", "A", "L4"), "C", "B", "L5");
+    const same = () => "claude";
+    const s = r.start("B", "Go", withLink(graph, "B", "C", "L6"), same);
+    r.delivered(s.tag, true, 100);
+    r.turnEnded("B", withLink(graph, "B", "C", "L6"));
+    const [toC] = deliveries(r.answer("B", ans("x\n[ymux-reply: yes to=\"claude #3\"]", 150), withLink(graph, "B", "C", "L6"), same));
+    r.delivered(toC.tag, true, 200);
+    r.turnEnded("C", graph);
+    // Labels: A "claude", B "claude #2", C "claude #3". An older setup had "claude #2" mean A.
+    const taught = new Map([["claude #2", "A"]]);
+    const out = deliveries(r.answer("C", ans("y\n[ymux-reply: yes to=\"claude #2\"]", 250), graph, same, taught));
+    expect(out.map((d) => d.to)).toEqual(["B"]);
+  });
+  it("the newest held send wins and arrives when the busy peer is free", () => {
+    const graph = withLink([links[0]], "A", "C", "L3");
+    const s = r.start("C", "busy", graph, titleOf);
+    r.delivered(s.tag, true, 10);
+    const first = r.open("A", { to: null, body: "old" }, graph, titleOf);
+    if (first.kind !== "open") throw new Error("expected open");
+    r.delivered(first.deliveries[0].tag, true, 100);
+    r.turnEnded("B", graph);
+    r.open("A", { to: "Test", body: "new" }, graph, titleOf);
+    r.turnEnded("C", graph);
+    const [later] = r.flushHeld(() => graph, titleOf);
+    expect(later).toMatchObject({ kind: "open", body: "new", deliveries: [{ to: "C" }] });
+  });
+  it("a user start replaces an opened chain with a hop still queued to the pane", () => {
+    const o = opened("A");
+    const s = r.start("B", "mine", links, titleOf);
+    expect(s.dropped).toContain(o.deliveries[0].tag);
+  });
+});
+
+describe("chains that nobody can finish, names and labels", () => {
+  const titles: Record<string, string> = { A: "Impl", B: "Rev", C: "Test" };
+  const titleOf = (id: string) => titles[id] ?? id;
+  const fan = () => withLink(withLink([], "A", "B", "L1"), "A", "C", "L2");
+  const open = (l: readonly AgentLink[], to: string | null = null, taught?: ReadonlyMap<string, string>, t = titleOf) =>
+    r.open("A", { to, body: "hello" }, l, t, taught);
+  const opened = (l: readonly AgentLink[]) => {
+    const o = open(l);
+    if (o.kind !== "open") throw new Error("expected open");
+    return o;
+  };
+  const finish = (from: string, text: string, at: number, l: readonly AgentLink[]) => {
+    r.turnEnded(from, l);
+    return r.answer(from, ans(text, at), l, titleOf);
+  };
+
+  it("a peer closed before its hop landed frees the sender", () => {
+    const o = opened([links[0]]);
+    expect(r.forgetPane("B")).toEqual([o.deliveries[0].tag]);
+    expect(r.busy("A")).toBe(false);
+  });
+  it("a peer closed after its hop landed frees the sender", () => {
+    const o = opened([links[0]]);
+    r.delivered(o.deliveries[0].tag, true, 100);
+    r.forgetPane("B");
+    expect(r.busy("A")).toBe(false);
+  });
+  it("in a broadcast one peer's no finishes only its branch", () => {
+    for (const verdict of ["no", "maybe"]) {
+      r = new LinkRouter(() => `c${++n}`);
+      const l = withLink(withLink(fan(), "B", "A", "L3"), "C", "A", "L4");
+      const o = opened(l);
+      r.delivered(o.deliveries[0].tag, true, 100);
+      finish("B", `no\n[ymux-reply: ${verdict}]`, 150, l);
+      expect(r.liveTag(o.deliveries[1].tag)).toBe(true);
+      r.delivered(o.deliveries[1].tag, true, 200);
+      expect(deliveries(finish("C", "yes\n[ymux-reply: yes]", 250, l)).map((d) => d.to)).toEqual(["A"]);
+    }
+  });
+  it("the chain ends once the last branch said no", () => {
+    const l = withLink(withLink(fan(), "B", "A", "L3"), "C", "A", "L4");
+    const o = opened(l);
+    r.delivered(o.deliveries[0].tag, true, 100);
+    r.delivered(o.deliveries[1].tag, true, 100);
+    finish("B", "no\n[ymux-reply: no]", 150, l);
+    finish("C", "no\n[ymux-reply: no]", 160, l);
+    expect(["A", "B", "C"].some((p) => r.busy(p))).toBe(false);
+  });
+  it("a send to a pane with no agent waits for one", () => {
+    let there = false;
+    r.hasAgent = (p) => p !== "B" || there;
+    expect(open([links[0]])).toEqual({ kind: "none" });
+    expect(r.busy("A")).toBe(false);
+    expect(r.flushHeld(() => [links[0]], titleOf)).toEqual([]);
+    there = true;
+    expect(r.flushHeld(() => [links[0]], titleOf)).toMatchObject([{ kind: "open", body: "hello" }]);
+  });
+  it("giveUp ends an owing branch of an agent-opened chain only", () => {
+    const o = opened([links[0]]);
+    r.delivered(o.deliveries[0].tag, true, 100);
+    expect(r.owed("B")).toEqual({ chain: o.chain, sentAt: 100 });
+    r.giveUp("B", "no-answer");
+    expect(r.busy("A") || r.busy("B")).toBe(false);
+    const s = r.start("A", "Go", links);
+    r.delivered(s.tag, true, 100);
+    expect(r.owed("A")).toBeNull();
+  });
+  it("a name whose link was deleted does not go to the remaining peer", () => {
+    const taught = new Map([["rev", "B"], ["test", "C"]]);
+    const l = [fan()[1]];
+    expect(open(l, "Test", taught)).toMatchObject({ kind: "open" });
+    r = new LinkRouter(() => `c${++n}`);
+    expect(open(l, "Rev", taught)).toMatchObject({ kind: "refused", reason: "unknown-recipient" });
+    r = new LinkRouter(() => `c${++n}`);
+    expect(open(l, "whoever", taught)).toMatchObject({ kind: "open" });
+    // Never taught: the current title of the former peer resolves too.
+    r = new LinkRouter(() => `c${++n}`);
+    opened(fan());
+    r.stopAll();
+    expect(open(l, "Rev")).toMatchObject({ kind: "refused", reason: "unknown-recipient" });
+  });
+  it("a disabled peer's name is unknown, not redirected", () => {
+    const l = patchLink(fan(), "L1", { enabled: false });
+    expect(open(l, "Rev")).toMatchObject({ kind: "refused", reason: "unknown-recipient" });
+  });
+  it("equal titles are numbered the same in a user-started chain and in a later send", () => {
+    const same = () => "claude";
+    const l = withLink(withLink(links, "B", "C", "L3"), "C", "A", "L4");
+    const s = r.start("C", "Go", l, same, "A");
+    expect(s.label).toBe("claude #3");
+    r.stopAll();
+    expect(open(l, "claude #2", undefined, same)).toMatchObject({ deliveries: [{ to: "B", fromLabel: "claude" }] });
+  });
+});

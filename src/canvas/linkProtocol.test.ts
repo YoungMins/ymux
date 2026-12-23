@@ -1,13 +1,40 @@
 import { describe, expect, it } from "vitest";
-import { linkSetup, RULES_BLOCK, parseReply, peersLine, stripReplyLine, withRules, wrapDelivery } from "./linkProtocol";
+import { linkSetup, RULES_BLOCK, parseReply, parseSend, peersLine, stripReplyLine, withRules, wrapDelivery } from "./linkProtocol";
 
 it("tells the agent that an answer ended with no reaches nobody", () => {
   expect(RULES_BLOCK).toContain("NOT delivered");
 });
 
+describe("parseSend", () => {
+  it("accepts only the strict tag on the last line", () => {
+    expect(parseSend('hi\n[ymux-send to="Rev, Test"]')).toEqual({ to: "Rev, Test" });
+    expect(parseSend("hi\n**[ymux-send]**\n")).toEqual({ to: null });
+    for (const t of ["[ymux-reply: yes]", "[ymux-send to=Rev]", "> [ymux-send]", "[ymux-send]\nmore", "done"])
+      expect(parseSend(t)).toBeNull();
+  });
+  it("means yes inside a chain and is stripped from the body", () => {
+    expect(parseReply('x\n[ymux-send to="Rev"]')).toEqual({ verdict: "yes", to: "Rev", send: true });
+    expect(parseReply("x\n[ymux-send please]")).toEqual({ verdict: "malformed" });
+    expect(stripReplyLine("x\n\n`[ymux-send]`")).toBe("x");
+  });
+});
+
 describe("linkSetup", () => {
+  it("teaches the label, every peer, how to send and how to reply", () => {
+    const text = linkSetup("Impl", ["Rev", "Test"], ["Rev"], []);
+    expect(text).toContain('Only "Rev" can answer you');
+    expect(text).toContain('Your label is "Impl"');
+    expect(text).toContain('"Rev", "Test"');
+    expect(text).toContain('[ymux-send to="Rev"]');
+    expect(text).toContain("[ymux-reply: no]");
+    expect(parseSend(text)).toBeNull();
+    expect(linkSetup("a", ["b"], [], [])).toContain("they cannot answer you");
+    const receiver = linkSetup("a", [], [], []);
+    expect(receiver).not.toContain("[ymux-send");
+    expect(receiver).not.toContain("[ymux-reply: yes]");
+  });
   it("names the direction of an instruction only one side has", () => {
-    const text = linkSetup("a", "b", [{ from: "a", to: "b", text: "do not edit" }, { from: "b", to: "a", text: " " }]);
+    const text = linkSetup("a", ["b"], ["b"], [{ from: "a", to: "b", text: "do not edit" }, { from: "b", to: "a", text: " " }]);
     expect(text).toContain('Instruction for messages from "a" to "b": do not edit');
     expect(text).not.toContain("Shared instruction");
   });
