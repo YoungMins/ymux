@@ -1117,13 +1117,18 @@ export class TerminalPane implements Pane {
     }
   }
 
-  /// The overlay starts at the hotkey bar; the title row (account badge) stays.
+  /// The overlay starts at the hotkey bar, so the title row (account, AUTO and
+  /// quota badges) stays. A bar without hotkeys floats over that row: then the
+  /// overlay starts below the row while it has a badge, and covers it otherwise.
   /// Measured again whenever that may have moved: a pane entering chat in a
   /// hidden workspace has no layout yet.
   private placeChat(): void {
-    if (this.chatMode && this.chatEl) {
-      this.chatEl.style.top = `${(this.hotkeyBar?.element ?? this.termHost).offsetTop}px`;
-    }
+    if (!this.chatMode || !this.chatEl) return;
+    const bar = this.hotkeyBar?.element;
+    // The first child is the title's text.
+    const badges = (this.titleEl?.childElementCount ?? 0) > 1;
+    const from = !bar || (badges && bar.classList.contains("hotkey-bar--empty")) ? this.termHost : bar;
+    this.chatEl.style.top = `${from.offsetTop}px`;
   }
 
   private async loadChatView(): Promise<void> {
@@ -1887,6 +1892,7 @@ export class TerminalPane implements Pane {
   setHotKeys(hotkeys: HotKeyDef[]): void {
     this.spec = { ...this.spec, hotkeys };
     this.hotkeyBar?.bind(this.id, hotkeys, this.spec.bg_color || null, this.spec.account ?? "");
+    this.placeChat();
   }
 
   setTitle(title: string | null): void {
@@ -1907,6 +1913,7 @@ export class TerminalPane implements Pane {
       this.isAccountPending(),
       this.id,
     );
+    this.placeChat();
   }
 
   /// Record a new account choice for this pane's own spec copy (like

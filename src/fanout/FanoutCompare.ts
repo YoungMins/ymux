@@ -319,7 +319,11 @@ class Overlay {
       paneId: pane?.id ?? null,
       agent: pane ? (this.mgr.leadKindOf(pane.id) ?? "") : "",
       error:
-        diff.status === "rejected" ? gitErrorText(diff.reason) : null,
+        diff.status === "rejected"
+          ? gitErrorText(diff.reason)
+          : status.status === "rejected"
+            ? gitErrorText(status.reason)
+            : null,
     };
   }
 
@@ -350,7 +354,7 @@ class Overlay {
     const status = this.statusText(r);
     const bits: string[] = [];
     if (r.error) bits.push(r.error);
-    else if (r.stat) {
+    if (r.stat) {
       const more = r.stat.partial ? "+" : "";
       bits.push(
         fill(t("fanoutCmp.files"), { n: r.stat.files, a: `${r.stat.added}${more}`, d: `${r.stat.deleted}${more}` }),

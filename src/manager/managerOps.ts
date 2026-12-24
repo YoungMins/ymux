@@ -5,6 +5,7 @@
 
 import type { Rect } from "../canvas/geometry";
 import type { LinkConversation } from "../canvas/linkLog";
+import { roleSetup } from "../canvas/linkProtocol";
 import { menuOptions } from "../terminal/menuDetect";
 import type { ManagerRequest, Uuid } from "../types";
 import { rolesRects } from "./recipeLayout";
@@ -106,6 +107,8 @@ export interface ManagerHost {
     opts: { instruction?: string; max_rounds?: number },
   ): { link: HostLink } | { refusal: "self" | "duplicate" | "not-terminal" };
   deleteLink(id: string): void;
+  /// Queue a recipe role's message: it waits until the panel's agent is ready.
+  queueRoleSetup(id: Uuid, text: string): boolean;
   /// With `peer`, the chain stays between the two panels.
   startChain(id: Uuid, text: string, peer?: Uuid): ChainStart;
   stopChains(id: Uuid): "stopped" | "none" | "gone";
@@ -290,6 +293,7 @@ interface RecipeRole {
   agent: string;
   flags: string;
   cwd: string;
+  instruction?: string;
 }
 interface RecipeLink {
   from: string;
@@ -299,7 +303,7 @@ interface RecipeLink {
 }
 
 async function applyRecipe(host: ManagerHost, caps: ManagerCaps, a: Args): Promise<Result> {
-  const recipe = a.recipe as { name?: unknown; roles?: unknown; links?: unknown } | undefined;
+  const recipe = a.recipe as { name?: unknown; roles?: unknown; links?: unknown; done?: unknown } | undefined;
   if (!recipe || !Array.isArray(recipe.roles)) return FAILED;
   const roles = recipe.roles as RecipeRole[];
   const links = (Array.isArray(recipe.links) ? recipe.links : []) as RecipeLink[];
@@ -345,6 +349,16 @@ async function applyRecipe(host: ManagerHost, caps: ManagerCaps, a: Args): Promi
       instruction: l.instruction || undefined,
       max_rounds: managerRounds(l.max_rounds),
     });
+  }
+  // Queued before the reply goes out, so ahead of any `link_start` prompt.
+  for (const role of roles) {
+    const text = roleSetup({
+      recipe: str(recipe as Args, "name"),
+      role: role.id,
+      instruction: role.instruction ?? "",
+      done: str(recipe as Args, "done"),
+    });
+    if (text !== null && !host.queueRoleSetup(byRole[role.id], text)) console.warn("recipe role message not queued:", role.id);
   }
   return { result: "ok", workspace, panels: byRole };
 }

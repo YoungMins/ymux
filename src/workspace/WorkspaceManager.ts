@@ -202,7 +202,7 @@ import { paneEvents } from "../canvas/events";
 import { mountLinkLayer } from "../canvas/LinkLayer";
 import type { LinkLog } from "../canvas/linkLog";
 import { wireLinks, type LinkControl } from "../canvas/linkWiring";
-import { isSetupTag } from "../canvas/linkTeach";
+import { isSetupTag, SETUP_TAG } from "../canvas/linkTeach";
 import { LinkRouter, type LinkView } from "../canvas/linkRouter";
 import { LINK_REFUSAL_KEY, linkRefusal, linkTargets, outgoing, patchLink, startBlocker, withLink, withoutLink, withReturnLink, type LinkRefusal } from "../canvas/linkModel";
 import { registerPanelMenu } from "../canvas/panelMenu";
@@ -3776,6 +3776,19 @@ export class WorkspaceManager {
     return id ? (this._agents[id]?.lead?.status ?? null) : null;
   }
 
+  /// The manager's screen shows a dialog only the owner can answer. Not one an
+  /// agent that has exited left behind, nor a message that quotes one above
+  /// the agent's input box.
+  managerNeedsAnswer(): boolean {
+    const id = this.managerPane;
+    const pane = id ? this.findPaneById(id) : null;
+    if (!id || !(pane instanceof TerminalPane) || !this._agents[id]?.lead) return false;
+    return (
+      dialogOnly(pane.screenBlock()) !== null &&
+      movedOn(pane.screenTail(DIALOG_ROWS * 3), pane.lastSentText ?? undefined) === null
+    );
+  }
+
   /// `Config.manager.agent` ("claude" or "codex").
   managerAgentId(): string {
     return this.config.manager?.agent ?? "claude";
@@ -4060,8 +4073,14 @@ export class WorkspaceManager {
       },
       terminal: term,
       hasAgent: (id) => !!this._agents[id]?.lead,
-      sendToAgent: (id, text, submit, notAfterMs) =>
-        this.sendToPane(id, text, submit, undefined, { from: null, kind: "prompt" }, false, notAfterMs),
+      sendToAgent: async (id, text, submit, notAfterMs) => {
+        const idle = this.queuePhaseOf(id) !== "working";
+        const at = Date.now();
+        const r = await this.sendToPane(id, text, submit, undefined, { from: null, kind: "prompt" }, false, notAfterMs);
+        // A new turn: its answer is no setup acknowledgement.
+        if (r === "sent" && idle) this.linkCtl.prompted(id, at);
+        return r;
+      },
       links: (wsId) =>
         this.config.workspaces
           .filter((ws) => wsId === undefined || ws.id === wsId)
@@ -4082,6 +4101,7 @@ export class WorkspaceManager {
         return { link: hostLink(wsId, next.find((l) => l.id === id)!) };
       },
       deleteLink: (id) => this.deleteLink(id),
+      queueRoleSetup: (id, text) => this.enqueueTagged(id, text, `${SETUP_TAG}role:${id}`),
       startChain: (id, text, peer) => this.startLinkChain(id, text, peer),
       linkLog: (id) => {
         const found = this.linkWorkspace(id);

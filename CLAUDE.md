@@ -1566,6 +1566,12 @@ Fully automatic by owner decision: no approval prompts. Code is
   `link_start` without `to` when one of the panel's links ends at it);
   the Manager workspace cannot be closed or archived; move/resize answer
   `unsupported` in split layout.
+- **Recipe roles.** After the panels and links, `recipe_apply` queues each
+  role its `instruction` and the recipe's `done` (`roleSetup`) as a
+  `setup:role:<paneId>` tagged queue item, so it waits for the agent and its
+  acknowledgement is not acted on. Known limit: a Codex or agy pane that goes quiet
+  in the middle of that acknowledgement can have the rest of it taken as the
+  answer to a chain start queued behind it.
 - **A manager never switches the owner's view, and never starts the owner's
   agents.** Start does not change the active workspace (the chat view is the
   interface; Show terminal switches on demand). A workspace the manager must
@@ -1609,6 +1615,9 @@ With `Config.chat_ui` off (the default) the app behaves as before and saved
   the terminal stays laid out under `visibility: hidden` (no refit, no PTY
   resize, menu detection still reads its buffer), and nothing may focus xterm
   while the chat shows.
+- **The title row stays while it has a badge** (account, AUTO, quota): the
+  overlay starts below it (`TerminalPane.placeChat`, run again by `paintTitle`).
+  A hotkey bar with no hotkeys floats over that row, so its top is not the edge.
 - **One host.** It acts through the one memoised `WorkspaceManager.remoteHost()`
   (shared with the phone, so menu ids match) and `remoteOps`. Never send a key
   without a parsed menu.
@@ -1651,18 +1660,18 @@ pnpm test              # Full suite: fmt + tsc + clippy + tests
 bash scripts/test.sh
 ```
 
-### Test count (Rust 1859 on Windows + frontend 2504)
+### Test count (Rust 1863 on Windows + frontend 2515)
 
 Measured 2026-12-24 on Windows with `cargo test --no-default-features --lib -p ymux`
-(1859 passed, 0 failed, 15 ignored), `cargo test -p ytheme -p ypath` and
+(1863 passed, 0 failed, 15 ignored), `cargo test -p ytheme -p ypath` and
 `npx vitest run`.
 
 | Crate | Tests | What they cover |
 |-------|-------|-----------------|
-| ymux_lib | 1859 pass + 15 ignored on Windows (without `desktop`) | Remote server link (`remote/`: frames and signed strings, P-256 keys + pairing proof, ECDH/HKDF link key and sealing, session authorisation, clip/redact, audit log, engine, conversation pictures (`image` op, `chat/pics.rs`), phone picture uploads (`upload` op, `upload.rs`, `upload_check.rs`), vectors copied from yMux-Server's `fixtures/`), Config model + TOML round-trip, PTY, OSC 7 (incl. `CwdChange` respelling dedupe), shell detect, macOS shell integration, updater, sysmonitor, git log/branch/worktree porcelain (non-ASCII + cross-source path comparison, real-git round-trip), filesystem + text-file commands (`fsx`, `fsops`, `textfile`: EOL/BOM round-trip), command guards (`ipc_guard`), resumable agent sessions (`agent_sessions.rs`, `agent_scan_disk.rs`: resume-argv building, selector stripping, transcript disk scan), agent registry (`agents.rs`), process-tree agent scan (`agent_scan.rs`), Claude Code http-hook settings merge + `y` migration (`agent_hooks.rs`), hook receiver auth/parsing/port choice + live listener (`hook_http.rs`) |
+| ymux_lib | 1863 pass + 15 ignored on Windows (without `desktop`) | Remote server link (`remote/`: frames and signed strings, P-256 keys + pairing proof, ECDH/HKDF link key and sealing, session authorisation, clip/redact, audit log, engine, conversation pictures (`image` op, `chat/pics.rs`), phone picture uploads (`upload` op, `upload.rs`, `upload_check.rs`), vectors copied from yMux-Server's `fixtures/`), Config model + TOML round-trip, PTY, OSC 7 (incl. `CwdChange` respelling dedupe), shell detect, macOS shell integration, updater, sysmonitor, git log/branch/worktree porcelain (non-ASCII + cross-source path comparison, real-git round-trip), filesystem + text-file commands (`fsx`, `fsops`, `textfile`: EOL/BOM round-trip), command guards (`ipc_guard`), resumable agent sessions (`agent_sessions.rs`, `agent_scan_disk.rs`: resume-argv building, selector stripping, transcript disk scan), agent registry (`agents.rs`), process-tree agent scan (`agent_scan.rs`), Claude Code http-hook settings merge + `y` migration (`agent_hooks.rs`), hook receiver auth/parsing/port choice + live listener (`hook_http.rs`) |
 | ytheme | 7 | Theme TOML round-trip, hex parsing, defaults |
 | ypath | 9 | NFC folding, drive/UNC/verbatim/WSL case rules, POSIX case sensitivity, backslash as a POSIX filename character |
-| _frontend_ | 2504 (186 files) | vitest: remote server page side (`src/remote/`, `RemoteSection`, `logicalLines`), layout tree, pane tabs, agent tree model, file dock (`cwdFollow`, `dockModel`), files pane models, editor models (EOL, close guard, drafts, keymap, headless CM6), git pane models (graph lanes, keys), bottom-anchored prompt, IME, pane status, workspace reorder, drop paths, viewport sync, scrollback, platform shortcut mapping, Settings shortcut list vs. main.ts's keydown handler (`shortcutList.test.ts`) |
+| _frontend_ | 2515 (186 files) | vitest: remote server page side (`src/remote/`, `RemoteSection`, `logicalLines`), layout tree, pane tabs, agent tree model, file dock (`cwdFollow`, `dockModel`), files pane models, editor models (EOL, close guard, drafts, keymap, headless CM6), git pane models (graph lanes, keys), bottom-anchored prompt, IME, pane status, workspace reorder, drop paths, viewport sync, scrollback, platform shortcut mapping, Settings shortcut list vs. main.ts's keydown handler (`shortcutList.test.ts`) |
 
 The 8 Windows-only `pty::osc7::tests` failures noted in earlier versions of
 this section no longer occur: the Windows run is clean.

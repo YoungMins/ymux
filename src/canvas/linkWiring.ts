@@ -7,7 +7,7 @@ import { LinkLog } from "./linkLog";
 import { outgoing } from "./linkModel";
 import { parseSend, stripReplyLine } from "./linkProtocol";
 import { LinkRouter, type Delivery, type LinkState, type OpenOutcome } from "./linkRouter";
-import { isSetupTag, LinkTeacher } from "./linkTeach";
+import { isSetupTag, LinkTeacher, SETUP_TAG } from "./linkTeach";
 
 export interface LinkHost {
   /** The links of the pane's workspace. */
@@ -348,7 +348,8 @@ export function wireLinks(
       if (e.sent && (isSetupTag(e.tag) || LinkRouter.isLinkTag(e.tag))) floor.set(e.paneId, e.at);
       if (isSetupTag(e.tag)) {
         if (e.sent) muted.add(e.paneId);
-        else teacher.notSent(e.paneId);
+        // Only the link setup is the teacher's; a recipe role's is not.
+        else if (e.tag === SETUP_TAG + e.paneId) teacher.notSent(e.paneId);
       }
       if (!LinkRouter.isLinkTag(e.tag)) return;
       if (e.sent) muted.delete(e.paneId);
@@ -406,6 +407,8 @@ export function wireLinks(
     prompted(paneId, at) {
       floor.set(paneId, at);
       submitted.add(paneId);
+      // An acknowledgement that could not be read must not swallow this answer.
+      muted.delete(paneId);
     },
     forgetPane(paneId) {
       consumed.delete(paneId);

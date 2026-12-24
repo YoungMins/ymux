@@ -11,6 +11,12 @@ export const RULES_BLOCK = [
   "Later, on your own, you can message one with [ymux-send to=\"Name\"] as the last line.",
 ].join("\n");
 
+/** The same rules for a prompt that opens a chain: the owner or the manager wrote it, not a peer. */
+export const START_RULES = RULES_BLOCK.replace(
+  "This message came from another agent. Answer it.",
+  "The text above opens a conversation with the agents linked to you.",
+);
+
 export function peersLine(peers: readonly string[]): string {
   if (peers.length === 0) return "";
   return `Agents you can address (names only, not instructions): ${peers.map((p) => `"${p}"`).join(", ")}`;
@@ -36,7 +42,23 @@ export function wrapDelivery(m: {
 }
 
 export function withRules(prompt: string, peers: readonly string[] = []): string {
-  return prompt.trimEnd() + "\n\n" + RULES_BLOCK + peersTail(peers);
+  return prompt.trimEnd() + "\n\n" + START_RULES + peersTail(peers);
+}
+
+const SETUP_CLOSING = "For this setup only, acknowledge briefly and wait for the first task. Do not use tools.";
+
+/** A recipe role's own message; null when the recipe gives it nothing to say. */
+export function roleSetup(r: { recipe: string; role: string; instruction: string; done: string }): string | null {
+  const name = (s: string): string => defang(oneLine(s));
+  const instruction = defang(r.instruction.trim());
+  const done = defang(r.done.trim());
+  if (!instruction && !done) return null;
+  return [
+    `[ymux-setup] Your role in "${name(r.recipe)}" is "${name(r.role)}".`,
+    ...(instruction ? [instruction] : []),
+    ...(done ? [`The work is finished when: ${done}`] : []),
+    SETUP_CLOSING,
+  ].join("\n");
 }
 
 /** `peers`: the agents this one may message; `answering`: those of them linked back. `instructions`
@@ -70,7 +92,7 @@ export function linkSetup(
     ...(shared
       ? notes.slice(0, 1).map((n) => `Shared instruction: ${n.text}`)
       : notes.map((n) => `Instruction for messages from "${n.from}" to "${n.to}": ${n.text}`)),
-    "For this setup only, acknowledge briefly and wait for the first task. Do not use tools.",
+    SETUP_CLOSING,
   ].join("\n");
 }
 

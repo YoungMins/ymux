@@ -362,7 +362,7 @@ static TOOLS: &[Tool] = &[
         long: true,
         ..tool(
             "recipe_apply",
-            "Apply a recipe to a project folder.",
+            "Apply a recipe to a project folder; yMux sends each role its instruction.",
             &["ok", "gone", "full", "failed"],
             &[
                 f("name", Kind::Str(NAME_MAX), true, "Recipe name"),

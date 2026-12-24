@@ -116,5 +116,5 @@ instruction = "What is handed over (at most 500 characters)."
 max_rounds = 0       # 0 = default (10); at most 99
 ```
 
-`recipe_apply` needs a project folder inside the work folder; create it first
-with `project_create`. A recipe `plan-build-review` is installed for you.
+`recipe_apply` needs a project folder inside the work folder (`project_create` first). A recipe `plan-build-review` is installed for you.
+yMux sends each role its `instruction` and `done` once its agent is ready: just `link_start` the first role with the task; do not repeat the roles.

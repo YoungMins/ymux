@@ -19,8 +19,8 @@
 use std::path::{Path, PathBuf};
 
 use super::{
-    git_command, parse_status_z, run_git, run_git_untimed, valid_run_id, validate_ref_name,
-    work_status, worktree_list, OutputTimeout, WorktreeEntry,
+    git_answer, git_command, parse_status_z, run_git, run_git_untimed, valid_run_id,
+    validate_ref_name, work_status, worktree_list, OutputTimeout, WorktreeEntry,
 };
 use crate::error::{YmuxError, YmuxResult};
 
@@ -206,8 +206,23 @@ fn is_ancestor(cwd: &Path, branch: &str, of: &str) -> bool {
         .unwrap_or(false)
 }
 
-fn merge_in_progress(cwd: &Path) -> bool {
-    run_git(cwd, &["rev-parse", "-q", "--verify", "MERGE_HEAD"]).is_ok()
+fn merge_in_progress(cwd: &Path) -> YmuxResult<bool> {
+    git_answer(cwd, &["rev-parse", "-q", "--verify", "MERGE_HEAD"])
+}
+
+/// Abort a failed merge unless there is definitely none. Returns whether the
+/// checkout may still be mid-merge, and then what the abort said.
+fn abort_merge(
+    mut in_progress: impl FnMut() -> YmuxResult<bool>,
+    abort: impl FnOnce() -> YmuxResult<()>,
+) -> (bool, String) {
+    if matches!(in_progress(), Ok(false)) {
+        return (false, String::new());
+    }
+    match abort() {
+        Err(e) if !matches!(in_progress(), Ok(false)) => (true, e.to_string()),
+        _ => (false, String::new()),
+    }
 }
 
 fn entry_for<'a>(list: &'a [WorktreeEntry], branch: &str) -> Option<&'a WorktreeEntry> {
@@ -296,16 +311,18 @@ pub fn keep_lane(req: &KeepRequest) -> YmuxResult<KeepReport> {
         &["merge", "--no-ff", "--no-edit", "--", &req.keep_branch],
     ) {
         let files = conflicted_files(&base_dir);
-        let mut abort_err = String::new();
-        if merge_in_progress(&base_dir) {
-            if let Err(a) = run_git_untimed(&base_dir, &["merge", "--abort"]) {
-                abort_err = a.to_string();
-            }
-        }
-        report.left_mid_merge = !abort_err.is_empty() && merge_in_progress(&base_dir);
+        let (left, abort_err) = abort_merge(
+            || merge_in_progress(&base_dir),
+            || run_git_untimed(&base_dir, &["merge", "--abort"]).map(|_| ()),
+        );
+        report.left_mid_merge = left;
         if files.is_empty() {
             report.outcome = "failed".into();
             report.detail = e.to_string();
+            // The UI shows `left_mid_merge` only for a conflict: say it here.
+            if left {
+                report.detail = format!("{e}; still mid-merge: {abort_err}");
+            }
         } else {
             report.outcome = "conflict".into();
             report.files = files;
@@ -597,7 +614,7 @@ mod tests {
         assert!(git_ok(&fx.repo, &["status", "--porcelain"])
             .trim()
             .is_empty());
-        assert!(!merge_in_progress(&fx.repo));
+        assert!(!merge_in_progress(&fx.repo).unwrap());
         assert!(fx.paths.iter().all(|p| p.exists()));
         assert!(branches(&fx.repo).contains("lane/b"));
     }
@@ -701,7 +718,7 @@ mod tests {
         assert!(git_ok(&fx.repo, &["status", "--porcelain"])
             .trim()
             .is_empty());
-        assert!(!merge_in_progress(&fx.repo));
+        assert!(!merge_in_progress(&fx.repo).unwrap());
         // Nothing was cleaned up.
         assert!(fx.paths.iter().all(|p| p.exists()));
         assert!(branches(&fx.repo).contains("lane/b"));
@@ -711,6 +728,60 @@ mod tests {
                 .trim(),
             "from base"
         );
+    }
+
+    #[test]
+    fn merge_check_answers_or_fails() {
+        if !git_available() {
+            return;
+        }
+        let fx = fixture("mergecheck");
+        assert!(!merge_in_progress(&fx.repo).unwrap());
+        git_ok(
+            &fx.repo,
+            &["merge", "-q", "--no-ff", "--no-commit", "lane/a"],
+        );
+        assert!(merge_in_progress(&fx.repo).unwrap());
+        std::fs::write(fx.repo.join(".git/config"), "[broken\n").unwrap();
+        assert!(merge_in_progress(&fx.repo).is_err());
+    }
+
+    /// (first check, abort works, re-check) -> (abort tried, left mid-merge).
+    #[test]
+    fn a_failed_merge_is_never_silently_left_in_progress() {
+        let cases = [
+            (Some(false), true, None, false, false),
+            (Some(true), true, None, true, false),
+            (None, true, None, true, false),
+            (Some(true), false, Some(true), true, true),
+            (Some(true), false, None, true, true),
+            (None, false, None, true, true),
+            // Definitely no merge: the abort's complaint is not reported.
+            (None, false, Some(false), true, false),
+        ];
+        for (first, abort_ok, again, tried, left) in cases {
+            let mut checks = [first, again].into_iter();
+            let mut ran = false;
+            let got = abort_merge(
+                || {
+                    checks
+                        .next()
+                        .unwrap()
+                        .ok_or_else(|| YmuxError::Git("cannot tell".into()))
+                },
+                || {
+                    ran = true;
+                    if abort_ok {
+                        Ok(())
+                    } else {
+                        Err(YmuxError::Git("abort failed".into()))
+                    }
+                },
+            );
+            let case = (first, abort_ok, again);
+            assert_eq!((ran, got.0), (tried, left), "{case:?}");
+            assert_eq!(got.1.is_empty(), !left, "{case:?}");
+        }
     }
 
     #[test]

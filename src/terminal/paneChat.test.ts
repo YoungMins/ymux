@@ -65,6 +65,27 @@ describe("TerminalPane chat mode", () => {
     expect(fit).toHaveBeenCalledWith({ pinGrid: false });
   });
 
+  it("starts below the title row while that has a badge", () => {
+    const { pane, element, termHost } = fakePane();
+    const at = (e: HTMLElement, top: number): void => void Object.defineProperty(e, "offsetTop", { value: top });
+    const titleEl = document.createElement("div");
+    const bar = document.createElement("div");
+    // Without hotkeys the bar floats over the title row.
+    bar.className = "hotkey-bar--empty";
+    at(bar, 4);
+    at(termHost, 20);
+    let account: { id: string; name: string; color: string } | null = { id: "b", name: "Work", color: "" };
+    Object.assign(pane, { titleEl, hotkeyBar: { element: bar }, spec: { title: "x" }, id: "p", spawned: false });
+    Object.assign((pane as unknown as { opts: object }).opts, { accountBadge: () => account });
+    pane.paintTitle();
+    pane.setChatMode(true);
+    const chat = element.querySelector<HTMLElement>(".pane__chat")!;
+    expect(chat.style.top).toBe("20px");
+    account = null;
+    pane.paintTitle();
+    expect(chat.style.top).toBe("4px");
+  });
+
   it("keeps files dropped while the view is still loading", async () => {
     const { pane, view } = fakePane();
     pane.setChatMode(true);

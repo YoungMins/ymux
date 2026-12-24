@@ -507,7 +507,9 @@ AGENT QUẢN LÝ Hãy để một agent AI vận hành yMux thay bạn. Khởi �
 ĐIỀU KHIỂN TỪ XA Máy chủ từ xa (mặc định tắt): xem và điều khiển các agent từ điện thoại qua relay yMux-Server do chính bạn đặt trên tên miền HTTPS của mình. Từ trình duyệt trên điện thoại (có thể cài như ứng dụng web), bạn xem được mọi agent và trạng thái của chúng, đọc màn hình của một agent, trả lời menu và câu hỏi cấp quyền, dừng agent và gửi prompt. Với Claude Code, Codex và Antigravity CLI, điện thoại hiển thị cuộc trò chuyện dạng chat, có bảng và khối mã được định dạng; một công tắc đưa về chế độ xem màn hình cũ, và có thể tắt trong Cài đặt. Hình ảnh trong cuộc trò chuyện cũng có thể hiện trên điện thoại (mặc định tắt, bật trong Cài đặt), và điện thoại liệt kê các ngăn theo nhóm không gian làm việc. Mỗi điện thoại có một trong ba mức truy cập: chỉ xem, xem và trả lời, hoặc xem, trả lời và gửi prompt. Chỉ máy tính này mới cho phép từng lệnh. Nội dung giữa điện thoại và máy tính được mã hóa đầu cuối, nên relay không đọc được.
 
 yMux miễn phí và mã nguồn mở: https://github.com/YoungMins/ymux"
-ReleaseNotes,3,Text,,"What's new in 2.9.1
+ReleaseNotes,3,Text,,"What's new in 2.9.2
+• The chat view shows which account a panel uses, as the terminal does.
+• The manager says when it is waiting for your answer, and recipe roles get their instructions automatically.
 • AI token usage now includes Antigravity, and each account shows only the tools signed in to it.
 • Linked agents can now message each other on their own. Draw a link between two agent panels and yMux teaches both how; the link's round limit still applies.
 • Start a chat from any terminal: right-click > Show as chat, then pick Claude, GPT (Codex) or Antigravity. Turn the chat view on in Settings > Chat view (experimental).
@@ -517,7 +519,9 @@ ReleaseNotes,3,Text,,"What's new in 2.9.1
 • New look: text, commands, tables and changed files are easy to tell apart, with adjustable colors and a softer light theme.
 • The phone app (with your own yMux-Server) now has the model list, subagents, command hints and plans too.
 • Fixed: some questions and plan approvals did not show their choices in the chat.
-• Security updates, and safer delivery of messages between linked agents.","2.9.1의 새로운 기능
+• Security updates, and safer delivery of messages between linked agents.","2.9.2의 새로운 기능
+• 채팅 화면에도 터미널처럼 패널이 사용하는 계정이 표시됩니다.
+• 매니저가 답을 기다릴 때 알려 주고, 레시피의 역할별 지시가 자동으로 전달됩니다.
 • AI 토큰 사용량에 Antigravity가 추가되었고, 계정마다 로그인된 도구만 표시됩니다.
 • 연결된 에이전트끼리 스스로 메시지를 주고받을 수 있습니다. 두 에이전트 패널을 연결하면 yMux가 양쪽에 방법을 알려 주며, 링크의 왕복 제한은 그대로 적용됩니다.
 • 어느 터미널에서나 오른쪽 클릭 > 채팅으로 보기에서 Claude, GPT(Codex), Antigravity를 골라 채팅을 시작할 수 있습니다. 채팅 화면(실험 기능)은 설정 > 채팅 화면에서 켭니다.
@@ -527,7 +531,9 @@ ReleaseNotes,3,Text,,"What's new in 2.9.1
 • 새 디자인: 글, 명령어, 표, 변경된 파일이 쉽게 구분되고, 색을 조정할 수 있으며, 라이트 테마가 더 편안해졌습니다.
 • 폰 앱(직접 운영하는 yMux-Server 필요)에서도 모델 선택, 서브에이전트, 명령어 힌트, 계획을 볼 수 있습니다.
 • 일부 질문과 계획 승인에서 선택지가 채팅에 나오지 않던 문제를 고쳤습니다.
-• 보안 업데이트를 적용하고, 연결된 에이전트 사이의 메시지 전달을 더 안전하게 했습니다.","2.9.1 の新機能
+• 보안 업데이트를 적용하고, 연결된 에이전트 사이의 메시지 전달을 더 안전하게 했습니다.","2.9.2 の新機能
+• チャット画面でも、ターミナルと同じようにパネルが使うアカウントを表示します。
+• マネージャーが回答を待っているときに知らせ、レシピの役割ごとの指示を自動で送ります。
 • AIトークン使用量に Antigravity を追加し、アカウントごとにサインイン済みのツールだけを表示します。
 • リンクしたエージェント同士が自分からメッセージを送り合えるようになりました。2つのエージェントパネルをつなぐと yMux が両方に方法を伝えます。リンクの往復回数の上限はそのまま適用されます。
 • どのターミナルからでも、右クリック > チャットで表示 で Claude、GPT（Codex）、Antigravity を選んでチャットを始められます。チャット表示（試験的）は設定 > チャット表示でオンにします。
@@ -537,7 +543,9 @@ ReleaseNotes,3,Text,,"What's new in 2.9.1
 • 新しいデザイン: 文章、コマンド、表、変更ファイルが見分けやすくなり、色の調整と、より目にやさしいライトテーマに対応しました。
 • スマートフォンアプリ（自分の yMux-Server が必要）でも、モデルの選択、サブエージェント、コマンドのヒント、計画を利用できます。
 • 一部の質問や計画の承認で、選択肢がチャットに表示されない問題を修正しました。
-• セキュリティ更新を適用し、リンクしたエージェント間のメッセージ配信をより安全にしました。","2.9.1 新增内容
+• セキュリティ更新を適用し、リンクしたエージェント間のメッセージ配信をより安全にしました。","2.9.2 新增内容
+• 聊天视图现在也像终端一样显示面板所用的账号。
+• 管理器等待你回答时会提示，配方中各角色的指示会自动发送。
 • AI 令牌用量现已包含 Antigravity，每个账号只显示已登录的工具。
 • 已链接的智能体现在可以自行互发消息。在两个智能体面板之间连线后，yMux 会告诉双方如何使用；链接的轮次上限仍然有效。
 • 在任意终端中右键 > 以聊天方式显示，选择 Claude、GPT（Codex）或 Antigravity 即可开始聊天。聊天视图（实验性）在“设置 > 聊天视图”中开启。
@@ -547,7 +555,9 @@ ReleaseNotes,3,Text,,"What's new in 2.9.1
 • 全新外观：文字、命令、表格和已更改的文件更易区分，颜色可调整，浅色主题更柔和。
 • 手机应用（需要自己的 yMux-Server）现在也支持模型列表、子智能体、命令提示和计划。
 • 修复了部分提问和计划批准在聊天中不显示选项的问题。
-• 安全更新，并让已链接智能体之间的消息传递更安全。","2.9.1 में नया क्या है
+• 安全更新，并让已链接智能体之间的消息传递更安全。","2.9.2 में नया क्या है
+• चैट दृश्य में भी टर्मिनल की तरह पैनल का खाता दिखता है।
+• मैनेजर आपके उत्तर की प्रतीक्षा में हो तो बताता है, और रेसिपी की भूमिकाओं को उनके निर्देश अपने आप मिलते हैं।
 • AI टोकन उपयोग में अब Antigravity भी है, और हर खाते में केवल साइन इन किए गए टूल दिखते हैं।
 • जुड़े हुए एजेंट अब खुद एक-दूसरे को संदेश भेज सकते हैं। दो एजेंट पैनल जोड़ें और yMux दोनों को तरीका बता देता है; लिंक की राउंड सीमा लागू रहती है।
 • किसी भी टर्मिनल से चैट शुरू करें: राइट-क्लिक > चैट के रूप में दिखाएँ, फिर Claude, GPT (Codex) या Antigravity चुनें। चैट दृश्य (प्रायोगिक) को सेटिंग्स > चैट दृश्य में चालू करें।
@@ -557,7 +567,9 @@ ReleaseNotes,3,Text,,"What's new in 2.9.1
 • नया रूप: टेक्स्ट, कमांड, टेबल और बदली गई फ़ाइलें आसानी से अलग दिखती हैं, रंग बदले जा सकते हैं और लाइट थीम ज़्यादा आरामदायक है।
 • फ़ोन ऐप (आपके अपने yMux-Server के साथ) में भी अब मॉडल सूची, सब-एजेंट, कमांड के संकेत और योजनाएँ हैं।
 • ठीक किया गया: कुछ सवालों और योजना की मंज़ूरी के विकल्प चैट में नहीं दिखते थे।
-• सुरक्षा अपडेट, और जुड़े हुए एजेंटों के बीच संदेश पहुँचाना अधिक सुरक्षित।","Novedades de la 2.9.1
+• सुरक्षा अपडेट, और जुड़े हुए एजेंटों के बीच संदेश पहुँचाना अधिक सुरक्षित।","Novedades de la 2.9.2
+• La vista de chat muestra la cuenta que usa el panel, igual que el terminal.
+• El gestor avisa cuando espera tu respuesta, y los roles de una receta reciben sus instrucciones automáticamente.
 • El uso de tokens de IA ahora incluye Antigravity, y cada cuenta muestra solo las herramientas con sesión iniciada.
 • Los agentes enlazados ya pueden enviarse mensajes por su cuenta. Une dos paneles de agentes y yMux explica a ambos cómo hacerlo; el límite de rondas del enlace sigue vigente.
 • Inicia un chat desde cualquier terminal: clic derecho > Ver como chat y elige Claude, GPT (Codex) o Antigravity. Activa la vista de chat (experimental) en Ajustes > Vista de chat.
@@ -567,7 +579,9 @@ ReleaseNotes,3,Text,,"What's new in 2.9.1
 • Nuevo aspecto: texto, comandos, tablas y archivos modificados se distinguen mejor, con colores ajustables y un tema claro más suave.
 • La app del teléfono (con tu propio yMux-Server) ahora también tiene la lista de modelos, subagentes, sugerencias de comandos y planes.
 • Corregido: algunas preguntas y aprobaciones de planes no mostraban sus opciones en el chat.
-• Actualizaciones de seguridad y entrega más segura de mensajes entre agentes enlazados.","Nouveautés de la version 2.9.1
+• Actualizaciones de seguridad y entrega más segura de mensajes entre agentes enlazados.","Nouveautés de la version 2.9.2
+• La vue de chat affiche le compte du panneau.
+• Le gestionnaire signale quand il attend votre réponse, et chaque rôle d'une recette reçoit ses instructions.
 • L'utilisation des jetons IA inclut maintenant Antigravity, et chaque compte n'affiche que les outils connectés.
 • Les agents liés peuvent maintenant s'écrire d'eux-mêmes. Reliez deux panneaux d'agents et yMux explique aux deux comment faire ; la limite de tours du lien s'applique toujours.
 • Lancez une discussion depuis n'importe quel terminal : clic droit > Afficher en discussion, puis choisissez Claude, GPT (Codex) ou Antigravity. La vue discussion (expérimentale) s'active dans Paramètres > Vue discussion.
@@ -577,7 +591,9 @@ ReleaseNotes,3,Text,,"What's new in 2.9.1
 • Nouvelle apparence : texte, commandes, tableaux et fichiers modifiés se distinguent facilement, avec des couleurs réglables et un thème clair plus doux.
 • L'application téléphone (avec votre propre yMux-Server) propose aussi la liste des modèles, les sous-agents, les suggestions de commandes et les plans.
 • Corrigé : les choix de certaines questions et approbations de plan ne s'affichaient pas dans la discussion.
-• Mises à jour de sécurité et envoi plus sûr des messages entre agents liés.","الجديد في الإصدار 2.9.1
+• Mises à jour de sécurité et envoi plus sûr des messages entre agents liés.","الجديد في الإصدار 2.9.2
+• يعرض عرض الدردشة الحساب الذي تستخدمه اللوحة، كما في الطرفية.
+• ينبّهك المدير عندما ينتظر إجابتك، وتتلقى أدوار الوصفة تعليماتها تلقائيًا.
 • يشمل استخدام رموز الذكاء الاصطناعي الآن Antigravity، ويعرض كل حساب الأدوات المسجّل دخولها فقط.
 • يمكن للوكلاء المرتبطين الآن تبادل الرسائل من تلقاء أنفسهم. اربط لوحتي وكيلين وسيشرح yMux الطريقة لكليهما، ويبقى حد جولات الرابط ساريًا.
 • ابدأ محادثة من أي طرفية: انقر بالزر الأيمن > عرض كمحادثة، ثم اختر Claude أو GPT (Codex) أو Antigravity. فعّل عرض المحادثة (تجريبي) من الإعدادات > عرض المحادثة.
@@ -587,7 +603,9 @@ ReleaseNotes,3,Text,,"What's new in 2.9.1
 • مظهر جديد: يسهل التمييز بين النص والأوامر والجداول والملفات المتغيرة، مع ألوان قابلة للتعديل وسمة فاتحة أكثر راحة.
 • يتضمن تطبيق الهاتف (مع خادم yMux-Server الخاص بك) الآن أيضًا قائمة النماذج والوكلاء الفرعيين وتلميحات الأوامر والخطط.
 • تم الإصلاح: كانت خيارات بعض الأسئلة والموافقة على الخطط لا تظهر في المحادثة.
-• تحديثات أمنية وتسليم أكثر أمانًا للرسائل بين الوكلاء المرتبطين.","Novidades da versão 2.9.1
+• تحديثات أمنية وتسليم أكثر أمانًا للرسائل بين الوكلاء المرتبطين.","Novidades da versão 2.9.2
+• A visualização de chat mostra a conta usada pelo painel, como no terminal.
+• O gerente avisa quando espera sua resposta, e os papéis de uma receita recebem suas instruções automaticamente.
 • O uso de tokens de IA agora inclui o Antigravity, e cada conta mostra só as ferramentas com login feito.
 • Agentes vinculados agora podem trocar mensagens por conta própria. Ligue dois painéis de agentes e o yMux ensina os dois; o limite de rodadas do link continua valendo.
 • Inicie um chat em qualquer terminal: clique com o botão direito > Mostrar como chat e escolha Claude, GPT (Codex) ou Antigravity. Ative a visualização de chat (experimental) em Configurações > Visualização de chat.
@@ -597,7 +615,9 @@ ReleaseNotes,3,Text,,"What's new in 2.9.1
 • Novo visual: texto, comandos, tabelas e arquivos alterados ficam fáceis de distinguir, com cores ajustáveis e um tema claro mais suave.
 • O app do telefone (com seu próprio yMux-Server) agora também tem a lista de modelos, subagentes, dicas de comandos e planos.
 • Corrigido: algumas perguntas e aprovações de plano não mostravam as opções no chat.
-• Atualizações de segurança e entrega mais segura de mensagens entre agentes vinculados.","Что нового в версии 2.9.1
+• Atualizações de segurança e entrega mais segura de mensagens entre agentes vinculados.","Что нового в версии 2.9.2
+• В режиме чата, как и в терминале, показан аккаунт панели.
+• Менеджер сообщает, когда ждёт вашего ответа, а роли рецепта получают инструкции автоматически.
 • В расходе токенов ИИ теперь есть Antigravity, а для каждого аккаунта показаны только инструменты с выполненным входом.
 • Связанные агенты теперь могут сами писать друг другу. Соедините две панели с агентами, и yMux объяснит обоим, как это делать; лимит раундов связи по-прежнему действует.
 • Начните чат из любого терминала: правый щелчок > «Показать как чат», затем выберите Claude, GPT (Codex) или Antigravity. Вид чата (экспериментальный) включается в разделе «Настройки > Вид чата».
@@ -607,7 +627,9 @@ ReleaseNotes,3,Text,,"What's new in 2.9.1
 • Новый вид: текст, команды, таблицы и изменённые файлы легко различить, цвета можно настроить, а светлая тема стала мягче.
 • В приложении для телефона (с вашим yMux-Server) теперь тоже есть список моделей, субагенты, подсказки команд и планы.
 • Исправлено: в чате не показывались варианты ответа для некоторых вопросов и утверждения плана.
-• Обновления безопасности и более надёжная доставка сообщений между связанными агентами.","2.9.1 sürümündeki yenilikler
+• Обновления безопасности и более надёжная доставка сообщений между связанными агентами.","2.9.2 sürümündeki yenilikler
+• Sohbet görünümü, terminaldeki gibi panelin kullandığı hesabı gösterir.
+• Yönetici yanıtınızı beklediğinde haber verir ve tarifteki roller talimatlarını otomatik alır.
 • Yapay zekâ token kullanımı artık Antigravity'yi de içeriyor ve her hesapta yalnızca oturum açılmış araçlar görünüyor.
 • Bağlı ajanlar artık kendiliğinden birbirine mesaj gönderebilir. İki ajan panelini bağlayın, yMux ikisine de nasıl yapılacağını öğretir; bağlantının tur sınırı geçerliliğini korur.
 • Herhangi bir terminalden sohbet başlatın: sağ tıklayın > Sohbet olarak göster, ardından Claude, GPT (Codex) veya Antigravity seçin. Sohbet görünümünü (deneysel) Ayarlar > Sohbet görünümü bölümünden açın.
@@ -617,7 +639,9 @@ ReleaseNotes,3,Text,,"What's new in 2.9.1
 • Yeni görünüm: metin, komutlar, tablolar ve değişen dosyalar kolayca ayırt edilir; renkler ayarlanabilir, açık tema daha yumuşaktır.
 • Telefon uygulamasında da (kendi yMux-Server'ınızla) artık model listesi, alt ajanlar, komut ipuçları ve planlar var.
 • Düzeltildi: bazı soruların ve plan onaylarının seçenekleri sohbette görünmüyordu.
-• Güvenlik güncellemeleri ve bağlı ajanlar arasında daha güvenli mesaj iletimi.","Neu in Version 2.9.1
+• Güvenlik güncellemeleri ve bağlı ajanlar arasında daha güvenli mesaj iletimi.","Neu in Version 2.9.2
+• Die Chatansicht zeigt wie das Terminal, welches Konto ein Panel verwendet.
+• Der Manager meldet, wenn er auf Ihre Antwort wartet, und Rollen eines Rezepts erhalten ihre Anweisungen automatisch.
 • Die KI-Token-Nutzung umfasst jetzt auch Antigravity, und jedes Konto zeigt nur die angemeldeten Tools.
 • Verknüpfte Agenten können sich jetzt selbstständig Nachrichten schicken. Verbinde zwei Agenten-Panels, und yMux erklärt beiden, wie es geht; das Rundenlimit der Verknüpfung gilt weiterhin.
 • Starten Sie einen Chat aus jedem Terminal: Rechtsklick > Als Chat anzeigen, dann Claude, GPT (Codex) oder Antigravity wählen. Die Chat-Ansicht (experimentell) aktivieren Sie unter Einstellungen > Chat-Ansicht.
@@ -627,7 +651,9 @@ ReleaseNotes,3,Text,,"What's new in 2.9.1
 • Neues Aussehen: Text, Befehle, Tabellen und geänderte Dateien sind leicht zu unterscheiden, mit anpassbaren Farben und einem sanfteren hellen Design.
 • Die Telefon-App (mit Ihrem eigenen yMux-Server) bietet jetzt auch Modellliste, Subagenten, Befehlshinweise und Pläne.
 • Behoben: Bei einigen Fragen und Planfreigaben fehlten die Auswahlmöglichkeiten im Chat.
-• Sicherheitsupdates und sicherere Zustellung von Nachrichten zwischen verknüpften Agenten.","Có gì mới trong 2.9.1
+• Sicherheitsupdates und sicherere Zustellung von Nachrichten zwischen verknüpften Agenten.","Có gì mới trong 2.9.2
+• Chế độ xem trò chuyện hiển thị tài khoản mà bảng đang dùng, giống như terminal.
+• Trình quản lý báo khi đang chờ bạn trả lời, và các vai trò trong công thức tự động nhận chỉ dẫn.
 • Mức dùng token AI nay có cả Antigravity, và mỗi tài khoản chỉ hiển thị các công cụ đã đăng nhập.
 • Các tác nhân được liên kết giờ có thể tự nhắn tin cho nhau. Nối hai bảng tác nhân và yMux sẽ hướng dẫn cả hai; giới hạn số vòng của liên kết vẫn được áp dụng.
 • Bắt đầu trò chuyện từ bất kỳ terminal nào: nhấp chuột phải > Hiển thị dạng trò chuyện, rồi chọn Claude, GPT (Codex) hoặc Antigravity. Bật chế độ trò chuyện (thử nghiệm) trong Cài đặt > Chế độ trò chuyện.

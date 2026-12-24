@@ -39,6 +39,66 @@ it("selects a manager default and addresses all projects or a particular workspa
   view.dispose();
 });
 
+it("shows the waiting banner only after two ticks, and hides it at once", async () => {
+  vi.useFakeTimers();
+  vi.spyOn(managerApi, "chat").mockRejectedValue(new Error("no transcript"));
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  let asking = true;
+  const focusPane = vi.fn(async () => {});
+  const view = new ManagerView({
+    managerAgentId: () => "claude", setManagerAgent: () => {}, managerPaneId: () => "manager",
+    managerPaneStatus: () => "idle", managerWorkspaceId: () => 9, managerNeedsAnswer: () => asking,
+    agentTrackingOn: () => true, workspaces: [], onTreeChange: () => () => {}, focusPane,
+  } as never);
+  view.element.getClientRects = () => [{}] as unknown as DOMRectList;
+  document.body.appendChild(view.element);
+  view.scheduleFit();
+  const banner = view.element.querySelector<HTMLElement>(".manager-view__banner--ask")!;
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(banner.hidden).toBe(true);
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(banner.hidden).toBe(false);
+  banner.querySelector("button")!.click();
+  expect(focusPane).toHaveBeenCalledWith("manager");
+  asking = false;
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(banner.hidden).toBe(true);
+  // A new appearance waits for two ticks again.
+  asking = true;
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(banner.hidden).toBe(true);
+  view.dispose();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+it("a send answered `waiting` starts the banner's two looks, and keeps the text", async () => {
+  vi.useFakeTimers();
+  vi.spyOn(managerApi, "chat").mockRejectedValue(new Error("no transcript"));
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const view = new ManagerView({
+    managerAgentId: () => "claude", setManagerAgent: () => {}, managerPaneId: () => "manager",
+    managerPaneStatus: () => "idle", managerWorkspaceId: () => 9, managerNeedsAnswer: () => true,
+    agentTrackingOn: () => true, workspaces: [], onTreeChange: () => () => {},
+    sendToPane: async () => "waiting",
+  } as never);
+  view.element.getClientRects = () => [{}] as unknown as DOMRectList;
+  document.body.appendChild(view.element);
+  view.scheduleFit();
+  const banner = view.element.querySelector<HTMLElement>(".manager-view__banner--ask")!;
+  const input = view.element.querySelector("textarea")!;
+  input.value = "go";
+  view.element.querySelector<HTMLButtonElement>(".manager-view__send")!.click();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(banner.hidden).toBe(true);
+  expect(input.value).toBe("go");
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(banner.hidden).toBe(false);
+  view.dispose();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
 it("leaves the work folder unchanged on cancel and validates a selection through setRoot", async () => {
   vi.spyOn(managerApi, "getRoot").mockResolvedValue("/old");
   vi.spyOn(managerApi, "pickRoot").mockResolvedValueOnce(null).mockResolvedValueOnce("/new");

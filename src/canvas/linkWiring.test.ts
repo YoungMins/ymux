@@ -697,3 +697,48 @@ describe("a removed link and the names a start showed", () => {
     expect([...(ctl.teacher.taughtBy("A") ?? [])]).toEqual([["tb", "B"]]);
   });
 });
+
+describe("a recipe role's setup ahead of a chain start", () => {
+  it("its acknowledgement is not taken as the chain's first answer", async () => {
+    let answer: LastAnswerReply = { kind: "answer", text: "Understood.\n[ymux-reply: yes]", at_ms: 150, id: "ack", truncated: false };
+    setup(async () => answer);
+    // The queue holds: setup:role:A, then the chain's start prompt.
+    expect(ctl.tryStart("A", "Do the task")).toBe("started");
+    bus.emit({ kind: "tagged-prompt-delivered", paneId: "A", tag: "setup:role:A", sent: true, at: 100 });
+    turnA();
+    expect(ctl.isReading("A")).toBe(true); // the start is held back until the read ends
+    await flush();
+    expect(host.enqueued).toHaveLength(1);
+    expect(ctl.busy("A")).toBe(true);
+    bus.emit({ kind: "tagged-prompt-delivered", paneId: "A", tag: host.enqueued[0][2], sent: true, at: 300 });
+    answer = { kind: "answer", text: "Plan.\n[ymux-reply: yes]", at_ms: 400, id: "2", truncated: false };
+    turnA();
+    await flush();
+    expect(host.enqueued).toHaveLength(2);
+    expect(host.enqueued[1][0]).toBe("B");
+    expect(host.enqueued[1][1]).toContain("Plan.");
+  });
+
+  it("an acknowledgement nobody could read does not swallow the next prompt's answer", async () => {
+    let answer: LastAnswerReply = { kind: "unbound" } as LastAnswerReply;
+    setup(async () => answer);
+    bus.emit({ kind: "tagged-prompt-delivered", paneId: "A", tag: "setup:role:A", sent: true, at: 100 });
+    turnA();
+    for (let i = 0; i < 20 && (i === 0 || ctl.isReading("A")); i++) await flush();
+    expect(ctl.isReading("A")).toBe(false);
+    ctl.prompted("A", 300);
+    answer = { kind: "answer", text: 'Look.\n[ymux-send to="tb"]', at_ms: 400, id: "2", truncated: false };
+    turnA();
+    await flush();
+    expect(host.enqueued.map((e) => e[0])).toEqual(["B"]);
+  });
+
+  it("a role setup that was not sent does not make the teacher forget the link setup", async () => {
+    setup(async () => ANSWER_YES);
+    const notSent = vi.spyOn(ctl.teacher, "notSent");
+    bus.emit({ kind: "tagged-prompt-delivered", paneId: "A", tag: "setup:role:A", sent: false, at: 1 });
+    expect(notSent).not.toHaveBeenCalled();
+    bus.emit({ kind: "tagged-prompt-delivered", paneId: "A", tag: "setup:A", sent: false, at: 2 });
+    expect(notSent).toHaveBeenCalledWith("A");
+  });
+});

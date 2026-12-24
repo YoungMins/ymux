@@ -23,6 +23,7 @@ interface Fake extends ManagerHost {
   dirty: Set<string>;
   split: boolean;
   nextId: number;
+  roleTexts: string[];
 }
 
 function term(writes: string[], rows: string[] = []): HostTerminal {
@@ -54,6 +55,12 @@ function fake(): Fake {
     dirty: new Set(),
     split: false,
     nextId: 0x100,
+    roleTexts: [],
+    queueRoleSetup: (id, text) => {
+      f.calls.push(`role:${id}`);
+      f.roleTexts.push(text);
+      return true;
+    },
     managerPaneId: () => M,
     managerWorkspaceId: () => 9,
     workspaces: () => f.workspaces_,
@@ -362,6 +369,36 @@ describe("handleManagerRequest", () => {
     expect(rounds).toEqual([undefined, 99]);
     expect(h.panels(5).map((p) => p.id)).toEqual(Object.values(r.panels));
     expect(h.calls.filter((c) => c.startsWith("switch"))).toEqual([]);
+  });
+
+  describe("recipe role messages", () => {
+    const apply = async (h: Fake, roles: unknown[], done: string) =>
+      (await handleManagerRequest(
+        h,
+        req("recipe_apply", { recipe: { name: "duo", roles, done }, workspace: 1, project_dir: "/p" }),
+        new ManagerCaps(),
+      )) as { result: string; panels: Record<string, string> };
+    const role = (id: string, instruction: string) => ({ id, agent: "claude", flags: "", cwd: "/p", instruction });
+
+    it("queues each role its message once all panels and links exist", async () => {
+      const h = fake();
+      const r = await apply(h, [role("lead", "Plan."), role("dev", "Build.")], "Green.");
+      expect(h.calls.slice(-2)).toEqual([`role:${r.panels.lead}`, `role:${r.panels.dev}`]);
+      expect(h.roleTexts[0]).toContain('Your role in "duo" is "lead".\nPlan.\nThe work is finished when: Green.');
+      expect(h.roleTexts[1]).toContain('is "dev".\nBuild.');
+    });
+
+    it("sends nothing to a blank role, or when a spawn fails part-way", async () => {
+      const h = fake();
+      const r = await apply(h, [role("lead", ""), role("dev", "Build.")], "");
+      expect(h.calls.filter((c) => c.startsWith("role:"))).toEqual([`role:${r.panels.dev}`]);
+      const broken = fake();
+      const spawn = broken.spawnPanel;
+      let n = 0;
+      broken.spawnPanel = async (q) => (n++ === 0 ? spawn(q) : { err: "failed" });
+      expect((await apply(broken, [role("lead", "Plan."), role("dev", "Build.")], "")).result).toBe("failed");
+      expect(broken.roleTexts).toEqual([]);
+    });
   });
 
   it("an unknown tool is failed", async () => {

@@ -53,6 +53,11 @@ export class ManagerView {
   private readonly banner = el("div", "manager-view__banner");
   private readonly bannerText = el("span", "");
   private readonly trackingBtn = el("button", "manager-view__btn");
+  private readonly askBanner = el("div", "manager-view__banner manager-view__banner--ask");
+  private readonly askText = el("span", "");
+  private readonly askBtn = el("button", "manager-view__btn");
+  /// Poll ticks in a row that saw a dialog on the manager's screen.
+  private askTicks = 0;
   private readonly note = el("div", "manager-view__note");
   private readonly rootLabel = el("label", "manager-view__rootlabel");
   private readonly rootInput = document.createElement("input");
@@ -99,10 +104,14 @@ export class ManagerView {
     this.newBtn.addEventListener("click", () => void this.restartFresh());
     this.stopBtn.addEventListener("click", () => void this.stop());
     this.stopAllBtn.addEventListener("click", () => manager.interruptManager());
-    this.termBtn.addEventListener("click", () => {
+    const showTerminal = (): void => {
       const pane = manager.managerPaneId();
       if (pane) void manager.focusPane(pane);
-    });
+    };
+    this.termBtn.addEventListener("click", showTerminal);
+    this.askBtn.addEventListener("click", showTerminal);
+    this.askBanner.append(this.askText, this.askBtn);
+    this.askBanner.hidden = true;
 
     this.banner.append(this.bannerText, this.trackingBtn);
     this.banner.hidden = true;
@@ -166,6 +175,7 @@ export class ManagerView {
       header,
       buttons,
       this.banner,
+      this.askBanner,
       this.note,
       this.rootLabel,
       rootRow,
@@ -230,8 +240,19 @@ export class ManagerView {
     if (this.disposed || this.timer !== null || !this.visible() || !this.running()) return;
     this.timer = setTimeout(() => {
       this.timer = null;
+      // Ahead of the read: a dialog shows whether or not there is a transcript.
+      this.checkAsk();
       void this.poll().finally(() => this.arm());
     }, POLL_MS);
+  }
+
+  /// Two ticks in a row before the banner shows, so a redraw does not flash it.
+  private checkAsk(): void {
+    const asking = this.running() && this.manager.managerNeedsAnswer();
+    const before = this.askTicks;
+    this.askTicks = asking ? Math.min(2, before + 1) : 0;
+    if (before < 2 && this.askTicks === 2) announce(t("manager.needsAnswer"));
+    this.render();
   }
 
   private async poll(): Promise<void> {
@@ -341,6 +362,12 @@ export class ManagerView {
     } else {
       // Not delivered (agent busy on a prompt, pane gone, write rejected): keep the text.
       this.sendMsg.textContent = t("manager.sendFailed");
+      if (result === "waiting" && this.askTicks === 0) {
+        // The first of the two looks; a whole tick before the second.
+        if (this.timer !== null) clearTimeout(this.timer);
+        this.timer = null;
+        this.askTicks = 1;
+      }
     }
     this.render();
   }
@@ -405,6 +432,8 @@ export class ManagerView {
     this.newBtn.textContent = t("manager.newConversation");
     this.stopAllBtn.textContent = t("manager.stopAll");
     this.termBtn.textContent = t("manager.showTerminal");
+    this.askBtn.textContent = t("manager.showTerminal");
+    this.askText.textContent = t("manager.needsAnswer");
     this.bannerText.textContent = t("manager.trackingOff");
     this.trackingBtn.textContent = t("manager.turnOnTrackingHooks");
     this.trackingBtn.title = t("manager.trackingTip");
@@ -433,6 +462,9 @@ export class ManagerView {
     const run = managerRunState();
     this.startBtn.disabled = run.state === "starting" || this.root === "";
     this.banner.hidden = this.manager.agentTrackingOn();
+    // Gone at once; showing is `checkAsk`'s.
+    if (this.askTicks > 0 && !(running && this.manager.managerNeedsAnswer())) this.askTicks = 0;
+    this.askBanner.hidden = this.askTicks < 2;
     const failedMsg =
       run.state !== "failed"
         ? ""

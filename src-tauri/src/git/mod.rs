@@ -196,6 +196,16 @@ fn run_git_out(args: &[&str], out: std::io::Result<std::process::Output>) -> Ymu
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+/// A git yes/no question: exit 0 is `true`, 1 is `false`. Anything else (128,
+/// a timeout, no git) is an error, never an answer.
+fn git_answer(cwd: &Path, args: &[&str]) -> YmuxResult<bool> {
+    let out = git_command(cwd).args(args).output_timeout();
+    if matches!(&out, Ok(o) if o.status.code() == Some(1)) {
+        return Ok(false);
+    }
+    run_git_out(args, out).map(|_| true)
+}
+
 /// Whether `cwd` is inside a git working tree.
 pub fn is_git_repo(cwd: &Path) -> bool {
     git_command(cwd)
@@ -758,12 +768,8 @@ pub const MAX_LOG_LIMIT: u32 = 2000;
 ///
 /// `git log` fails outright in a fresh `git init`, which is a normal state
 /// and not an error the pane should show.
-fn has_commits(cwd: &Path) -> bool {
-    git_command(cwd)
-        .args(["rev-parse", "--quiet", "--verify", "HEAD"])
-        .output_timeout()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
+fn has_commits(cwd: &Path) -> YmuxResult<bool> {
+    git_answer(cwd, &["rev-parse", "--quiet", "--verify", "HEAD"])
 }
 
 /// Commits reachable from any ref, newest first.
@@ -773,7 +779,7 @@ pub fn log(cwd: &Path, limit: u32, skip: u32) -> YmuxResult<Vec<CommitInfo>> {
     if !is_git_repo(cwd) {
         return Err(YmuxError::NotARepo(cwd.to_string_lossy().into_owned()));
     }
-    if !has_commits(cwd) {
+    if !has_commits(cwd)? {
         return Ok(Vec::new());
     }
     let max = format!("--max-count={}", limit.clamp(1, MAX_LOG_LIMIT));
@@ -914,12 +920,9 @@ pub fn parse_status_z(out: &str) -> Vec<StatusEntry> {
 }
 
 /// Is HEAD detached? An unborn branch (fresh `git init`) is not.
-fn head_detached(cwd: &Path) -> bool {
-    git_command(cwd)
-        .args(["symbolic-ref", "-q", "HEAD"])
-        .output_timeout()
-        .map(|o| !o.status.success())
-        .unwrap_or(false)
+fn head_detached(cwd: &Path) -> YmuxResult<bool> {
+    // Exit 0: HEAD names a branch. 1: it does not.
+    git_answer(cwd, &["symbolic-ref", "-q", "HEAD"]).map(|on_branch| !on_branch)
 }
 
 /// See [`WorkStatus`]. `include_ignored` adds one more `git status` call.
@@ -952,7 +955,9 @@ pub fn work_status(cwd: &Path, include_ignored: bool) -> YmuxResult<WorkStatus> 
             .map(|e| e.path)
             .collect();
     }
-    if has_commits(cwd) && head_detached(cwd) {
+    // HEAD first: a broken branch ref makes it fail, where `has_commits`
+    // would answer "no" and hide that.
+    if head_detached(cwd)? && has_commits(cwd)? {
         status.detached = true;
         let max = format!("--max-count={}", MAX_ORPHANS + 1);
         let fmt = format!("--format={LOG_FORMAT}");
@@ -1512,7 +1517,7 @@ fn empty_tree(cwd: &Path) -> YmuxResult<String> {
 pub fn resolve_base(cwd: &Path, base: &str) -> YmuxResult<String> {
     let base = base.trim();
     if base.is_empty() {
-        if !has_commits(cwd) {
+        if !has_commits(cwd)? {
             return empty_tree(cwd);
         }
         return Ok(run_git(cwd, &["rev-parse", "--verify", "HEAD"])?
@@ -2695,6 +2700,52 @@ branch refs/heads/lockedish
         worktree_remove(&wt_path, false).expect("cleanup");
         cleanup_dir(&repo);
         cleanup_dir(&wt);
+    }
+
+    /// The yes/no checks behind the warnings: each real state gives its
+    /// answer, and a git that fails (exit 128) is an error, never a "no".
+    #[test]
+    fn head_checks_answer_or_fail() {
+        if !git_available() {
+            return;
+        }
+        let repo = init_test_repo("head_checks");
+        assert!(has_commits(&repo).unwrap());
+        assert!(!head_detached(&repo).unwrap());
+
+        let head = std::fs::read_to_string(repo.join(".git/HEAD")).unwrap();
+        let tip = repo
+            .join(".git")
+            .join(head.trim().trim_start_matches("ref: "));
+        let sha = std::fs::read_to_string(&tip).unwrap();
+        std::fs::write(&tip, "garbage\n").unwrap();
+        assert!(work_status(&repo, false).is_err());
+        std::fs::write(&tip, sha).unwrap();
+
+        git_ok(&repo, &["checkout", "-q", "--detach"]);
+        assert!(head_detached(&repo).unwrap());
+
+        git_ok(&repo, &["checkout", "-q", "--orphan", "unborn"]);
+        assert!(!has_commits(&repo).unwrap());
+        assert!(!head_detached(&repo).unwrap());
+
+        std::fs::write(repo.join(".git/config"), "[broken\n").unwrap();
+        assert!(has_commits(&repo).is_err());
+        assert!(head_detached(&repo).is_err());
+        cleanup_dir(&repo);
+    }
+
+    #[test]
+    fn a_fresh_repository_has_an_empty_log() {
+        if !git_available() {
+            return;
+        }
+        let repo = init_test_repo("fresh_log");
+        git_ok(&repo, &["init", "-q", "fresh"]);
+        let fresh = repo.join("fresh");
+        assert!(log(&fresh, 10, 0).unwrap().is_empty());
+        assert!(!work_status(&fresh, false).unwrap().detached);
+        cleanup_dir(&repo);
     }
 
     /// What the confirmations are built from: the changes a checkout carries
