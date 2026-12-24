@@ -2,6 +2,7 @@ use super::{
     aggregate::{aggregate, FileView},
     disk::Budget,
     index::{Index, RootSpec},
+    login,
     model::{ProviderUsage, TokenSnapshot, TokenTotals},
     retired::static_provider,
 };
@@ -42,7 +43,11 @@ pub struct ScanRoot {
 /// first, so it owns a directory it shares with a profile).
 pub fn scan_roots(dirs: &[(String, AgentDirs)]) -> Vec<ScanRoot> {
     let mut roots = Vec::new();
-    for (provider, agent) in [("claude", AgentKind::Claude), ("codex", AgentKind::Codex)] {
+    for (provider, agent) in [
+        ("claude", AgentKind::Claude),
+        ("codex", AgentKind::Codex),
+        ("agy", AgentKind::Agy),
+    ] {
         let pairs = dirs
             .iter()
             .map(|(owner, d)| (owner.clone(), d.for_agent(agent).to_owned()));
@@ -124,13 +129,13 @@ pub(super) fn specs_of(roots: &[ScanRoot]) -> Vec<RootSpec> {
             provider: scan.provider,
             owner: scan.owner.clone(),
             dir: scan.dir.clone(),
-            folders: if scan.provider == "claude" {
-                vec![scan.dir.join("projects")]
-            } else {
-                vec![
+            folders: match scan.provider {
+                "claude" => vec![scan.dir.join("projects")],
+                "agy" => vec![scan.dir.join("brain")],
+                _ => vec![
                     scan.dir.join("sessions"),
                     scan.dir.join("archived_sessions"),
-                ]
+                ],
             },
         })
         .collect()
@@ -178,11 +183,6 @@ pub(super) fn collect_with(
     let mut views = Vec::new();
     for scan in roots {
         let id = scan.provider;
-        let auth = if id == "claude" {
-            ".credentials.json"
-        } else {
-            "auth.json"
-        };
         let account = accounts
             .iter()
             .position(|a| *a == scan.owner)
@@ -195,11 +195,7 @@ pub(super) fn collect_with(
             id,
             account: scan.owner.clone(),
             also: scan.also.clone(),
-            auth_status: if scan.dir.join(auth).is_file() {
-                "credentials_present"
-            } else {
-                "not_detected"
-            },
+            auth_status: login::status(id, &scan.dir),
             five_hour: TokenTotals::default(),
             seven_day: TokenTotals::default(),
             all_time: TokenTotals::default(),

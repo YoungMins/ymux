@@ -245,6 +245,7 @@ pub(super) fn static_provider(name: &str) -> Option<&'static str> {
     match name {
         "claude" => Some("claude"),
         "codex" => Some("codex"),
+        "agy" => Some("agy"),
         _ => None,
     }
 }
@@ -317,7 +318,7 @@ impl Retired {
     /// Every checkpoint and message of `summary` is already counted here at
     /// least as large as it is: deleting the summary's shard loses nothing.
     pub fn covers(&self, summary: &FileSummary) -> bool {
-        if summary.is_claude() {
+        if summary.is_keyed() {
             summary
                 .events
                 .iter()
@@ -457,8 +458,9 @@ impl Retired {
         }
     }
 
-    /// Add `tokens` (the increase over the recorded value) to key `k`.
-    fn raise_claude(&mut self, k: u64, tokens: TokenTotals, now: u64) -> bool {
+    /// Add `tokens` (the increase over the recorded value) to key `k`, of a
+    /// keyed `provider` (Claude or agy; their keys cannot collide).
+    fn raise_claude(&mut self, k: u64, tokens: TokenTotals, provider: &str, now: u64) -> bool {
         let Some(rec) = self.claude.get(&k).copied() else {
             return false;
         };
@@ -477,7 +479,7 @@ impl Retired {
                 at: rec.at,
                 tokens: diff,
                 account,
-                provider: "claude".into(),
+                provider: provider.to_owned(),
                 model,
                 project,
             },
@@ -489,7 +491,7 @@ impl Retired {
     fn retire_claude(&mut self, cands: &[Candidate], now: u64) {
         let wanted: HashSet<u64> = cands
             .iter()
-            .filter(|c| c.pending && c.summary.is_claude())
+            .filter(|c| c.pending && c.summary.is_keyed())
             .flat_map(|c| c.summary.events.iter().map(|e| e.k))
             .collect();
         if wanted.is_empty() {
@@ -499,7 +501,7 @@ impl Retired {
         // first listed wins a tie. Live and retiring copies compete alike.
         let mut best: HashMap<u64, (u64, usize, usize)> = HashMap::new();
         for (ci, cand) in cands.iter().enumerate() {
-            if !cand.summary.is_claude() {
+            if !cand.summary.is_keyed() {
                 continue;
             }
             for (ei, e) in cand.summary.events.iter().enumerate() {
@@ -520,7 +522,7 @@ impl Retired {
             let cand = &cands[ci];
             let e = &cand.summary.events[ei];
             if self.claude.contains_key(&k) {
-                self.raise_claude(k, e.tokens(), now);
+                self.raise_claude(k, e.tokens(), &cand.summary.provider, now);
             } else {
                 let s = cand.summary;
                 let ctx = self.ctx_id(
@@ -552,7 +554,7 @@ impl Retired {
     ) -> bool {
         let mut changed = false;
         for file in files {
-            if !file.is_claude() {
+            if !file.is_keyed() {
                 continue;
             }
             for e in &file.events {
@@ -561,7 +563,7 @@ impl Retired {
                     .get(&e.k)
                     .is_some_and(|rec| e.t > rec.tokens.total)
                 {
-                    changed |= self.raise_claude(e.k, e.tokens(), now);
+                    changed |= self.raise_claude(e.k, e.tokens(), &file.provider, now);
                 }
             }
         }
@@ -571,7 +573,7 @@ impl Retired {
     fn retire_codex(&mut self, cands: &[Candidate], now: u64) {
         let touched: HashSet<&str> = cands
             .iter()
-            .filter(|c| c.pending && !c.summary.is_claude())
+            .filter(|c| c.pending && !c.summary.is_keyed())
             .flat_map(|c| {
                 c.summary
                     .events
@@ -587,7 +589,7 @@ impl Retired {
         // behind a checkpoint that is still in a live file.
         let mut streams: BTreeMap<&str, Vec<(usize, usize)>> = BTreeMap::new();
         for (ci, cand) in cands.iter().enumerate() {
-            if cand.summary.is_claude() {
+            if cand.summary.is_keyed() {
                 continue;
             }
             for (ei, e) in cand.summary.events.iter().enumerate() {

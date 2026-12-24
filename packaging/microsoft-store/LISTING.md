@@ -83,7 +83,8 @@ yMux has no accounts, no analytics and no telemetry. Your layouts, scrollback an
 yMux is free and open source: https://github.com/YoungMins/ymux
 
 ### What's new in this version (≤1,500)
-What's new in 2.9.0
+What's new in 2.9.1
+- AI token usage now includes Antigravity, and each account shows only the tools signed in to it.
 - Linked agents can now message each other on their own. Draw a link between two agent panels and yMux teaches both how; the link's round limit still applies.
 - Start a chat from any terminal: right-click > Show as chat, then pick Claude, GPT (Codex) or Antigravity. Turn the chat view on in Settings > Chat view (experimental).
 - Choose the model and drag a slider for reasoning effort, right in the chat. The current model is always shown.
@@ -92,6 +93,7 @@ What's new in 2.9.0
 - New look: text, commands, tables and changed files are easy to tell apart, with adjustable colors and a softer light theme.
 - The phone app (with your own yMux-Server) now has the model list, subagents, command hints and plans too.
 - Fixed: some questions and plan approvals did not show their choices in the chat.
+- Security updates, and safer delivery of messages between linked agents.
 
 ### Product features (≤20개, 각 ≤200자)
 1. Split terminals horizontally and vertically into layouts that are saved automatically
@@ -170,7 +172,8 @@ yMux에는 계정, 분석 도구, 텔레메트리가 없습니다. 레이아웃,
 yMux는 무료 오픈 소스입니다: https://github.com/YoungMins/ymux
 
 ### 이 버전의 새로운 기능
-2.9.0의 새로운 기능
+2.9.1의 새로운 기능
+- AI 토큰 사용량에 Antigravity가 추가되었고, 계정마다 로그인된 도구만 표시됩니다.
 - 연결된 에이전트끼리 스스로 메시지를 주고받을 수 있습니다. 두 에이전트 패널을 연결하면 yMux가 양쪽에 방법을 알려 주며, 링크의 왕복 제한은 그대로 적용됩니다.
 - 어느 터미널에서나 오른쪽 클릭 > 채팅으로 보기에서 Claude, GPT(Codex), Antigravity를 골라 채팅을 시작할 수 있습니다. 채팅 화면(실험 기능)은 설정 > 채팅 화면에서 켭니다.
 - 채팅에서 바로 모델을 고르고 슬라이더로 추론 강도를 바꿀 수 있습니다. 현재 모델이 항상 표시됩니다.
@@ -179,6 +182,7 @@ yMux는 무료 오픈 소스입니다: https://github.com/YoungMins/ymux
 - 새 디자인: 글, 명령어, 표, 변경된 파일이 쉽게 구분되고, 색을 조정할 수 있으며, 라이트 테마가 더 편안해졌습니다.
 - 폰 앱(직접 운영하는 yMux-Server 필요)에서도 모델 선택, 서브에이전트, 명령어 힌트, 계획을 볼 수 있습니다.
 - 일부 질문과 계획 승인에서 선택지가 채팅에 나오지 않던 문제를 고쳤습니다.
+- 보안 업데이트를 적용하고, 연결된 에이전트 사이의 메시지 전달을 더 안전하게 했습니다.
 
 ### 제품 기능
 1. 터미널을 가로·세로로 나누고 레이아웃을 자동 저장

@@ -18,6 +18,7 @@
 .usage-auth { display:block; font-size: var(--fs-sm); color:var(--fg-muted); margin-bottom: var(--sp-1); }
 .usage-local-tokens { display:block; padding-top: var(--sp-1); margin-top: var(--sp-1); border-top:1px solid var(--border); font-size: var(--fs-sm); color:var(--fg-muted); font-variant-numeric:tabular-nums; }
 .usage-meters { display:grid; gap: var(--sp-1); }
+.usage-quota-group { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size: var(--fs-sm); font-weight:500; color:var(--fg-muted); }
 .usage-meter-row { display:grid; grid-template-columns:minmax(48px,auto) minmax(20px,1fr) minmax(34px,auto) minmax(36px,auto); gap:6px; align-items:center; font-size: var(--fs-md); }
 .usage-meter-row > span:first-child { font-size: var(--fs-sm); color:var(--fg-muted); }
 .usage-meter-row > span:nth-child(3) { text-align:right; color:var(--fg); font-variant-numeric:tabular-nums; }

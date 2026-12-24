@@ -17,6 +17,9 @@ export function peersLine(peers: readonly string[]): string {
 }
 const peersTail = (peers: readonly string[]): string => (peers.length > 0 ? "\n" + peersLine(peers) : "");
 
+/** A peer's text must not close the wrapper or pass for a ymux or owner line. */
+const defang = (body: string): string => body.replace(/\[(?=\s*\/?\s*ymux-)/gi, "(");
+
 const oneLine = (s: string): string => s.replace(/"/g, "'").replace(/[\r\n]+/g, " ").trim();
 
 export function wrapDelivery(m: {
@@ -29,7 +32,7 @@ export function wrapDelivery(m: {
 }): string {
   const ins = oneLine(m.instruction ?? "");
   const insLine = ins ? `Instruction for this link: ${ins}\n` : "";
-  return `[ymux-msg from="${oneLine(m.sourceTitle)}" round=${m.round} link=${m.linkId}]\n${m.body}\n[/ymux-msg]\n${insLine}${RULES_BLOCK}${peersTail(m.peers ?? [])}`;
+  return `[ymux-msg from="${oneLine(m.sourceTitle)}" round=${m.round} link=${m.linkId}]\n${defang(m.body)}\n[/ymux-msg]\n${insLine}${RULES_BLOCK}${peersTail(m.peers ?? [])}`;
 }
 
 export function withRules(prompt: string, peers: readonly string[] = []): string {

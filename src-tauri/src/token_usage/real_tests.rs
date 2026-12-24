@@ -1330,7 +1330,9 @@ fn real_setup() -> (PathBuf, Vec<ScanRoot>) {
         |k| std::env::var(k).ok(),
         dirs::home_dir().as_deref(),
     );
-    let roots = super::scan_roots(&dirs);
+    // These gates are about deleting Claude and Codex transcripts only.
+    let mut roots = super::scan_roots(&dirs);
+    roots.retain(|r| r.provider != "agy");
     println!("index dir: {}", dir.display());
     for r in &roots {
         println!("root {} [{}]: {}", r.provider, r.owner, r.dir.display());

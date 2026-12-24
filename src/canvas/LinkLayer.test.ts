@@ -138,7 +138,7 @@ describe("LinkLayer", () => {
       const manager: WorkspaceManager = Object.assign(Object.create(WorkspaceManager.prototype), {
         config: { workspaces: [ws] }, linkListeners: new Set(), persistDebounced: vi.fn(),
         linkCtl: {
-          dropHeld: (id: string) => calls.push(`drop ${id}`),
+          dropLink: (id: string) => calls.push(`drop ${id}`),
           endChainOf: () => calls.push("end"),
           teacher: { unlinked: () => {} },
         },

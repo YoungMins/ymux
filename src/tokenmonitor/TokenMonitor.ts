@@ -3,7 +3,7 @@ import { t, getLang, onLangChange } from "../i18n/i18n";
 import type { Pane } from "../layout/Pane";
 import type { Uuid } from "../types";
 import { getAccounts, normalizeColor, ACCOUNT_NONE } from "../accounts/accountModel";
-import { aggregateUsage, indexingPercent, pollIntervalMs, sumTotals, dailyTotals, groupProvidersByAccount, heatmapGrid, remainingQuota, usageNotices, type HourBucket, type ProviderUsage, type TokenUsage, type UsageWindow, type UsageGroup, type TokenTotals } from "./model";
+import { aggregateUsage, indexingPercent, pollIntervalMs, sumTotals, dailyTotals, groupProvidersByAccount, heatmapGrid, remainingQuota, usageNotices, providerLabel, visibleProviders, staleAfterSeconds, tightestQuota, type HourBucket, type ProviderUsage, type TokenUsage, type UsageWindow, type UsageGroup, type TokenTotals } from "./model";
 import "./tokenmonitor.css";
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = "", cls = ""): HTMLElementTagNameMap[K] {
@@ -37,7 +37,9 @@ function heatWeeks(width: number): number {
 function heatmap(hourly: readonly HourBucket[], weeks: number): HTMLElement {
   const lang = getLang();
   const columns = heatmapGrid(dailyTotals(hourly, null), new Date(), weeks);
-  const providers = (["claude", "codex"] as const).map(id => [id === "claude" ? "Claude Code" : "Codex", dailyTotals(hourly, id)] as const).filter(([, days]) => days.size > 0);
+  const order = ["claude", "codex", "agy"];
+  const rank = (id: string): number => order.includes(id) ? order.indexOf(id) : order.length;
+  const providers = [...new Set(hourly.map(bucket => bucket.provider))].sort((a, b) => rank(a) - rank(b)).map(id => [providerLabel(id), dailyTotals(hourly, id)] as const);
   const dateFormat = new Intl.DateTimeFormat(lang, { dateStyle: "medium" });
   const monthFormat = new Intl.DateTimeFormat(lang, { month: "short" });
   const weekdayFormat = new Intl.DateTimeFormat(lang, { weekday: "narrow" });
@@ -201,36 +203,44 @@ export class TokenMonitorPane implements Pane {
     const displayed = (remaining: number | null): number | null => remaining === null ? null : this.display === "used" ? 100 - remaining : remaining;
       const card = el("article", "", "usage-card");
       const heading = el("div", "", "usage-provider-heading");
-      const name = el("span", provider.id === "claude" ? "Claude Code" : "Codex"); name.title = t(`usage.${provider.auth_status}`);
-      const selected = provider.quotas.find(item => item.window_minutes === (this.period === "seven_day" ? 10080 : 300));
+      const name = el("span", providerLabel(provider.id)); name.title = t(`usage.${provider.auth_status}`);
+      const groups = [...new Set(provider.quotas.flatMap(item => item.group ? [item.group] : []))];
+      const staleAfter = staleAfterSeconds(provider.id);
+      const minutesShown = this.period === "seven_day" ? 10080 : 300;
+      const selected = groups.length > 0 ? tightestQuota(provider.quotas, minutesShown, now) : provider.quotas.find(item => item.window_minutes === minutesShown);
       const remaining = displayed(remainingQuota(selected, now));
       const failed = this.refreshFailed || provider.warnings.some(warning => warning.startsWith("quota_"));
-      const stale = failed || (selected !== undefined && (remaining === null || now - selected.observed_at > 120));
-      const total = el("strong", remaining === null ? "—" : `${remaining.toFixed(0)}%`); total.title = `${quotaLabel}${stale ? ` · ${t("usage.stale")}` : ""}`;
+      const stale = failed || (selected !== undefined && (remaining === null || now - selected.observed_at > staleAfter));
+      const total = el("strong", remaining === null ? "—" : `${remaining.toFixed(0)}%`); total.title = `${selected?.group ? `${selected.group} · ` : ""}${quotaLabel}${stale ? ` · ${t("usage.stale")}` : ""}`;
       if (stale) total.classList.add("usage-stale");
       heading.append(name, total); card.append(heading);
       const observed = provider.quotas.reduce((latest, quota) => Math.max(latest, quota.observed_at), 0);
       total.title += `\n${t("usage.observed")}: ${observed ? new Date(observed * 1000).toLocaleTimeString() : "—"}`;
       if (provider.auth_status !== "credentials_present") card.append(el("span", t(`usage.${provider.auth_status}`), "usage-auth"));
       const meters = el("div", "", "usage-meters");
-      for (const [minutes, key] of [[300, "cycle_five_hour"], [10080, "cycle_week"]] as const) {
-        const quota = provider.quotas.find(item => item.window_minutes === minutes);
-        const row = el("div", "", "usage-meter-row"); const label = el("span", t(`usage.${key}`));
-        const available = displayed(remainingQuota(quota, now));
-        const percent = el("span", available === null ? "—" : `${available.toFixed(0)}%`);
-        const fill = el("div", "", "usage-meter-fill"); const meter = el("div", "", "usage-meter"); meter.append(fill);
-        meter.setAttribute("role", "progressbar"); meter.setAttribute("aria-valuemin", "0"); meter.setAttribute("aria-valuemax", "100");
-        if (available === null) meter.style.visibility = "hidden";
-        const left = available === null ? null : this.display === "used" ? 100 - available : available;
-        fill.style.width = `${available ?? 0}%`; meter.setAttribute("aria-valuenow", String(available ?? 0));
-        if (left !== null) fill.dataset.level = left <= 10 ? "critical" : left <= 25 ? "warn" : "ok";
-        if (quota) {
-          const stale = failed || available === null || now - quota.observed_at > 120;
-          if (stale) { if (available !== null) percent.textContent += " *"; row.classList.add("usage-stale"); }
-          row.title = `${quotaLabel}: ${available === null ? "—" : `${available.toFixed(1)}%`}\n${t("usage.observed")}: ${new Date(quota.observed_at * 1000).toLocaleString()}${quota.resets_at === null ? "" : `\n${t("usage.resets")}: ${new Date(quota.resets_at * 1000).toLocaleString()}`}${stale ? `\n${t("usage.stale")}` : ""}`;
-        } else { row.title = `${quotaLabel}: —`; }
-        meter.setAttribute("aria-label", `${quotaLabel} ${t(`usage.${key}`)} ${percent.textContent}`);
-        row.append(label, meter, percent, resetInfo(quota?.resets_at, now, t(`usage.${key}`))); meters.append(row);
+      for (const group of groups.length > 0 ? groups : [undefined]) {
+        if (group) { const heading = el("div", group, "usage-quota-group"); heading.title = group; meters.append(heading); }
+        for (const [minutes, key] of [[300, "cycle_five_hour"], [10080, "cycle_week"]] as const) {
+          const quota = provider.quotas.find(item => item.window_minutes === minutes && (!group || item.group === group));
+          if (group && !quota) continue;
+          const cycle = group ? `${group} · ${t(`usage.${key}`)}` : t(`usage.${key}`);
+          const row = el("div", "", "usage-meter-row"); const label = el("span", t(`usage.${key}`));
+          const available = displayed(remainingQuota(quota, now));
+          const percent = el("span", available === null ? "—" : `${available.toFixed(0)}%`);
+          const fill = el("div", "", "usage-meter-fill"); const meter = el("div", "", "usage-meter"); meter.append(fill);
+          meter.setAttribute("role", "progressbar"); meter.setAttribute("aria-valuemin", "0"); meter.setAttribute("aria-valuemax", "100");
+          if (available === null) meter.style.visibility = "hidden";
+          const left = available === null ? null : this.display === "used" ? 100 - available : available;
+          fill.style.width = `${available ?? 0}%`; meter.setAttribute("aria-valuenow", String(available ?? 0));
+          if (left !== null) fill.dataset.level = left <= 10 ? "critical" : left <= 25 ? "warn" : "ok";
+          if (quota) {
+            const stale = failed || available === null || now - quota.observed_at > staleAfter;
+            if (stale) { if (available !== null) percent.textContent += " *"; row.classList.add("usage-stale"); }
+            row.title = `${quotaLabel}: ${available === null ? "—" : `${available.toFixed(1)}%`}\n${t("usage.observed")}: ${new Date(quota.observed_at * 1000).toLocaleString()}${quota.resets_at === null ? "" : `\n${t("usage.resets")}: ${new Date(quota.resets_at * 1000).toLocaleString()}`}${stale ? `\n${t("usage.stale")}` : ""}`;
+          } else { row.title = `${quotaLabel}: —`; }
+          meter.setAttribute("aria-label", `${quotaLabel} ${cycle} ${percent.textContent}`);
+          row.append(label, meter, percent, resetInfo(quota?.resets_at, now, cycle)); meters.append(row);
+        }
       }
       card.append(meters);
       const local = el("span", `${t("usage.local_tokens")}: ${compact(provider[this.period].total)}`, "usage-local-tokens");
@@ -260,13 +270,14 @@ export class TokenMonitorPane implements Pane {
     this.renderState(); this.content.replaceChildren(); if (!this.data) return;
     const cards = el("div", "", "usage-cards");
     const now = Date.now() / 1000;
-    const groups = groupProvidersByAccount(this.data.providers);
+    const shown = visibleProviders(this.data.providers);
+    const groups = groupProvidersByAccount(shown);
     for (const group of groups) {
-      // One account renders exactly as before; headings appear once there is more than one.
-      if (groups.length > 1) cards.append(this.accountHeading(group.account, group.also));
+      // One account renders exactly as before; headings appear once there is more than one, or when the only one left is not the default.
+      if (groups.length > 1 || group.account !== "") cards.append(this.accountHeading(group.account, group.also));
       for (const provider of group.providers) cards.append(this.providerCard(provider, now));
     }
-    this.content.append(cards);
+    this.content.append(shown.length > 0 ? cards : el("p", t("usage.no_signed_in"), "usage-empty"));
     const indexing = indexingPercent(this.data);
     if (indexing !== null) {
       const note = el("div", `${t("usage.indexing")} ${indexing}%`, "usage-indexing");
@@ -297,7 +308,7 @@ ${t("usage.indexing_tip")}` : "");
     const body = el("tbody");
     for (const row of rows) {
       const tr = el("tr");
-      const label = this.group === "provider" ? (row.label === "claude" ? "Claude Code" : "Codex") : this.group === "account" ? this.accountLabel(row.label) : row.label;
+      const label = this.group === "provider" ? providerLabel(row.label) : this.group === "account" ? this.accountLabel(row.label) : row.label;
       const cell = el("td", label === "unknown" && this.group !== "account" ? t("usage.unknown") : label); cell.title = label;
       if (this.group === "account") {
         const dot = el("span", "", "account-badge__dot"); const color = normalizeColor(getAccounts().find(p => p.id === row.label)?.color ?? "");
@@ -307,10 +318,10 @@ ${t("usage.indexing_tip")}` : "");
       const total = el("td", compact(row.tokens.total)); total.title = breakdown(row.tokens); tr.append(cell, total); body.append(tr);
     }
     table.append(body); this.content.append(rows.length ? table : el("p", t("usage.empty"), "usage-empty"));
-    const details = el("details", "", "usage-details"); details.append(el("summary", this.data.warnings.length || this.data.providers.some(p => p.warnings.length) ? "⚠ ⓘ" : "ⓘ")); details.querySelector("summary")?.setAttribute("aria-label", t("usage.limitations"));
+    const details = el("details", "", "usage-details"); details.append(el("summary", this.data.warnings.length || shown.some(p => p.warnings.length) ? "⚠ ⓘ" : "ⓘ")); details.querySelector("summary")?.setAttribute("aria-label", t("usage.limitations"));
     details.append(el("p", t("usage.limitations")), el("p", t("usage.history")));
     const notices = new Set(this.data.warnings);
-    for (const provider of this.data.providers) for (const warning of provider.warnings) notices.add(`${provider.id}_${warning}`);
+    for (const provider of shown) for (const warning of provider.warnings) notices.add(`${provider.id}_${warning}`);
     for (const warning of notices) details.append(el("p", t(`usage.${warning}`)));
     this.content.append(details);
     // Measured again now that everything is in: a scrollbar that appeared

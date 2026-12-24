@@ -6,6 +6,7 @@ use sha2::{Digest, Sha256};
 #[cfg(test)]
 use super::quota_cache::{Cached, REFRESH};
 use super::{
+    login::parse_claude_credentials as parse_credentials,
     model::Quota,
     quota_cache::{http_client, read_bounded, round, Identity, KeyedCache, Unavailable},
     TokenSnapshot,
@@ -14,18 +15,6 @@ use super::{
 #[cfg(target_os = "macos")]
 const MAX_BYTES: u64 = 1024 * 1024;
 static CACHE: OnceLock<KeyedCache> = OnceLock::new();
-
-#[derive(Deserialize)]
-struct Credentials {
-    #[serde(rename = "claudeAiOauth")]
-    oauth: Option<OAuth>,
-}
-
-#[derive(Deserialize)]
-struct OAuth {
-    #[serde(rename = "accessToken")]
-    access_token: String,
-}
 
 #[derive(Deserialize)]
 struct Usage {
@@ -43,6 +32,7 @@ struct Window {
 pub fn enrich(snapshot: &mut TokenSnapshot, manual: bool) {
     enrich_claude(snapshot, manual);
     super::codex_quota::enrich(snapshot, manual);
+    super::agy_quota::enrich(snapshot, manual);
 }
 
 fn enrich_claude(snapshot: &mut TokenSnapshot, manual: bool) {
@@ -53,6 +43,7 @@ fn enrich_claude(snapshot: &mut TokenSnapshot, manual: bool) {
     for provider in snapshot.providers.iter_mut().filter(|p| p.id == "claude") {
         let Some(token) = credentials_in(&provider.dir, provider.claude_env.as_deref()) else {
             provider.quotas.clear();
+            provider.auth_status = "not_detected";
             identities.push(None);
             continue;
         };
@@ -122,18 +113,6 @@ fn security_lookup(_service: &str) -> Option<Vec<u8>> {
     None
 }
 
-fn parse_credentials(bytes: &[u8]) -> Option<String> {
-    let token = serde_json::from_slice::<Credentials>(bytes)
-        .ok()?
-        .oauth?
-        .access_token;
-    if token.trim().is_empty() {
-        None
-    } else {
-        Some(token)
-    }
-}
-
 fn fetch(token: &str) -> Result<Vec<Quota>, Unavailable> {
     let client = http_client()?;
     let response = client
@@ -172,6 +151,7 @@ fn parse_usage(bytes: &[u8], now: u64) -> Result<Vec<Quota>, Unavailable> {
             used_percent: window.utilization,
             resets_at,
             observed_at: now,
+            group: String::new(),
         });
     }
     if quotas.is_empty() {
@@ -207,15 +187,6 @@ mod tests {
     }
 
     #[test]
-    fn credentials_require_nonempty_oauth_token() {
-        assert!(parse_credentials(br#"{"claudeAiOauth":{"accessToken":" "}}"#).is_none());
-        assert_eq!(
-            parse_credentials(br#"{"claudeAiOauth":{"accessToken":"example"}}"#).as_deref(),
-            Some("example")
-        );
-    }
-
-    #[test]
     fn reads_reject_oversized_payloads() {
         assert!(read_bounded(std::io::repeat(0)).is_err());
     }
@@ -231,6 +202,7 @@ mod tests {
                     used_percent: 20.0,
                     resets_at: None,
                     observed_at: 42,
+                    group: String::new(),
                 }]),
             )
         };

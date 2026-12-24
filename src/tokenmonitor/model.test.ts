@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { aggregateUsage, indexingPercent, pollIntervalMs, sumTotals, dailyTotals, groupProvidersByAccount, heatmapGrid, usageNotices, type ProviderUsage, type TokenUsage, type UsageRow } from "./model";
+import { tightestQuota, aggregateUsage, indexingPercent, pollIntervalMs, sumTotals, dailyTotals, groupProvidersByAccount, heatmapGrid, usageNotices, providerLabel, visibleProviders, type ProviderUsage, type TokenUsage, type UsageRow } from "./model";
 import { TokenMonitorPane } from "./TokenMonitor";
 import { api } from "../ipc/bridge";
 import { setLang, translationGaps } from "../i18n/i18n";
@@ -55,6 +55,17 @@ describe("token usage aggregation", () => {
     expect(translationGaps("usage.")).toEqual([]);
   });
 });
+describe("tightestQuota", () => {
+  const q = (group: string, window_minutes: number, used_percent: number) => ({ group, window_minutes, used_percent, resets_at: null, observed_at: 1 });
+  it("counts a group whose 5-hour window does not apply with its used-up week", () => {
+    const quotas = [q("Gemini", 10080, 100), q("3p", 10080, 0), q("3p", 300, 10)];
+    expect(tightestQuota(quotas, 300, 2)).toBe(quotas[0]);
+  });
+  it("ignores another period of a group that has the asked one", () => {
+    const quotas = [q("3p", 10080, 90), q("3p", 300, 10)];
+    expect(tightestQuota(quotas, 300, 2)).toBe(quotas[1]);
+  });
+});
 describe("groupProvidersByAccount", () => {
   const card = (id: string, account: string, also: string[] = []): ProviderUsage => ({ ...data.providers[0]!, id, account, also });
   it("keeps one group, in order, for a single account", () => {
@@ -66,6 +77,9 @@ describe("groupProvidersByAccount", () => {
     expect(groups.map(g => g.account)).toEqual(["", "work"]);
     expect(groups[0]?.also).toEqual(["work", "x"]);
     expect(groups[1]?.providers.map(p => p.id)).toEqual(["claude", "codex"]);
+  });
+  it("leaves out the accounts that share only the Antigravity folder", () => {
+    expect(groupProvidersByAccount([card("claude", ""), card("agy", "", ["work"])])[0]?.also).toEqual([]);
   });
   it("sums rows across accounts when grouped by project", () => {
     const rows = [row("claude", "m", "/a", 10, ""), row("claude", "m", "/a", 5, "work")];
@@ -242,11 +256,12 @@ describe("daily activity heatmap", () => {
 describe("activity section", () => {
   it("renders a labelled heatmap with localized tooltips and legend", async () => {
     const hour = Math.floor(Date.now() / 3600_000);
-    vi.spyOn(api, "getTokenUsage").mockResolvedValue({ ...data, hourly: [{ hour, account: "", provider: "claude", total: 1500 }, { hour, account: "", provider: "codex", total: 500 }] });
+    vi.spyOn(api, "getTokenUsage").mockResolvedValue({ ...data, hourly: [{ hour, account: "", provider: "claude", total: 1500 }, { hour, account: "", provider: "codex", total: 500 }, { hour, account: "", provider: "agy", total: 300 }] });
     mount(); await Promise.resolve(); await Promise.resolve();
-    expect(document.querySelector(".usage-activity")?.getAttribute("aria-label")).toContain("Daily activity: 2K");
+    expect(document.querySelector(".usage-activity")?.getAttribute("aria-label")).toContain("Daily activity: 2.3K");
     const cell = [...document.querySelectorAll<HTMLElement>(".usage-heat-cell")].find(c => c.title.includes("Codex"));
     expect(cell?.title).toContain("Claude Code: 1.5K");
+    expect(cell?.title).toContain("Antigravity: 300");
     expect(document.querySelector(".usage-heat-legend")?.textContent).toBe("LessMore");
   });
 });
@@ -304,5 +319,71 @@ describe("usage notices", () => {
     expect(usageNotices({ ...base, unreadable_files: 2 }).logsIncomplete).toBe(true);
     expect(usageNotices({ ...base, file_limit_hit: true }).logsIncomplete).toBe(true);
     expect(usageNotices({ ...base, listing_incomplete: true }).logsIncomplete).toBe(true);
+  });
+});
+describe("only signed-in CLIs are shown", () => {
+  const base = data.providers[0]!;
+  const card = (id: string, account: string, auth_status: ProviderUsage["auth_status"], used = 0, extra: Partial<ProviderUsage> = {}): ProviderUsage =>
+    ({ ...base, id, account, auth_status, all_time: used ? totals(used) : { input: 0, output: 0, cache_read: 0, cache_write: 0, total: 0 }, ...extra });
+  const quota = (window_minutes: number, used_percent: number, group?: string, age = 0) =>
+    ({ window_minutes, used_percent, resets_at: null, observed_at: Date.now() / 1000 - age, ...(group ? { group } : {}) });
+  it("decides per card by sign-in, account and recorded usage", () => {
+    const cases: [ProviderUsage, boolean][] = [
+      [card("claude", "", "not_detected"), false],
+      [card("claude", "", "not_detected", 10), true],
+      [card("claude", "work", "not_detected", 10), false],
+      [card("codex", "none", "not_detected", 10), false],
+      [card("codex", "work", "unknown"), true],
+      [card("agy", "", "unknown"), false],
+      [card("agy", "", "unknown", 10), true],
+      [card("agy", "", "unknown", 0, { quotas: [quota(300, 1)] }), true],
+      [card("agy", "", "credentials_present"), true],
+    ];
+    expect(cases.map(([c]) => visibleProviders([c]).length === 1)).toEqual(cases.map(([, shown]) => shown));
+    expect(["claude", "codex", "agy", "other"].map(providerLabel)).toEqual(["Claude Code", "Codex", "Antigravity", "other"]);
+  });
+  it("drops hidden cards with their heading and notices, and says when none is left", async () => {
+    const hidden = card("codex", "work", "not_detected", 0, { warnings: ["quota_unavailable"] });
+    const read = vi.spyOn(api, "getTokenUsage").mockResolvedValue({ ...data, providers: [base, hidden] });
+    mount();
+    await vi.waitFor(() => expect(document.querySelectorAll(".usage-card")).toHaveLength(1));
+    expect(document.querySelector(".usage-account-heading")).toBeNull();
+    expect(document.querySelector(".usage-details summary")?.textContent).toBe("ⓘ");
+    expect(document.querySelector(".usage-details")?.textContent).not.toContain("Codex quota unavailable");
+    read.mockResolvedValue({ ...data, providers: [hidden] });
+    active?.dispose(); document.body.replaceChildren(); mount();
+    await vi.waitFor(() => expect(document.querySelector(".usage-content")?.textContent).toContain("No signed-in AI CLI found"));
+    expect(document.querySelector(".usage-card")).toBeNull();
+  });
+  it("shows grouped windows, leaves out missing ones and headlines the tightest", async () => {
+    const agy = card("agy", "", "credentials_present", 10, { quotas: [quota(10080, 30, "Gemini Models", 300), quota(300, 80, "Claude and GPT models", 300), quota(10080, 90, "Claude and GPT models", 300)] });
+    const claude = { ...base, quotas: [quota(300, 20, undefined, 300)] };
+    vi.spyOn(api, "getTokenUsage").mockResolvedValue({ ...data, providers: [claude, agy] });
+    mount();
+    await vi.waitFor(() => expect(document.querySelectorAll(".usage-card")).toHaveLength(2));
+    const [first, second] = [...document.querySelectorAll(".usage-card")];
+    expect(first!.querySelectorAll(".usage-meter-row")).toHaveLength(2);
+    expect(first!.querySelector(".usage-quota-group")).toBeNull();
+    expect(first!.querySelector("strong.usage-stale")).not.toBeNull();
+    expect([...second!.querySelectorAll(".usage-quota-group")].map(n => n.textContent)).toEqual(["Gemini Models", "Claude and GPT models"]);
+    expect(second!.querySelectorAll(".usage-meter-row")).toHaveLength(3);
+    expect(second!.querySelector(".usage-stale")).toBeNull();
+    const headline = () => document.querySelectorAll<HTMLElement>(".usage-card")[1]!.querySelector("strong")!;
+    expect(headline().textContent).toBe("20%");
+    expect(headline().title).toContain("Claude and GPT models");
+    const display = document.querySelector<HTMLSelectElement>(".usage-display-select")!;
+    display.value = "used"; display.dispatchEvent(new Event("change"));
+    expect(headline().textContent).toBe("80%");
+    const period = document.querySelector<HTMLSelectElement>(".usage-controls select")!;
+    period.value = "seven_day"; period.dispatchEvent(new Event("change"));
+    expect(headline().textContent).toBe("90%");
+    expect(headline().title).toContain("Claude and GPT models");
+  });
+  it("marks an Antigravity snapshot stale only after about 11 minutes", async () => {
+    const agy = card("agy", "", "credentials_present", 10, { quotas: [quota(10080, 30, "Gemini Models", 720)] });
+    vi.spyOn(api, "getTokenUsage").mockResolvedValue({ ...data, providers: [agy] });
+    mount();
+    await vi.waitFor(() => expect(document.querySelector("strong.usage-stale")).not.toBeNull());
+    expect(document.querySelector("strong.usage-stale")?.textContent).toBe("70%");
   });
 });

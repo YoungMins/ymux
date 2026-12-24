@@ -90,6 +90,16 @@ struct Limit {
     resets_at: Option<u64>,
 }
 
+#[derive(Deserialize)]
+struct AgyLine {
+    step_index: Option<u64>,
+    created_at: Option<String>,
+    model: Option<String>,
+    input_tokens: Option<u64>,
+    cache_read_tokens: Option<u64>,
+    output_tokens: Option<u64>,
+}
+
 #[derive(Default)]
 pub(super) struct Parsed {
     pub events: Vec<Event>,
@@ -119,7 +129,55 @@ impl Parsed {
         model.clone_into(&mut self.model);
     }
 
+    /// One line of an agy `transcript_full.jsonl`. Only lines that carry token
+    /// fields count; each is one message, keyed by conversation and step. The
+    /// conversation is the context's session, the model is never carried over.
+    fn agy_line(&mut self, bytes: &[u8]) {
+        let Ok(line) = serde_json::from_slice::<AgyLine>(bytes) else {
+            self.skipped += 1;
+            return;
+        };
+        if line.input_tokens.is_none()
+            && line.output_tokens.is_none()
+            && line.cache_read_tokens.is_none()
+        {
+            return;
+        }
+        let model = line.model.filter(|m| !m.is_empty());
+        let (Some(step), Some(timestamp)) = (
+            line.step_index,
+            line.created_at.as_deref().and_then(parse_rfc3339_secs),
+        ) else {
+            self.skipped += 1;
+            return;
+        };
+        if model.as_ref().is_some_and(|m| m.len() > 256) {
+            self.skipped += 1;
+            return;
+        }
+        let input = line.input_tokens.unwrap_or(0);
+        let output = line.output_tokens.unwrap_or(0);
+        let cache_read = line.cache_read_tokens.unwrap_or(0);
+        self.events.push(Event {
+            session: self.session.clone(),
+            id: format!("agy:{}:{step}", self.session),
+            timestamp,
+            project: self.project.clone(),
+            model: model.unwrap_or_else(|| "unknown".into()),
+            tokens: TokenTotals {
+                input,
+                output,
+                cache_read,
+                cache_write: 0,
+                total: input.saturating_add(cache_read).saturating_add(output),
+            },
+        });
+    }
+
     pub fn line(&mut self, bytes: &[u8], provider: &'static str) {
+        if provider == "agy" {
+            return self.agy_line(bytes);
+        }
         let line: Line = match serde_json::from_slice(bytes) {
             Ok(v) => v,
             Err(_) => {
@@ -221,6 +279,7 @@ impl Parsed {
                                         used_percent: q.used_percent,
                                         resets_at: q.resets_at,
                                         observed_at: timestamp,
+                                        group: String::new(),
                                     })
                                 })
                                 .collect();

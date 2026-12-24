@@ -141,6 +141,7 @@ fn fetch(tokens: &Tokens) -> Result<Vec<Quota>, Unavailable> {
             used_percent: window.used_percent,
             resets_at: window.reset_at,
             observed_at: now,
+            group: String::new(),
         });
     }
     if quotas.is_empty() {

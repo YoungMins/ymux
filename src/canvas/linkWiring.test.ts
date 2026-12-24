@@ -278,6 +278,16 @@ describe("wireLinks", () => {
     expect(ctl.tryStart("A", "x", "B")).toBe("started");
     expect(ctl.log.entries(1)[0]).toMatchObject({ kind: "start", linkId: "L1" });
   });
+  it("an_answer_with_nobody_to_send_it_to_finishes_the_conversation", async () => {
+    setup(async () => ANSWER_YES);
+    startA();
+    turnA();
+    await flush();
+    bus.emit({ kind: "tagged-prompt-delivered", paneId: "B", tag: host.enqueued[1][2], sent: true, at: 300 });
+    bus.emit({ kind: "agent-turn-ended", paneId: "B", agent: "claude", at: 400 });
+    await flush();
+    expect(ctl.log.entries(1).at(-1)).toMatchObject({ kind: "stop", reason: "done" });
+  });
   it("stop_chains_of_reports_and_logs", () => {
     setup(async () => ANSWER_YES);
     startA();
@@ -458,7 +468,7 @@ describe("agent-opened sends", () => {
   it("stop all, a disabled link and a closed pane forget a held send", async () => {
     for (const forget of [
       () => ctl.stopAll(),
-      () => ctl.dropHeld("L1"),
+      () => ctl.dropLink("L1"),
       () => ctl.forgetPane("A"),
     ]) {
       links = withLink(withLink([], "A", "B", "L1"), "C", "B", "L3");
@@ -655,5 +665,35 @@ describe("agent-opened sends", () => {
     bus.emit({ kind: "user-input", paneId: "A", at: at + 200, submit: true });
     await end("A");
     expect(since()).toBe(at + 200);
+  });
+});
+
+describe("a removed link and the names a start showed", () => {
+  const to = (p: string) => host.enqueued.filter(([q]) => q === p);
+  it("drops the hop queued along it, though the recipient's own chain goes on", async () => {
+    links = withLink(links, "B", "A", "L2");
+    const answers = async () => ({ ...ANSWER_YES });
+    setup(answers);
+    const dropped = vi.mocked(host.dropTaggedPrompts);
+    startA();
+    turnA();
+    await flush();
+    bus.emit({ kind: "tagged-prompt-delivered", paneId: "B", tag: to("B")[0][2], sent: true, at: 210 });
+    bus.emit({ kind: "agent-turn-ended", paneId: "B", agent: "claude", at: 300 });
+    await flush();
+    const tag = to("A")[1][2];
+    // The owner types in B: B leaves, the hop to A stays queued.
+    bus.emit({ kind: "user-input", paneId: "B", at: 310, submit: true });
+    expect(ctl.router.liveTag(tag)).toBe(true);
+    dropped.mockClear();
+    ctl.dropLink("L2");
+    expect(dropped.mock.calls.some(([pred]) => pred(tag))).toBe(true);
+    expect(ctl.router.view("L2").rounds).toBe(0);
+    expect(ctl.router.busy("A")).toBe(false);
+  });
+  it("teaches the names the start prompt showed", async () => {
+    setup(async () => ANSWER_YES);
+    startA();
+    expect([...(ctl.teacher.taughtBy("A") ?? [])]).toEqual([["tb", "B"]]);
   });
 });

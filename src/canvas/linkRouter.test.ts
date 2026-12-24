@@ -715,7 +715,7 @@ describe("agent-opened chains", () => {
     expect(r.flushHeld(() => graph, titleOf)).toEqual([]);
   });
   it("stop, a closed pane and a dropped or disabled link forget held sends", () => {
-    for (const forget of [() => r.stopAll(), () => r.forgetPane("A"), () => r.dropHeld("L2"), () => r.stopChainsOf("B", "stopped")]) {
+    for (const forget of [() => r.stopAll(), () => r.forgetPane("A"), () => r.dropLink("L2"), () => r.stopChainsOf("B", "stopped")]) {
       r = new LinkRouter(() => `c${++n}`);
       opened("A");
       r.open("B", send(), links, titleOf);
@@ -923,5 +923,73 @@ describe("chains that nobody can finish, names and labels", () => {
     expect(s.label).toBe("claude #3");
     r.stopAll();
     expect(open(l, "claude #2", undefined, same)).toMatchObject({ deliveries: [{ to: "B", fromLabel: "claude" }] });
+  });
+});
+
+describe("dropLink", () => {
+  it("undoes the queued hop's round and ends a chain with nothing coming", () => {
+    aToB();
+    r.turnEnded("B", links);
+    const [back] = deliveries(r.answer("B", ans("y\n[ymux-reply: yes]", 250), links, () => "B"));
+    expect(r.view("L2").rounds).toBe(1);
+    expect(r.dropLink("L2")).toEqual([back.tag]);
+    expect(r.view("L2").rounds).toBe(0);
+    expect(r.busy("A") || r.busy("B")).toBe(false);
+  });
+  it("leaves a broadcast's other branch running until it finishes", () => {
+    const graph = withLink(withLink([], "A", "B", "L1"), "A", "C", "L2");
+    r.delivered(r.start("A", "Go", graph, (p) => p).tag, true, 100);
+    r.turnEnded("A", graph);
+    const [b, c] = deliveries(r.answer("A", ans("x\n[ymux-reply: yes]", 150), graph, (p) => p));
+    expect(r.dropLink("L2")).toEqual([c.tag]);
+    expect(r.liveTag(b.tag)).toBe(true);
+    r.delivered(b.tag, true, 200);
+    r.turnEnded("B", graph);
+    expect(r.busy("A") || r.busy("B")).toBe(false);
+  });
+});
+
+describe("two hops queued on one link", () => {
+  const graph = withLink(withLink(withLink([], "A", "B", "L1"), "A", "C", "L2"), "C", "A", "L3");
+  const yes = (at: number) => ans("x\n[ymux-reply: yes]", at);
+  /** Both of A's answers are queued to B under one tag. */
+  function twice(opened: boolean): string {
+    let first: Delivery[];
+    if (opened) {
+      const o = r.open("A", { to: null, body: "one" }, graph, (p) => p);
+      if (o.kind !== "open") throw new Error(o.kind);
+      first = o.deliveries;
+    } else {
+      r.delivered(r.start("A", "Go", graph, (p) => p).tag, true, 100);
+      r.turnEnded("A", graph);
+      first = deliveries(r.answer("A", yes(150), graph, (p) => p));
+    }
+    const [b, c] = first;
+    r.delivered(c.tag, true, 200);
+    r.turnEnded("C", graph);
+    const [back] = deliveries(r.answer("C", yes(250), graph, (p) => p));
+    r.delivered(back.tag, true, 300);
+    r.turnEnded("A", graph);
+    const again = deliveries(r.answer("A", yes(350), graph, (p) => p));
+    expect(again.map((d) => d.tag)).toContain(b.tag);
+    expect(r.view("L1").rounds).toBe(2);
+    return b.tag;
+  }
+  it("dropping the link undoes both rounds", () => {
+    const tag = twice(false);
+    expect(r.dropLink("L1")).toContain(tag);
+    expect(r.view("L1").rounds).toBe(0);
+  });
+  it("the second stays queued once the first is delivered", () => {
+    const tag = twice(false);
+    r.delivered(tag, true, 400);
+    expect(r.view("L1").state).toBe("in-flight");
+    expect(r.dropLink("L1")).toContain(tag);
+    expect(r.view("L1").rounds).toBe(1);
+  });
+  it("parking them undoes both rounds", () => {
+    const tag = twice(true);
+    expect(r.park("B")).toContain(tag);
+    expect(r.view("L1").rounds).toBe(0);
   });
 });

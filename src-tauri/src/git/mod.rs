@@ -111,17 +111,20 @@ fn output_within(
         });
         rx
     }
-    /// Everything the reader sent until it hit EOF or `deadline` passed.
-    fn collect(rx: &std::sync::mpsc::Receiver<Vec<u8>>, deadline: std::time::Instant) -> Vec<u8> {
+    /// Everything the reader sent until it hit EOF or `deadline` passed, and
+    /// whether it got to EOF.
+    fn collect(
+        rx: &std::sync::mpsc::Receiver<Vec<u8>>,
+        deadline: std::time::Instant,
+    ) -> (Vec<u8>, bool) {
         let mut buf = Vec::new();
         loop {
             let left = deadline.saturating_duration_since(std::time::Instant::now());
             match rx.recv_timeout(left) {
                 Ok(chunk) => buf.extend_from_slice(&chunk),
-                Err(_) => break,
+                Err(e) => return (buf, e == std::sync::mpsc::RecvTimeoutError::Disconnected),
             }
         }
-        buf
     }
     let out = drain(child.stdout.take());
     let err = drain(child.stderr.take());
@@ -141,19 +144,31 @@ fn output_within(
         }
         std::thread::sleep(std::time::Duration::from_millis(5));
     };
-    // What the child wrote is at most a pipe buffer from being read, so a
-    // short grace covers a reader still catching up. A grandchild holding the
-    // pipes open must not stretch that past the overall deadline.
-    let now = std::time::Instant::now();
-    let left = deadline.saturating_duration_since(now);
-    let end = now
-        + left
-            .min(std::time::Duration::from_secs(1))
-            .max(std::time::Duration::from_millis(100));
+    // What the child wrote is at most a pipe buffer from being read, but on a
+    // busy PC the reader may still be behind. Output cut short must never pass
+    // for the whole of it: an empty `git status` reads as "no changes". So
+    // stdout gets until the overall deadline to end, and is an error if it
+    // does not (a grandchild holding the pipe open included). stderr is only
+    // shown, so a short grace will do.
+    let grace = |d: std::time::Duration| {
+        let now = std::time::Instant::now();
+        now + deadline
+            .saturating_duration_since(now)
+            .min(d)
+            .max(std::time::Duration::from_millis(100))
+    };
+    let (stdout, complete) = collect(&out, grace(timeout));
+    if !complete {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            format!("git output did not end within {}s", timeout.as_secs()),
+        ));
+    }
+    let (stderr, _) = collect(&err, grace(std::time::Duration::from_secs(1)));
     Ok(std::process::Output {
         status,
-        stdout: collect(&out, end),
-        stderr: collect(&err, end),
+        stdout,
+        stderr,
     })
 }
 
@@ -1704,6 +1719,28 @@ mod tests {
         assert!(String::from_utf8_lossy(&out.stdout).starts_with("git version"));
     }
 
+    /// `git status` cut short would read as "no changes".
+    #[test]
+    fn output_within_never_passes_off_unfinished_output_as_complete() {
+        // The child exits at once; a background grandchild keeps its stdout
+        // open, so the end of the output is never seen.
+        let mut cmd = if cfg!(windows) {
+            let mut c = Command::new("cmd");
+            c.args(["/c", "echo part& start /b ping -n 16 127.0.0.1"]);
+            c
+        } else {
+            let mut c = Command::new("sh");
+            c.args(["-c", "echo part; sleep 15 &"]);
+            c
+        };
+        let start = std::time::Instant::now();
+        let got = output_within(&mut cmd, std::time::Duration::from_secs(2));
+        let err = got.map(|o| o.stdout).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
+        assert!(err.to_string().contains("did not end"), "{err}");
+        assert!(start.elapsed() < std::time::Duration::from_secs(10));
+    }
+
     /// Captured from `git log --format=`[`LOG_FORMAT`] on git 2.52.0 (the
     /// version the `ygit` fixtures were taken on), then hand-extended with
     /// the cases a real repo will eventually produce: a merge with two
@@ -2594,8 +2631,9 @@ branch refs/heads/lockedish
             .expect("run git");
         assert!(
             out.status.success(),
-            "git {:?}: {}",
+            "git {:?} ({}): {}",
             args,
+            out.status,
             String::from_utf8_lossy(&out.stderr)
         );
         String::from_utf8_lossy(&out.stdout).into_owned()

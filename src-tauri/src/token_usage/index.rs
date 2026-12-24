@@ -41,6 +41,7 @@
 //! * A complete summary is not replaced on disk by an unfinished re-parse
 //!   (`superseded`), and if the file vanishes meanwhile both are retired.
 use super::{
+    agy_metadata,
     disk::{self, Budget, Listing, Presence, Stat, MAX_FILES},
     model::{Event, Quota, TokenTotals},
     parse::Parsed,
@@ -66,6 +67,8 @@ pub(super) const INDEX_VERSION: u32 = 1;
 const RETIRED_LOCK: &str = "retired.lock";
 /// A lock this old belongs to a process that died (a refresh takes seconds).
 const LOCK_STALE: Duration = Duration::from_secs(5 * 60);
+/// The most of agy's conversation metadata that is read.
+const AGY_METADATA_MAX: u64 = 8 * 1024 * 1024;
 /// Quota samples kept per file: the newest few distinct observation times.
 const QUOTA_GROUPS: usize = 8;
 /// A file written within this long is re-stat-ed on every refresh; older ones
@@ -76,7 +79,8 @@ const HOT_SECS: u64 = 6 * 3600;
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct StoredEvent {
-    /// Claude: hash of the message id (the cross-file dedup key). Codex: 0.
+    /// Claude and agy: hash of the message id (the cross-file dedup key).
+    /// Codex: 0.
     pub k: u64,
     /// Seconds since the epoch.
     pub at: u64,
@@ -147,6 +151,17 @@ impl FileSummary {
             .file_stem()
             .and_then(|s| s.to_str())
             .unwrap_or("unknown");
+        // Every agy transcript has the same file name: the conversation is the
+        // directory, `<id>/.system_generated/logs/transcript_full.jsonl`.
+        let stem = if provider == "agy" {
+            path.ancestors()
+                .nth(3)
+                .and_then(Path::file_name)
+                .and_then(|s| s.to_str())
+                .unwrap_or("unknown")
+        } else {
+            stem
+        };
         Self {
             version: INDEX_VERSION,
             path: path.to_string_lossy().into_owned(),
@@ -162,17 +177,19 @@ impl FileSummary {
         self.scanned == self.len
     }
 
-    pub fn is_claude(&self) -> bool {
-        self.provider == "claude"
+    /// Events are single messages deduplicated by key (Claude, agy), not
+    /// cumulative checkpoints (Codex).
+    pub fn is_keyed(&self) -> bool {
+        matches!(self.provider.as_str(), "claude" | "agy")
     }
 
-    /// Fold one parsed event in. Claude: one entry per message key, the larger
+    /// Fold one parsed event in. Claude and agy: one entry per message key, the larger
     /// record wins (streamed updates repeat an id with growing output); the
     /// first one wins a tie. Codex: checkpoints are kept, except a repeat of
     /// the previous one.
     fn absorb(&mut self, event: Event, by_key: &mut HashMap<u64, usize>) {
-        let claude = self.is_claude();
-        let key = if claude {
+        let keyed = self.is_keyed();
+        let key = if keyed {
             disk::fnv1a(event.id.as_bytes())
         } else {
             0
@@ -187,13 +204,13 @@ impl FileSummary {
             t: event.tokens.total,
             m: intern(&mut self.models, &event.model),
             p: intern(&mut self.projects, &event.project),
-            n: if claude {
+            n: if keyed {
                 0
             } else {
                 intern(&mut self.sessions, &event.session)
             },
         };
-        if claude {
+        if keyed {
             match by_key.get(&key) {
                 Some(&at) => {
                     if stored.t > self.events[at].t {
@@ -230,7 +247,7 @@ impl FileSummary {
     /// Cannot make the aggregation index out of range.
     pub fn consistent(&self) -> bool {
         let codex = self.provider == "codex";
-        (codex || self.is_claude())
+        (codex || self.is_keyed())
             && self.offset <= self.scanned
             && self.scanned <= self.len
             && self.events.iter().all(|e| {
@@ -365,6 +382,48 @@ pub(super) fn shard_path(dir: &Path, path: &Path) -> PathBuf {
     ))
 }
 
+/// The conversation id -> project of one agy directory's metadata file.
+#[derive(Default)]
+struct AgyProjects {
+    stamp: Option<(u64, Option<SystemTime>)>,
+    projects: HashMap<String, String>,
+}
+
+impl AgyProjects {
+    /// Read the metadata again if it changed. Absent, oversized or garbage
+    /// keeps what was known.
+    fn load(&mut self, dir: &Path) {
+        let path = dir.join("cache").join("conversation_metadata.json");
+        let stamp = stamp_of(&path);
+        if stamp.is_none() || stamp == self.stamp {
+            return;
+        }
+        if let Some(projects) = disk::read_bounded(&path, AGY_METADATA_MAX)
+            .and_then(|bytes| agy_metadata::projects(&bytes))
+        {
+            self.projects = projects;
+            self.stamp = stamp;
+        }
+    }
+
+    fn heal(&self, summary: &mut FileSummary) -> bool {
+        if summary.provider != "agy" {
+            return false;
+        }
+        let Some(project) = self.projects.get(&summary.session) else {
+            return false;
+        };
+        let mut changed = false;
+        for name in std::iter::once(&mut summary.project).chain(&mut summary.projects) {
+            if name == "unknown" {
+                name.clone_from(project);
+                changed = true;
+            }
+        }
+        changed
+    }
+}
+
 /// One directory to index: where it lives and which sub-folders hold JSONL.
 pub(super) struct RootSpec {
     pub provider: &'static str,
@@ -462,6 +521,8 @@ pub(super) struct Index {
     /// The last complete summary of a file whose re-parse has not finished.
     superseded: HashMap<PathBuf, FileSummary>,
     roots: HashMap<(&'static str, PathBuf), RootState>,
+    /// Per agy directory, what its conversation metadata last said.
+    agy_projects: HashMap<PathBuf, AgyProjects>,
     /// The roots the latest refresh was asked about.
     wanted: HashSet<(&'static str, PathBuf)>,
     dirty: HashSet<PathBuf>,
@@ -531,13 +592,20 @@ impl Index {
             persist_every: Duration::from_secs(10),
             retired_persist_every: Duration::from_secs(30),
             file_limit: MAX_FILES,
-            lister: Box::new(|spec, limit| disk::list_folders(&spec.folders, limit)),
+            lister: Box::new(|spec, limit| {
+                if spec.provider == "agy" {
+                    disk::list_agy(&spec.folders, limit)
+                } else {
+                    disk::list_folders(&spec.folders, limit)
+                }
+            }),
             probe: Box::new(disk::presence),
             shard_version: INDEX_VERSION,
             migrator: migrate_shard,
             files: HashMap::new(),
             superseded: HashMap::new(),
             roots: HashMap::new(),
+            agy_projects: HashMap::new(),
             wanted: HashSet::new(),
             dirty: HashSet::new(),
             unreadable: HashSet::new(),
@@ -1204,6 +1272,7 @@ impl Index {
         if all_swept && !self.gc_done && self.retire_orphans(specs, usable) && usable {
             self.gc_done = true;
         }
+        self.heal_agy_projects(specs);
         self.settle(specs, now);
         self.persist(progress.working || self.was_indexing);
         self.heartbeat();
@@ -1216,6 +1285,30 @@ impl Index {
         self.unlock();
         self.was_indexing = progress.working;
         progress
+    }
+
+    /// agy writes a conversation's workspace to its metadata file, possibly
+    /// after the transcript: give what was indexed as "unknown" its project
+    /// once that is known. A known project is never changed.
+    fn heal_agy_projects(&mut self, specs: &[RootSpec]) {
+        for spec in specs.iter().filter(|s| s.provider == "agy") {
+            let cache = self.agy_projects.entry(spec.dir.clone()).or_default();
+            cache.load(&spec.dir);
+            if cache.projects.is_empty() {
+                continue;
+            }
+            for (path, summary) in &mut self.files {
+                if cache.heal(summary) {
+                    self.dirty.insert(path.clone());
+                }
+            }
+            for summary in self.superseded.values_mut() {
+                cache.heal(summary);
+            }
+            for pending in &mut self.pending {
+                cache.heal(&mut pending.summary);
+            }
+        }
     }
 
     /// Bring one file's summary up to `stat`, reading at most `stat.len`
@@ -1248,7 +1341,7 @@ impl Index {
         };
         let mut parsed = Parsed::new("unknown");
         parsed.set_context(&summary.session, &summary.project, &summary.model);
-        let mut by_key: HashMap<u64, usize> = if summary.is_claude() {
+        let mut by_key: HashMap<u64, usize> = if summary.is_keyed() {
             summary
                 .events
                 .iter()

@@ -1,6 +1,6 @@
 # yMux Privacy Policy / 개인정보 처리방침
 
-Effective date / 시행일: 2026-12-23
+Effective date / 시행일: 2026-12-24
 
 ---
 
@@ -46,22 +46,26 @@ removes it.
    user agent. No personal data is included. GitHub's privacy statement
    applies.
 
-2. **AI token usage panel (Claude Code / Codex).** If you use Claude Code
-   or the OpenAI Codex CLI on this computer, yMux:
-   - reads their local session logs (`~/.claude`, `~/.codex`) to count
-     tokens on your device;
-   - reads the sign-in token those tools already stored locally and sends
+2. **AI token usage panel (Claude Code / Codex / Antigravity).** If you use
+   Claude Code, the OpenAI Codex CLI or the Antigravity CLI on this computer, yMux:
+   - reads their local session logs (`~/.claude`, `~/.codex`,
+     `~/.gemini/antigravity-cli`) to count tokens on your device;
+   - for Claude Code and Codex, reads the sign-in token those tools already stored locally and sends
      it **directly** to the tool's own provider to retrieve your remaining
      usage quota: Anthropic (`api.anthropic.com`) for Claude Code, and
-     OpenAI (`chatgpt.com`) for Codex.
+     OpenAI (`chatgpt.com`) for Codex;
+   - for Antigravity, runs that tool's own `agy usage` command, which asks
+     Google for your remaining quota. yMux does not read its sign-in token.
 
    The quota request is made while the Usage view is open, and also about once
    a minute while Claude Code or Codex runs in a yMux panel (every 5 minutes
    while the window is hidden), so that yMux can warn you at 80% of a limit.
+   Antigravity is asked at most once every 5 minutes, or once a minute when you
+   press refresh.
 
    The token is sent only to the provider that issued it, never to us or to
-   any third party, and yMux does not store a copy of it. Anthropic's and
-   OpenAI's privacy policies apply to those requests. If you do not use
+   any third party, and yMux does not store a copy of it. Anthropic's,
+   OpenAI's and Google's privacy policies apply to those requests. If you do not use
    these tools, nothing is read or sent.
 
 3. **Browser panes.** Web pages you open in a browser pane are loaded
@@ -180,21 +184,24 @@ yMux는 작업 상태를 복원하기 위해 다음 정보를 사용자 프로�
    같은 일반적인 요청 정보를 받습니다. 개인정보는 포함되지 않으며, GitHub의
    개인정보 처리방침이 적용됩니다.
 
-2. **AI 토큰 사용량 패널(Claude Code / Codex).** 이 컴퓨터에서 Claude Code나
-   OpenAI Codex CLI를 사용하는 경우 yMux는 다음을 수행합니다.
-   - 해당 도구의 로컬 세션 기록(`~/.claude`, `~/.codex`)을 읽어 기기 안에서
+2. **AI 토큰 사용량 패널(Claude Code / Codex / Antigravity).** 이 컴퓨터에서 Claude Code,
+   OpenAI Codex CLI, Antigravity CLI를 사용하는 경우 yMux는 다음을 수행합니다.
+   - 해당 도구의 로컬 세션 기록(`~/.claude`, `~/.codex`, `~/.gemini/antigravity-cli`)을 읽어 기기 안에서
      토큰 사용량을 계산합니다.
-   - 해당 도구가 이미 로컬에 저장해 둔 로그인 토큰을 읽어, 남은 사용 한도를
+   - Claude Code와 Codex는 해당 도구가 이미 로컬에 저장해 둔 로그인 토큰을 읽어, 남은 사용 한도를
      확인하기 위해 그 도구의 제공사에 **직접** 보냅니다. Claude Code는
      Anthropic(`api.anthropic.com`), Codex는 OpenAI(`chatgpt.com`)입니다.
+   - Antigravity는 그 도구의 `agy usage` 명령을 실행하며, 이 명령이 Google에 남은
+     한도를 조회합니다. yMux는 Antigravity의 로그인 토큰을 읽지 않습니다.
 
    한도 조회 요청은 사용량 화면이 열려 있을 때 보내며, yMux 패널에서 Claude
    Code나 Codex가 실행되는 동안에도 약 1분에 한 번(창이 숨겨져 있으면 5분에 한
    번) 보냅니다. 한도의 80%에 도달하면 yMux가 알려 주기 위해서입니다.
+   Antigravity 한도는 최대 5분에 한 번, 새로 고침을 누르면 최대 1분에 한 번 조회합니다.
 
    토큰은 그것을 발급한 제공사에만 전송되며, 개발자나 다른 제3자에게는
    전송되지 않습니다. yMux는 토큰 사본을 따로 저장하지 않습니다. 이 요청에는
-   Anthropic과 OpenAI의 개인정보 처리방침이 적용됩니다. 해당 도구를 사용하지
+   Anthropic, OpenAI, Google의 개인정보 처리방침이 적용됩니다. 해당 도구를 사용하지
    않으면 아무것도 읽거나 보내지 않습니다.
 
 3. **브라우저 창.** 브라우저 창에서 연 웹 페이지는 해당 웹사이트에서 직접

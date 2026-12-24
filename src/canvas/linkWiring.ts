@@ -95,8 +95,8 @@ export interface LinkControl {
   /// True when a chain was running.
   stopAll(): boolean;
   endChainOf(paneId: Uuid, state?: LinkState): void;
-  /** The link was disabled or deleted: a send waiting on it is forgotten. */
-  dropHeld(linkId: string): void;
+  /** The link was disabled or deleted: nothing waiting on it is sent. */
+  dropLink(linkId: string): void;
   /** An agent appeared or left somewhere: a send may be waiting for one. */
   agentsChanged(): void;
   /** A queued prompt was submitted: the next answer is newer than this. */
@@ -392,7 +392,11 @@ export function wireLinks(
     router,
     log,
     teacher,
-    dropHeld: (linkId) => router.dropHeld(linkId),
+    dropLink(linkId) {
+      const dropped = router.dropLink(linkId);
+      for (const tag of dropped) log.setStatus(tag, "not-sent");
+      sweep(dropped);
+    },
     agentsChanged() {
       // An agent that left without ending its turn would keep its sender waiting.
       for (const p of router.owing()) if (!host.hasAgent(p) && !graces.has(p)) watch(p, "no-answer");

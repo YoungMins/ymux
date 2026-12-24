@@ -65,7 +65,7 @@ pub(super) fn aggregate(
     let mut sessions: HashMap<&str, Vec<(usize, usize)>> = HashMap::new();
     for (fi, view) in files.iter().enumerate() {
         for (ei, event) in view.file.events.iter().enumerate() {
-            if view.provider == "claude" {
+            if view.file.is_keyed() {
                 if retired.has_claude(event.k) {
                     continue;
                 }

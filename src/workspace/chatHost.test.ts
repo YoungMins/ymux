@@ -1099,8 +1099,89 @@ describe("a queued link message and the owner's draft", () => {
       findPaneById: () => pane,
       promptQueues: { headTag: () => tag, claim },
       linkCtl: { router: { liveTag: () => true }, isReading: () => false },
+      linkOff: () => false,
     });
     (mgr as unknown as { pumpQueue(id: string): void }).pumpQueue(ID);
     expect(claim).toHaveBeenCalledTimes(claims);
+  });
+});
+
+describe("a link message and a shell at its prompt", () => {
+  const ID = "bg";
+  const rig = (tag: string | undefined, atPrompt: boolean) => {
+    resetInput(ID);
+    const claim = vi.fn(() => null);
+    const pane = Object.assign(Object.create(TerminalPane.prototype) as TerminalPane, {
+      userInputAt: null,
+      atShellPrompt: () => atPrompt,
+      screenBlock: () => null,
+    });
+    const mgr = Object.create(WorkspaceManager.prototype) as WorkspaceManager;
+    Object.assign(mgr, {
+      chatUnsent: new Set(),
+      modelBusy: new Set(),
+      modelStuck: () => false,
+      queuePhaseOf: () => "ready",
+      findPaneById: () => pane,
+      promptQueues: { headTag: () => tag, claim },
+      linkCtl: { router: { liveTag: () => true }, isReading: () => false },
+      linkOff: () => false,
+    });
+    (mgr as unknown as { pumpQueue(id: string): void }).pumpQueue(ID);
+    return claim;
+  };
+  it.each([
+    ["link:c:L:bg", true, 0],
+    ["setup:bg", true, 0],
+    ["link:c:L:bg", false, 1],
+    [undefined, true, 1],
+  ] as const)("tag %s, at prompt %s: claimed %i", (tag, atPrompt, claims) => {
+    expect(rig(tag, atPrompt)).toHaveBeenCalledTimes(claims);
+  });
+
+  it.each([
+    ["a prompt before the paste", true, false, false, 0, 0],
+    ["a prompt between the paste and the Enter", false, true, false, 1, 0],
+    ["the link disabled between the paste and the Enter", false, false, true, 1, 0],
+    ["nothing in the way", false, false, false, 1, 1],
+  ] as const)("%s", async (_when, before, prompted, disabled, pastes, enters) => {
+    vi.useFakeTimers();
+    resetInput(ID);
+    noteShellPrompt(ID, "file://box/home");
+    let pasted = 0;
+    let entered = 0;
+    const pane = Object.assign(Object.create(TerminalPane.prototype) as TerminalPane, {
+      atShellPrompt: () => before,
+      pasteText: () => ++pasted > 0,
+      pasteFlushed: async () => {
+        if (prompted) noteShellPrompt(ID, "file://box/home");
+        if (disabled) link.enabled = false;
+        return true;
+      },
+      screenBlock: () => null,
+      submitAfterPaste: async (_d: number, ok: () => boolean) => (ok() ? ++entered > 0 : false),
+    });
+    const queues = new PromptQueues();
+    const link = { id: "L", from: "a", to: ID, enabled: true, max_rounds: 3 };
+    const mgr = Object.create(WorkspaceManager.prototype) as WorkspaceManager;
+    Object.assign(mgr, {
+      config: { workspaces: [{ id: 1, links: [link] }] },
+      _agents: { [ID]: { lead: { kind: "claude", source: "scan", status: "idle", tool: null }, subagents: [] } },
+      deliveries: new Map(),
+      queueSent: new Map(),
+      promptQueues: queues,
+      linkCtl: { prompted: () => {} },
+      queuePhaseOf: () => "ready",
+      queueChanged: () => {},
+      tabLabelFor: () => "p",
+      workspaceOfPane: () => 1,
+      activeId: 1,
+      focusPane: () => {},
+    });
+    queues.add(ID, "hi", "link:c:L:bg");
+    const text = queues.claim(ID, "ready", () => false, 0)!;
+    await (mgr as unknown as { deliverQueued(i: string, p: object, t: string, tag: string): Promise<void> }).deliverQueued(ID, pane, text, "link:c:L:bg");
+    expect([pasted, entered]).toEqual([pastes, enters]);
+    vi.useRealTimers();
   });
 });

@@ -11,7 +11,7 @@ export interface LinkView { rounds: number; state: LinkState; reason?: "took-ove
 export interface Delivery { linkId: string; to: Uuid; text: string; tag: string; chain: string; body: string; round: number; fromLabel: string; toLabel: string }
 export type TurnPlan = { read: false } | { read: true; sinceMs: number };
 export type StopReason = "no" | "missing" | "malformed" | "capped" | "no-answer" | "unbound" | "left" | "unknown-recipient";
-export type ChainEndReason = "no" | "missing" | "malformed" | "capped" | "left" | "unknown-recipient" | "took-over" | "not-sent" | "replaced" | "stopped" | "queue-refused" | "no-answer" | "unbound";
+export type ChainEndReason = "done" | "no" | "missing" | "malformed" | "capped" | "left" | "unknown-recipient" | "took-over" | "not-sent" | "replaced" | "stopped" | "queue-refused" | "no-answer" | "unbound";
 export type AnswerOutcome = { kind: "deliver"; deliveries: Delivery[] } | { kind: "stop"; reason: StopReason };
 /** A send an agent made outside any chain: `to` is the tag's recipient list. */
 export interface Send { to: string | null; body: string }
@@ -21,9 +21,11 @@ export type OpenOutcome =
   | { kind: "refused"; reason: "capped" | "unknown-recipient"; chain: string; sender: Uuid; label: string; body: string; linkIds: string[] }
   | { kind: "none" };
 
-interface Chain { id: string; members: Set<Uuid>; left: Set<Uuid>; labels: Map<Uuid, string>; pair?: Set<Uuid>; opened?: boolean }
+/** `startNames`: what the owner's start prompt calls the peers. */
+interface Chain { id: string; members: Set<Uuid>; left: Set<Uuid>; labels: Map<Uuid, string>; pair?: Set<Uuid>; opened?: boolean; startNames?: Map<string, Uuid> }
 /** `names`: what the queued message calls the panes (lower-cased label -> pane). */
-interface Pending { chain: string; linkId: string; to: Uuid; from: Uuid; body: string; names: Map<string, Uuid> }
+/** `count`: the queued messages sharing the tag. */
+interface Pending { chain: string; linkId: string; to: Uuid; from: Uuid; body: string; names: Map<string, Uuid>; count: number }
 interface Held { linkId: string; from: Uuid; to: Uuid; body: string }
 
 export class LinkRouter {
@@ -46,6 +48,12 @@ export class LinkRouter {
 
   static isLinkTag(tag: string): boolean {
     return tag.startsWith("link:");
+  }
+
+  /** The link a queued hop travels; null for a start prompt or another tag. */
+  static linkIdOf(tag: string): string | null {
+    const t = LinkRouter.parseTag(tag);
+    return t && t.link !== "start" ? t.link : null;
   }
 
   onChange(cb: () => void): () => void {
@@ -199,7 +207,12 @@ export class LinkRouter {
       }
     }
     this.emit();
-    const peers = outgoing(links, paneId).flatMap((l) => labels.get(l.to) ?? []);
+    const told = outgoing(links, paneId).flatMap((l) => {
+      const label = labels.get(l.to);
+      return label === undefined ? [] : [[label, l.to] as const];
+    });
+    const peers = told.map(([label]) => label);
+    this.chains.get(id)!.startNames = new Map(told.map(([label, p]) => [label.toLowerCase(), p]));
     return {
       text: withRules(prompt, peers) + (pair ? "\nSend your first contribution to your peer. End it with [ymux-reply: yes] on its own line." : ""),
       tag: `link:${id}:start:${paneId}`,
@@ -233,25 +246,29 @@ export class LinkRouter {
     return c && c.members.size === 0 ? this.endChain(cid, reason) : [];
   }
 
-  private parseTag(tag: string): { chain: string; link: string; to: Uuid } | null {
+  private static parseTag(tag: string): { chain: string; link: string; to: Uuid } | null {
     const p = tag.split(":");
     if (p.length !== 4 || p[0] !== "link") return null;
     return { chain: p[1], link: p[2], to: p[3] };
   }
 
   liveTag(tag: string): boolean {
-    const t = this.parseTag(tag);
+    const t = LinkRouter.parseTag(tag);
     const c = t ? this.chains.get(t.chain) : undefined;
     return !!t && !!c && !c.left.has(t.to);
   }
 
   /** A queued hop was pasted (or not). Returns the hops of any chain this ended, to drop. */
   delivered(tag: string, sent: boolean, now: number): string[] {
-    const t = this.parseTag(tag);
+    const t = LinkRouter.parseTag(tag);
     if (!t) return [];
     const chain = this.chains.get(t.chain);
     if (!chain) return [];
-    this.pending.delete(tag);
+    // One of several under the tag went in: the others are still queued.
+    const queued = this.pending.get(tag);
+    const more = sent && !!queued && queued.count > 1 && !chain.left.has(t.to);
+    if (more) queued.count--;
+    else this.pending.delete(tag);
     if (chain.left.has(t.to)) {
       if (t.link !== "start" && this.view(t.link).state === "in-flight") this.setView(t.link, { state: "idle" });
       this.emit();
@@ -267,7 +284,7 @@ export class LinkRouter {
     this.chains.get(t.chain)!.members.add(t.to);
     this.chainOf.set(t.to, t.chain);
     this.sentAt.set(t.to, now);
-    if (t.link !== "start" && this.view(t.link).state === "in-flight") this.setView(t.link, { state: "idle" });
+    if (!more && t.link !== "start" && this.view(t.link).state === "in-flight") this.setView(t.link, { state: "idle" });
     this.emit();
     return dropped;
   }
@@ -296,7 +313,7 @@ export class LinkRouter {
       this.forwardedAt.set(paneId, sent);
       const id = this.chainOf.get(paneId)!;
       if (this.finished(id)) {
-        this.endChain(id, "stopped");
+        this.endChain(id, "done");
         this.emit();
       }
       return { read: false };
@@ -361,7 +378,7 @@ export class LinkRouter {
     }
     if (deliveries.length === 0) {
       const reason = capped ? "capped" : "left";
-      this.endBranch(cid, held && !capped ? "stopped" : reason);
+      this.endBranch(cid, held && !capped ? "done" : reason);
       this.emit();
       return { kind: "stop", reason };
     }
@@ -431,7 +448,8 @@ export class LinkRouter {
     const toLabel = this.labelOf(cid, l.to, titleOf);
     const names = new Map(addressable.map((p, i) => [peers[i].toLowerCase(), p.to]));
     names.set(fromLabel.toLowerCase(), from);
-    this.pending.set(tag, { chain: cid, linkId: l.id, to: l.to, from, body, names });
+    const count = (this.pending.get(tag)?.count ?? 0) + 1;
+    this.pending.set(tag, { chain: cid, linkId: l.id, to: l.to, from, body, names, count });
     return {
       linkId: l.id,
       to: l.to,
@@ -545,7 +563,8 @@ export class LinkRouter {
 
   /** The names a queued message shows its reader. */
   namesOf(tag: string): ReadonlyMap<string, Uuid> | undefined {
-    return this.pending.get(tag)?.names;
+    const t = LinkRouter.parseTag(tag);
+    return t?.link === "start" ? this.chains.get(t.chain)?.startNames : this.pending.get(tag)?.names;
   }
 
   /** Panes a hop of an agent-opened chain is queued to. */
@@ -565,7 +584,7 @@ export class LinkRouter {
       this.pending.delete(tag);
       dropped.push(tag);
       chains.add(p.chain);
-      this.setView(p.linkId, { rounds: Math.max(0, this.view(p.linkId).rounds - 1), state: "idle" });
+      this.setView(p.linkId, { rounds: Math.max(0, this.view(p.linkId).rounds - p.count), state: "idle" });
       // A send made meanwhile is newer and stays.
       const key = `${p.from}>${p.to}`;
       if (!this.held.has(key)) this.held.set(key, { linkId: p.linkId, from: p.from, to: p.to, body: p.body });
@@ -606,9 +625,25 @@ export class LinkRouter {
     return this.held.size > 0;
   }
 
-  /** The link was disabled or deleted. */
-  dropHeld(linkId: string): void {
+  /**
+   * The link was disabled or deleted: what waits on it is never sent. Its held
+   * sends go, its queued hops are undone, and a chain left with nothing coming
+   * ends. Returns the hops to drop.
+   */
+  dropLink(linkId: string): string[] {
     for (const [key, h] of this.held) if (h.linkId === linkId) this.held.delete(key);
+    const dropped: string[] = [];
+    const chains = new Set<string>();
+    for (const [tag, p] of [...this.pending]) {
+      if (p.linkId !== linkId) continue;
+      this.pending.delete(tag);
+      dropped.push(tag);
+      chains.add(p.chain);
+      this.setView(linkId, { rounds: Math.max(0, this.view(linkId).rounds - p.count), state: "stopped" });
+    }
+    for (const id of chains) if (this.finished(id)) dropped.push(...this.endChain(id, "stopped"));
+    this.emit();
+    return dropped;
   }
 
   private dropHeldOf(panes: ReadonlySet<Uuid>): void {

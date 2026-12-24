@@ -31,11 +31,14 @@ if ($versionParts[0] -lt 1 -or ($versionParts | Where-Object { $_ -gt 65535 })) 
     throw 'Store version major must be at least 1 and every component must be at most 65535.'
 }
 if (-not $SkipBuild) {
+    # Keep this PC's home folder (panic messages carry source paths) out of the public exe.
+    $oldFlags = $env:CARGO_ENCODED_RUSTFLAGS
+    $env:CARGO_ENCODED_RUSTFLAGS = "--remap-path-prefix=$HOME=~"
     Push-Location $repo
     try {
         & pnpm tauri build --no-bundle --ci -c src-tauri/tauri.microsoftstore.conf.json
         if ($LASTEXITCODE -ne 0) { throw 'Tauri Store build failed.' }
-    } finally { Pop-Location }
+    } finally { Pop-Location; $env:CARGO_ENCODED_RUSTFLAGS = $oldFlags }
 }
 $exe = Join-Path $release 'ymux.exe'
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Missing build input: $exe" }

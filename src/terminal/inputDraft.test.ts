@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterStop, hasDraft, noteShellPrompt, noteWrite, resetInput, shellPrompt } from "./inputDraft";
+import { afterStop, hasDraft, noSubmitSinceReport, noteShellPrompt, noteWrite, promptReports, resetInput, shellPrompt } from "./inputDraft";
 
 let n = 0;
 /// A fresh pane at its first prompt.
@@ -124,5 +124,24 @@ describe("one report per submitted line", () => {
       noteShellPrompt(id, "file://box/foo");
       expect(shellPrompt(id)).toBe("free");
     }
+  });
+});
+
+describe("nothing submitted since the report", () => {
+  it("holds through typing without Enter, and counts every report", () => {
+    const id = `s${n++}`;
+    resetInput(id);
+    expect([noSubmitSinceReport(id), promptReports(id)]).toEqual([false, 0]);
+    noteShellPrompt(id, "file://box/home");
+    for (const data of ["cla", "\x1a", "\x03", "\x1b[200~a\rb\x1b[201~", "x\\", "\r"]) noteWrite(id, data);
+    expect(noSubmitSinceReport(id)).toBe(true);
+    for (const submit of ["claude\r", "a\nb"]) {
+      noteWrite(id, "\x03");
+      noteWrite(id, submit);
+      expect([submit, noSubmitSinceReport(id)]).toEqual([submit, false]);
+      noteShellPrompt(id, "file://far/home");
+      expect(noSubmitSinceReport(id)).toBe(true);
+    }
+    expect(promptReports(id)).toBe(3);
   });
 });

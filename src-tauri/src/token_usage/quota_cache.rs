@@ -197,6 +197,7 @@ mod tests {
             used_percent: 20.0,
             resets_at: None,
             observed_at,
+            group: String::new(),
         }]
     }
 
@@ -301,6 +302,7 @@ mod tests {
             used_percent: 20.0,
             resets_at: None,
             observed_at: 42,
+            group: String::new(),
         }]);
         let first = Cached::refreshed(None, [1; 32], good);
         let mut stale = Cached::refreshed(Some(first), [1; 32], Err(Unavailable));

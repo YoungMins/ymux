@@ -1007,11 +1007,15 @@ pub fn agy_models() -> Vec<ChatModel> {
     })
 }
 
-/// `<program> models`: its stdout when it ends well within the deadline and
-/// the output cap. No shell string, no stdin, no console window.
 fn run_models(program: PathBuf) -> Option<String> {
+    run_query(program, &["models"])
+}
+
+/// `<program> <args>`: its stdout when it ends well within the deadline and
+/// the output cap. No shell string, no stdin, no console window.
+pub(crate) fn run_query(program: PathBuf, args: &[&str]) -> Option<String> {
     let mut cmd = Command::new(program);
-    cmd.arg("models")
+    cmd.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());

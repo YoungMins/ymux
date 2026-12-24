@@ -152,6 +152,82 @@ fn walk(root: &Path, out: &mut Listing, depth: usize, limit: usize) {
     }
 }
 
+/// agy's transcripts: exactly `<brain>/<id>/.system_generated/logs/
+/// transcript_full.jsonl` per conversation, never a walk of `brain/` (it holds
+/// other `.jsonl` files). Same trust rules as [`list_folders`].
+pub(super) fn list_agy(folders: &[PathBuf], limit: usize) -> Listing {
+    let mut out = Listing::default();
+    for brain in folders {
+        if fs::symlink_metadata(brain).is_ok_and(|meta| meta.file_type().is_symlink()) {
+            out.skipped += 1;
+            out.incomplete = true;
+            continue;
+        }
+        let entries = match fs::read_dir(brain) {
+            Ok(e) => e,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => {
+                out.skipped += 1;
+                out.incomplete = true;
+                continue;
+            }
+        };
+        for entry in entries {
+            if out.files.len() >= limit {
+                out.truncated = true;
+                out.incomplete = true;
+                break;
+            }
+            let Ok((entry, kind)) = entry.and_then(|e| e.file_type().map(|k| (e, k))) else {
+                out.skipped += 1;
+                out.incomplete = true;
+                continue;
+            };
+            if !kind.is_dir() {
+                continue;
+            }
+            // Down the fixed path: folders, then the file itself. A link or
+            // the wrong kind of entry on the way means there is none.
+            let mut path = entry.path();
+            let names = crate::agent_scan_disk::AGY_LOG_DIR
+                .iter()
+                .chain([&crate::agent_scan_disk::AGY_TRANSCRIPT_FILE]);
+            for (at, name) in names.enumerate() {
+                path.push(name);
+                let last = at == crate::agent_scan_disk::AGY_LOG_DIR.len();
+                match fs::symlink_metadata(&path) {
+                    Ok(meta) if last && meta.is_file() => {
+                        out.files.push((path.clone(), Stat::of(&meta)));
+                    }
+                    Ok(meta) if !last && meta.is_dir() => {}
+                    Ok(_) => break,
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+                    Err(_) => {
+                        out.skipped += 1;
+                        out.incomplete = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// A whole regular file of at most `max` bytes, else `None`.
+pub(super) fn read_bounded(path: &Path, max: u64) -> Option<Vec<u8>> {
+    if !fs::metadata(path).ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .ok()?
+        .take(max + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (bytes.len() as u64 <= max).then_some(bytes)
+}
+
 /// Whether a file that a listing did not show is really gone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Presence {

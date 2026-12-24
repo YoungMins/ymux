@@ -35,6 +35,16 @@ describe("quotaLevel", () => {
   });
 });
 
+describe("an agent without account folders", () => {
+  it("is never offered a switch or warned about, and does not mark other agents' panes", () => {
+    const ps = [card("agy", "", [[300, 100]]), card("agy", "a", [[300, 10]]), card("claude", "", [[300, 10]]), card("claude", "a", [[300, 10]])];
+    expect(quotaAlert(ps, ["a", "none"], "", "agy", NOW)).toBeNull();
+    expect(quotaAlert(ps, ["a"], "", "claude", NOW)).toBeNull();
+    expect(new QuotaWarner().check(ps, [{ account: "", agent: "agy" }], NOW)).toEqual([]);
+    expect(quotaPollWanted(["agy"])).toBe(false);
+  });
+});
+
 describe("usedPercent", () => {
   it("takes the tightest live window of that CLI and account", () => {
     const ps = [card("claude", "a", [[300, 40], [10080, 95]]), card("codex", "a", [[300, 100]])];

@@ -102,6 +102,8 @@ export function quotaAlert(
   agent: string,
   now: number,
 ): QuotaAlert | null {
+  // An agent without account folders (Antigravity) has nothing to switch to.
+  if (!agentUsesAccounts(agent)) return null;
   const used = usedPercent(providers, current, agent, now);
   const level = quotaLevel(used);
   if (level === "ok" || used === null) return null;

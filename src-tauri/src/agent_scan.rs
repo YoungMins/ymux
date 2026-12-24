@@ -408,7 +408,7 @@ pub fn other_agents(
             // writes no conversation. Print runs and subcommands may, so stay.
             if kind == AgentKind::Agy
                 && (crate::agent_binding::is_agy_updater(&p.argv)
-                    || crate::agent_binding::is_agy_model_list(&p.argv))
+                    || crate::agent_binding::is_agy_query(&p.argv))
             {
                 return None;
             }

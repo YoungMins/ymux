@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-2.9.0-7fdbca?style=flat-square" alt="version 2.9.0" />
+  <img src="https://img.shields.io/badge/version-2.9.1-7fdbca?style=flat-square" alt="version 2.9.1" />
 </p>
 
 <p align="center">
@@ -307,7 +307,12 @@ per workspace and need Claude Code, Codex or Antigravity CLI (`agy`) in both pan
   agent's answer cannot be read in an agent-started conversation, yMux waits 60
   seconds while the agent is quiet, reads once more and gives up on that branch.
   A queued message is not pasted behind text you have typed but not sent, when
-  yMux can read the agent's input box.
+  yMux can read the agent's input box. It is not typed into a shell that is at
+  its prompt either (an agent running in the background of the pane), in shells
+  that report their prompt.
+- **Trust.** A linked agent acts on what its peer writes, and that may contain
+  text from web pages or files. Link agents that run with permission prompts off
+  only when you accept that.
 
 Link text stays on the machine, except what the phone's conversation view
 already shows (see Remote server).
@@ -658,14 +663,16 @@ and width persist; drag the left edge to resize.
   server refuses a drive root or your home folder itself.
 - **Usage**: switch to it with the panel's usage icon (the toolbar's side-panel
   button reopens the last view) or open it from the command palette. It shows:
-  - local token counts for Claude Code and Codex, read from their session logs,
+  - local token counts for Claude Code, Codex and Antigravity, read from their session logs,
     for the last 5 hours, last 7 days or all recorded history, grouped by AI
     provider, model, project or account, with a total line for the selected
     period (**All recorded usage** shows the grand total);
   - remaining 5-hour and weekly quota with a reset countdown, shown as
     remaining or used (your choice). Quotas are fetched directly from Anthropic
     and OpenAI using the sign-in token those CLIs already stored on your PC
-    (see [Privacy](#privacy));
+    (see [Privacy](#privacy)). Antigravity quota is shown per model group and
+    refreshes about every 5 minutes. Only signed-in CLIs are shown per account (the default account also keeps
+    a CLI with recorded usage);
   - a warning when a running Claude Code or Codex account reaches 80% of its
     5-hour or weekly limit: a toast, plus a system notification if
     notifications are on. It works whether the view is open or not.
@@ -830,7 +837,8 @@ its own are the GitHub update check (the occasional rating / star banner sends
 nothing) and, if you use the Usage view or run Claude Code or Codex in a
 panel (about once a minute, every 5 minutes while the window is hidden), quota
 requests to Anthropic and OpenAI that send the token those CLIs already stored
-locally to the provider that issued it. If you turn on the activity log you
+locally to the provider that issued it. For Antigravity, ymux runs its own
+`agy usage` command instead (at most every 5 minutes on its own), which asks Google. If you turn on the activity log you
 may also point ymux at webhook destinations and a summarizer endpoint; data goes
 only where you send it (see [Activity log & notifications](#activity-log--notifications)).
 If you switch on the remote server, ymux keeps an encrypted connection to the

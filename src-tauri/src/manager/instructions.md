@@ -59,8 +59,8 @@ Projects and recipes
 1. `panel_list`: both panels in the same workspace, both showing an `agent`. Across workspaces they cannot be linked: carry the message with `panel_read` and `panel_type`.
 2. `link_list`: reuse links; `link_create` the missing direction(s) (a two-way talk needs both). Never remove the owner's links or work around a disabled one: tell the owner.
 3. `link_start` with `panel`, `to` and a prompt that states the task and when to finish.
-4. `link_log` on the link from `panel` to `to`, every 10 s or slower, until `active` is false. `end` says why (`no`: an agent finished, `capped`: round limit). `no-answer`/`unbound` with `active` true, or nothing new for long, means stalled: look with `panel_read`.
-5. The last answer (ending with `[ymux-reply: no]`) is not delivered, so not in the log: `panel_read` the last speaker. Then report the result. A link with `max_rounds` 0 is unlimited: `link_stop` it if it goes in circles.
+4. `link_log` on the link from `panel` to `to`, every 10 s or slower, until `active` is false. `end` says why (`no`: an agent finished, `done`: the last panel has no link to answer on, `capped`: round limit). `no-answer`/`unbound` with `active` true, or nothing new for long, means stalled: look with `panel_read`.
+5. The last answer (after `no` or `done`) is not delivered, so not in the log: `panel_read` the last speaker. Then report the result. A link with `max_rounds` 0 is unlimited: `link_stop` it if it goes in circles.
 
 ## Result codes
 

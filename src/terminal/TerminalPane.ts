@@ -1,7 +1,7 @@
 // Wraps a single xterm.js Terminal + its addons and bridges stdin/stdout with
 // the Rust PTY session via `api.spawnPane`, `api.writePane`, `onPaneData`.
 
-import { Terminal } from "@xterm/xterm";
+import { Terminal, type IMarker } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { SearchAddon } from "@xterm/addon-search";
@@ -20,7 +20,7 @@ import { api, describeError, onPaneCwd, onPaneData, onPaneExit } from "../ipc/br
 import { registerResubscriber, reportWriteFailure } from "../ipc/ipcFallback";
 import { HotKeyBar } from "./HotKeyBar";
 import { arrowKeyBytes } from "./arrowKey";
-import { forgetDraft, hasDraft, noteShellPrompt, resetInput } from "./inputDraft";
+import { forgetDraft, hasDraft, noSubmitSinceReport, noteShellPrompt, resetInput } from "./inputDraft";
 import { menuIsPending } from "../remote/dialogState";
 import { t, onLangChange } from "../i18n/i18n";
 import { onAppearanceChange, resolvedAppearance } from "../appearance/appearance";
@@ -171,6 +171,10 @@ const SCROLLBACK_MAX_WAIT_MS = 30000;
 /// styled lines of ~130 bytes, so serialising the full 10,000-line buffer
 /// only costs a main-thread freeze for text that is cut off anyway.
 const SCROLLBACK_SAVE_LINES = 2000;
+/// Most rows a shell prompt takes below its report (a blank line and a few
+/// prompt lines). Every agent's UI is taller.
+const PROMPT_ROWS = 4;
+
 /// How long a startup command waits for the shell's first prompt before it is
 /// typed anyway (`waitForFirstPrompt`'s cap).
 const STARTUP_PROMPT_CAP_MS = 5000;
@@ -573,9 +577,11 @@ export class TerminalPane implements Pane {
     // One per prompt, unlike the backend's cwd event, which only reports
     // changes. False: nothing else is affected.
     this.term.parser.registerOscHandler(7, (data) => {
-      noteShellPrompt(this.id, data);
+      this.noteShellReport(data);
       return false;
     });
+
+    this.term.onWriteParsed(() => this.watchPrompt());
 
     this.term.parser.registerOscHandler(9, (data) => {
       if (!/^\d+;/.test(data)) {
@@ -1302,6 +1308,49 @@ export class TerminalPane implements Pane {
       out += "\n";
     }
     return typed ? out.trim() : "";
+  }
+
+  /// Where the shell last reported its prompt.
+  private promptMark: IMarker | null = null;
+  /// Something took the screen since that report: more rows below it than a
+  /// prompt has, or a full-screen program.
+  private promptPassed = false;
+
+  /// The shell's OSC 7 report, one per prompt.
+  noteShellReport(data: string): void {
+    noteShellPrompt(this.id, data);
+    this.promptMark?.dispose();
+    this.promptMark = this.term.registerMarker(0) ?? null;
+    this.promptPassed = false;
+  }
+
+  /// Latch, as output is parsed, that the screen went past the last prompt: a
+  /// pane that grows is repainted higher up, and can then end at the mark
+  /// again with an agent still on it.
+  watchPrompt(): void {
+    const mark = this.promptMark;
+    if (!mark || mark.line < 0 || this.promptPassed) return;
+    this.promptPassed = this.altScreen || this.lastRow(mark.line) - mark.line > PROMPT_ROWS;
+  }
+
+  /// The last row with text, looking no higher than `from`.
+  private lastRow(from: number): number {
+    const buf = this.term.buffer.active;
+    let y = buf.baseY + this.term.rows - 1;
+    while (y > from && (buf.getLine(y)?.translateToString(true) ?? "").trim() === "") y--;
+    return y;
+  }
+
+  /// The shell sits at its prompt: it reported one, no line was submitted
+  /// since, and the screen ends right there. An agent in the foreground fails
+  /// the second test, or (typed before the first prompt) the third: it has
+  /// drawn its UI below. False for a shell that reports nothing.
+  atShellPrompt(): boolean {
+    this.watchPrompt();
+    const mark = this.promptMark;
+    if (!mark || mark.line < 0 || this.promptPassed || !noSubmitSinceReport(this.id)) return false;
+    const last = this.term.buffer.active.getLine(this.lastRow(mark.line));
+    return (last?.translateToString(true) ?? "").trim() !== "";
   }
 
   /// A full-screen program (vim, less, htop) holds the terminal.

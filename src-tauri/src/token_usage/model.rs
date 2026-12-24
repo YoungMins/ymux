@@ -37,6 +37,9 @@ pub struct Quota {
     pub used_percent: f64,
     pub resets_at: Option<u64>,
     pub observed_at: u64,
+    /// The model group an agy limit belongs to; empty for Claude and Codex.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub group: String,
 }
 
 #[derive(Debug, Serialize)]

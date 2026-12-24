@@ -211,7 +211,7 @@ import type { AgentLink } from "../types";
 import { agyTurnEnded, claudeTurnEnds, codexTurnEnded } from "../canvas/turnEnd";
 import { CodexTurnGate } from "../canvas/codexTurns";
 import { modelCommand } from "./modelCommand";
-import { afterStop, hasDraft, isRestoredPrompt, clearWasSent, noteClearSent, noteStopped, shellPrompt } from "../terminal/inputDraft";
+import { afterStop, hasDraft, isRestoredPrompt, clearWasSent, noteClearSent, noteStopped, shellPrompt, promptReports } from "../terminal/inputDraft";
 import { dialogOnly } from "../fanout/blockingScreen";
 import { mergeSubagents } from "./chatSubagents";
 import { MODEL_HISTORY_ROWS, withScreenModel } from "./screenModel";
@@ -4231,7 +4231,7 @@ export class WorkspaceManager {
     if (!found) return;
     this.setLinks(found.wsId, patchLink(this.linksOf(found.wsId), id, patch));
     if (patch.enabled === false) {
-      this.linkCtl.dropHeld(id);
+      this.linkCtl.dropLink(id);
       this.linkCtl.endChainOf(found.link.from, "stopped");
       this.linkCtl.teacher.unlinked(found.link);
     }
@@ -4288,7 +4288,7 @@ export class WorkspaceManager {
   deleteLink(id: string): void {
     const found = this.linkWorkspace(id);
     if (!found) return;
-    this.linkCtl.dropHeld(id);
+    this.linkCtl.dropLink(id);
     this.linkCtl.endChainOf(found.link.from, "stopped");
     this.setLinks(found.wsId, withoutLink(this.linksOf(found.wsId), id));
     this.linkCtl.teacher.unlinked(found.link);
@@ -4447,7 +4447,7 @@ export class WorkspaceManager {
     // A link hop whose chain ended (or whose pane the human took over) is never pasted.
     for (;;) {
       const head = this.promptQueues.headTag(paneId);
-      if (head === undefined || !LinkRouter.isLinkTag(head) || this.linkCtl.router.liveTag(head)) break;
+      if (head === undefined || !LinkRouter.isLinkTag(head) || (this.linkCtl.router.liveTag(head) && !this.linkOff(head))) break;
       this.dropTaggedPrompts((t) => t === head);
       paneEvents.emit({ kind: "tagged-prompt-delivered", paneId, tag: head, sent: false, at: Date.now() });
     }
@@ -4459,6 +4459,9 @@ export class WorkspaceManager {
       // Nor behind text the owner has not sent. A box that reads empty, or cannot
       // be read, holds nothing back; every scan pumps the queue again.
       if (hasDraft(paneId) && pane.inputBoxText()) return;
+      // Nor into a shell: an agent in its background would let the message's
+      // lines run as commands.
+      if (pane.atShellPrompt()) return;
     }
     const text = this.promptQueues.claim(
       paneId,
@@ -4467,7 +4470,14 @@ export class WorkspaceManager {
       Date.now(),
       { focused: this.focusedPaneId === paneId, inputAt: pane.userInputAt },
     );
-    if (text !== null) void this.deliverQueued(paneId, pane, text);
+    const link = next !== undefined && (LinkRouter.isLinkTag(next) || isSetupTag(next));
+    if (text !== null) void this.deliverQueued(paneId, pane, text, link ? next : undefined);
+  }
+
+  /// The hop's link was disabled or deleted (perhaps mid-delivery).
+  private linkOff(tag: string): boolean {
+    const id = LinkRouter.linkIdOf(tag);
+    return id !== null && !this.linkWorkspace(id)?.link.enabled;
   }
 
   /// After a Stop an agent may put the stopped prompt back in its box, and a
@@ -4527,10 +4537,15 @@ export class WorkspaceManager {
 
   /// Paste `text` the way a user paste would, then press Enter once the paste
   /// is written (the Enter is re-checked against the agent and the screen).
-  private async deliverQueued(paneId: Uuid, pane: TerminalPane, text: string): Promise<void> {
+  private async deliverQueued(paneId: Uuid, pane: TerminalPane, text: string, linkTag?: string): Promise<void> {
     const fit = (): boolean => {
+      if (linkTag !== undefined && this.linkOff(linkTag)) return false;
       return !!this._agents[paneId]?.lead && this.queuePhaseOf(paneId) !== "waiting";
     };
+    // A shell prompt reported after the paste means the agent is gone from the
+    // foreground: no Enter. (The paste's echo moves the screen, so
+    // `atShellPrompt` cannot be asked again.)
+    let reports = 0;
     const delivery = newDelivery();
     this.deliveries.set(paneId, delivery);
     const { outcome, entered } = await runDelivery({
@@ -4549,6 +4564,8 @@ export class WorkspaceManager {
           mark.delivered();
           return;
         }
+        if (linkTag !== undefined && pane.atShellPrompt()) return;
+        reports = promptReports(paneId);
         if (!pane.pasteText(text)) return;
         // Written (even if only partly): this prompt is spent whatever
         // follows, or it would be pasted a second time on top of itself.
@@ -4558,7 +4575,11 @@ export class WorkspaceManager {
           if (
             await pane.submitAfterPaste(
               300,
-              () => !(delivery.stopped && clearable) && fit() && pane.screenBlock(text, true) === null,
+              () =>
+                !(delivery.stopped && clearable) &&
+                fit() &&
+                (linkTag === undefined || promptReports(paneId) === reports) &&
+                pane.screenBlock(text, true) === null,
               () => this.agentSnapshotAt,
               false,
               () => (delivery.enteredAt = Date.now()),

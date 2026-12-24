@@ -30,7 +30,8 @@ export interface ProviderUsage {
   readonly five_hour: TokenTotals;
   readonly seven_day: TokenTotals;
   readonly all_time: TokenTotals;
-  readonly quotas: readonly { readonly window_minutes: number; readonly used_percent: number; readonly resets_at: number | null; readonly observed_at: number }[];
+  /** `group` names the model family a window counts for (Antigravity only). */
+  readonly quotas: readonly { readonly window_minutes: number; readonly used_percent: number; readonly resets_at: number | null; readonly observed_at: number; readonly group?: string }[];
   readonly files: number;
   readonly skipped: number;
   /** Per-card notices: partial, file_limit, quota_unavailable, quota_stale. */
@@ -84,6 +85,29 @@ export function indexingPercent(usage: Pick<TokenUsage, "indexing" | "indexed_by
 
 /** Poll interval (ms) of the usage view: fast while history is being indexed. */
 export function pollIntervalMs(indexing: boolean): number { return indexing ? 2_000 : 10_000; }
+const PROVIDER_LABELS: Readonly<Record<string, string>> = { claude: "Claude Code", codex: "Codex", agy: "Antigravity" };
+export function providerLabel(id: string): string { return PROVIDER_LABELS[id] ?? id; }
+/** The cards worth showing: only CLIs that are signed in, per account. Rows, heatmap and totals are not filtered. */
+export function visibleProviders(providers: readonly ProviderUsage[]): ProviderUsage[] {
+  return providers.filter((p) => {
+    const used = p.all_time.total > 0;
+    if (p.auth_status === "not_detected") return p.account === "" && used;
+    if (p.auth_status === "unknown" && p.id === "agy") return used || p.quotas.length > 0;
+    return true;
+  });
+}
+/** Age (s) past which a quota snapshot is stale; Antigravity's is only re-read every 5 minutes. */
+export function staleAfterSeconds(id: string): number { return id === "agy" ? 660 : 120; }
+/**
+ * The window with the least left across the groups. Each group counts with its
+ * window of `minutes`; a group without one (it does not apply while another
+ * limit is used up) counts with whichever window does apply.
+ */
+export function tightestQuota(quotas: ProviderUsage["quotas"], minutes: number, now: number): ProviderUsage["quotas"][number] | undefined {
+  const live = quotas.filter((q) => remainingQuota(q, now) !== null);
+  const has = new Set(live.filter((q) => q.window_minutes === minutes).map((q) => q.group));
+  return live.filter((q) => q.window_minutes === minutes || !has.has(q.group)).sort((a, b) => b.used_percent - a.used_percent)[0];
+}
 export interface AccountGroup {
   readonly account: string;
   /** Every other account that shares a folder with one of this group's cards. */
@@ -96,7 +120,8 @@ export function groupProvidersByAccount(providers: readonly ProviderUsage[]): Ac
   for (const provider of providers) {
     const group = groups.get(provider.account) ?? { also: [], providers: [] };
     group.providers.push(provider);
-    for (const other of provider.also) if (other !== provider.account && !group.also.includes(other)) group.also.push(other);
+    // Every account shares agy's one folder; that says nothing about the others' Claude or Codex folders.
+    if (provider.id !== "agy") for (const other of provider.also) if (other !== provider.account && !group.also.includes(other)) group.also.push(other);
     groups.set(provider.account, group);
   }
   return [...groups].map(([account, group]) => ({ account, ...group }));

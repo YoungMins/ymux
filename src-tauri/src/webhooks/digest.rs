@@ -357,7 +357,11 @@ pub fn build(
             continue;
         }
         let acc = (names.account)(&h.account);
-        let entry = tokens.entry((name(&acc), name(&h.provider))).or_default();
+        let provider = match h.provider.as_str() {
+            "agy" => "Antigravity",
+            other => other,
+        };
+        let entry = tokens.entry((name(&acc), name(provider))).or_default();
         *entry = entry.saturating_add(h.total);
     }
     d.tokens_total = tokens.values().fold(0u64, |a, t| a.saturating_add(*t));
@@ -759,9 +763,10 @@ mod tests {
             h(2, "work", "codex", 500),
             h(23, "work", "codex", 700),
             h(24, "", "claude", 9_000),
+            h(3, "", "agy", 100),
         ];
         let d = build("2026-11-12", false, (at(0), at(24)), &[], &hours, &n);
-        assert_eq!(d.tokens_total, 4_200);
+        assert_eq!(d.tokens_total, 4_300);
         assert_eq!(
             d.tokens[0],
             TokenLine {
@@ -771,6 +776,7 @@ mod tests {
             }
         );
         assert_eq!(d.tokens[1].total, 1_200);
+        assert_eq!(d.tokens[2].provider, "Antigravity");
     }
 
     #[test]

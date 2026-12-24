@@ -87,6 +87,9 @@ pub struct ClaudePidFile {
     pub session_id: String,
     /// Milliseconds since the Unix epoch.
     pub started_at_ms: u64,
+    /// The process's own start in Unix seconds, when the file states it in the
+    /// Windows form ([`filetime_secs`]).
+    pub proc_start_secs: Option<u64>,
     pub entrypoint: Option<String>,
 }
 
@@ -99,6 +102,10 @@ pub fn parse_claude_pid_file(json: &str) -> Option<ClaudePidFile> {
         pid: u32::try_from(v.get("pid")?.as_u64()?).ok()?,
         session_id: v.get("sessionId")?.as_str()?.to_string(),
         started_at_ms: v.get("startedAt")?.as_u64()?,
+        proc_start_secs: v
+            .get("procStart")
+            .and_then(|p| p.as_str())
+            .and_then(filetime_secs),
         entrypoint: v
             .get("entrypoint")
             .and_then(|e| e.as_str())
@@ -106,8 +113,17 @@ pub fn parse_claude_pid_file(json: &str) -> Option<ClaudePidFile> {
     })
 }
 
+/// A Windows FILETIME (100 ns ticks since 1601) as Unix seconds. `None` for
+/// anything outside 2001..2100, so another platform's `procStart` is ignored.
+fn filetime_secs(ticks: &str) -> Option<u64> {
+    let secs = (ticks.parse::<u64>().ok()? / 10_000_000).checked_sub(11_644_473_600)?;
+    (1_000_000_000..4_102_444_800)
+        .contains(&secs)
+        .then_some(secs)
+}
+
 /// How long after the OS says a process started its pid file may say it
-/// started. Claude writes `startedAt` from JS once the runtime is up, which is
+/// started, when the file does not state the process's own start. Claude writes `startedAt` from JS once the runtime is up, which is
 /// after the process exists; two minutes absorbs a slow start while still
 /// rejecting a stale file whose pid the OS has since reused.
 pub const PID_FILE_START_SLACK_SECS: u64 = 120;
@@ -125,8 +141,16 @@ pub fn registry_session_id(probe: &ProcessKey, file: &ClaudePidFile) -> Option<S
     if file.pid != probe.pid {
         return None;
     }
-    let started = file.started_at_ms / 1000;
-    if started < probe.start_secs || started > probe.start_secs + PID_FILE_START_SLACK_SECS {
+    // `startedAt` waits for the folder-trust question, which may stay open for
+    // any time, so the process's own start decides when the file has it.
+    let same_process = match file.proc_start_secs {
+        Some(start) => start.abs_diff(probe.start_secs) <= 1,
+        None => {
+            let started = file.started_at_ms / 1000;
+            (probe.start_secs..=probe.start_secs + PID_FILE_START_SLACK_SECS).contains(&started)
+        }
+    };
+    if !same_process {
         return None;
     }
     if file.entrypoint.as_deref() != Some("cli") {
@@ -221,10 +245,15 @@ pub fn is_agy_updater(argv: &[String]) -> bool {
         .any(|a| a == "--bg-updater" || a.starts_with("--bg-updater="))
 }
 
-/// `agy models`: it lists and exits, writing no conversation. ymux runs it
-/// itself for the chat view, so it must not count as a rival author.
-pub fn is_agy_model_list(argv: &[String]) -> bool {
-    matches!(cli_args(argv), [only] if only == "models")
+/// `agy models` / `agy usage [--json]`: they print and exit, writing no
+/// conversation. ymux runs both itself (chat view, usage limits), so they must
+/// not count as a rival author.
+pub fn is_agy_query(argv: &[String]) -> bool {
+    match cli_args(argv) {
+        [only] => only == "models" || only == "usage",
+        [first, flag] => first == "usage" && flag == "--json",
+        _ => false,
+    }
 }
 
 /// Whether an agy process is something other than an interactive session: the
@@ -651,6 +680,11 @@ mod tests {
 
     #[test]
     fn agy_background_and_continue() {
+        // What ymux asks for itself is neither a session nor a rival.
+        let usage = argv(&["agy", "usage", "--json"]);
+        assert!(is_background_agy(&usage) && is_agy_query(&usage));
+        assert!(is_agy_query(&argv(&["agy", "models"])));
+        assert!(!is_agy_query(&argv(&["agy", "-p", "usage"])));
         for a in [
             argv(&["agy", "-p", "x"]),
             argv(&["agy", "--print=x"]),
@@ -1058,6 +1092,7 @@ mod tests {
         assert_eq!(f.pid, 53676);
         assert_eq!(f.session_id, "20aebce7-f8e2-4582-b480-bf1ae90d7a0b");
         assert_eq!(f.started_at_ms, 1_790_212_419_413);
+        assert_eq!(f.proc_start_secs, Some(1_790_212_418));
         assert_eq!(f.entrypoint.as_deref(), Some("cli"));
         assert_eq!(parse_claude_pid_file("{}"), None);
         assert_eq!(parse_claude_pid_file("not json"), None);
@@ -1070,6 +1105,7 @@ mod tests {
             pid: 53676,
             session_id: ID_A.to_string(),
             started_at_ms: 1_790_212_419_413,
+            proc_start_secs: None,
             entrypoint: Some("cli".into()),
         };
         assert_eq!(registry_session_id(&p.key(), &file), Some(ID_A.to_string()));
@@ -1088,5 +1124,30 @@ mod tests {
         let mut evil = file;
         evil.session_id = "$(rm -rf /)".into();
         assert_eq!(registry_session_id(&p.key(), &evil), None);
+    }
+
+    #[test]
+    fn the_pid_file_survives_a_folder_trust_question_left_open() {
+        // Seen live: `startedAt` 161 s after the process, answered late.
+        let json = r#"{"pid":88076,"sessionId":"605b87c8-ec67-4e4a-bc9a-3e10c0f5dac4","startedAt":1798095040174,"procStart":"134425684792348929","entrypoint":"cli"}"#;
+        let file = parse_claude_pid_file(json).expect("parses");
+        let id = Some("605b87c8-ec67-4e4a-bc9a-3e10c0f5dac4".to_string());
+        assert_eq!(
+            registry_session_id(&proc(88076, 1_798_094_879).key(), &file),
+            id
+        );
+        // A reused pid is told apart even within the old two minutes.
+        assert_eq!(
+            registry_session_id(&proc(88076, 1_798_094_950).key(), &file),
+            None
+        );
+        // Another platform's `procStart` leaves the slack rule in place.
+        let other = json.replace("134425684792348929", "Thu Dec 24 15:47:59 2026");
+        let file = parse_claude_pid_file(&other).expect("parses");
+        assert_eq!(file.proc_start_secs, None);
+        assert_eq!(
+            registry_session_id(&proc(88076, 1_798_095_000).key(), &file),
+            id
+        );
     }
 }

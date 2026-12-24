@@ -28,6 +28,10 @@ interface State {
   stopped: boolean;
   /// Our one Ctrl+C for this Escape has been sent.
   clearTried: boolean;
+  /// Prompt reports since the shell started.
+  reports: number;
+  /// A line was submitted since the last report.
+  submitted: boolean;
 }
 
 const panes = new Map<string, State>();
@@ -43,6 +47,8 @@ const fresh = (): State => ({
   reportAt: -1,
   stopped: false,
   clearTried: false,
+  reports: 0,
+  submitted: false,
 });
 
 /// Keys that type no text and so start no draft: Escape, Shift+Tab, Left,
@@ -94,12 +100,15 @@ export function noteWrite(pane: string, data: string): void {
     else if (part === "\r") {
       s.draft = s.pasting || s.last === "\\" || s.last === "\x1b";
       if (!s.draft) {
+        s.submitted = true;
         s.owed++;
         s.stopped = s.clearTried = false;
       }
     } else {
       s.draft = true;
-      if (!s.pasting) s.owed += part.split("\n").length - 1;
+      const lines = s.pasting ? 0 : part.split("\n").length - 1;
+      if (lines > 0) s.submitted = true;
+      s.owed += lines;
     }
     s.last = part[part.length - 1];
   }
@@ -156,8 +165,25 @@ export function noteShellPrompt(pane: string, report: string): void {
   const s = state(pane);
   s.host ??= host;
   s.reportAt = s.writes;
+  s.reports++;
+  s.submitted = false;
   if (s.owed > 0) s.owed--;
   s.promptAt = host === s.host && s.owed === 0 ? s.writes : -1;
+}
+
+/// The shell (local or not) reported a prompt and no line was submitted since:
+/// an agent typed at that prompt is not running. Typing without Enter does not
+/// count, and nor does `shellPrompt`'s count of owed reports, which drifts
+/// while an agent runs. Alone it is not proof: a command written before the
+/// first prompt is reported after it (see `TerminalPane.atShellPrompt`).
+export function noSubmitSinceReport(pane: string): boolean {
+  const s = panes.get(pane);
+  return !!s && s.reports > 0 && !s.submitted;
+}
+
+/// How many prompts the pane's shell has reported.
+export function promptReports(pane: string): number {
+  return panes.get(pane)?.reports ?? 0;
 }
 
 /// `free`: the local shell reported a prompt and nothing was written since,

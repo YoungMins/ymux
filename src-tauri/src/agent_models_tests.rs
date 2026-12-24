@@ -535,7 +535,7 @@ fn a_success_is_cached_longer_than_a_failure() {
 fn the_models_run_is_not_an_agent_of_a_pane() {
     let argv = ["agy".to_string(), "models".to_string()];
     assert!(crate::agent_binding::is_background_agy(&argv));
-    assert!(crate::agent_binding::is_agy_model_list(&argv));
+    assert!(crate::agent_binding::is_agy_query(&argv));
 }
 
 #[cfg(windows)]

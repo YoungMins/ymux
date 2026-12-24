@@ -1,4 +1,10 @@
 mod aggregate;
+mod agy_metadata;
+// Run and cached by the desktop build only; parsed and tested everywhere.
+#[cfg_attr(not(feature = "desktop"), allow(dead_code))]
+mod agy_quota;
+#[cfg(test)]
+mod agy_tests;
 mod background;
 #[cfg(feature = "desktop")]
 mod codex_quota;
@@ -13,6 +19,7 @@ mod harden_tests;
 mod index;
 #[cfg(test)]
 mod index_tests;
+mod login;
 mod model;
 mod parse;
 #[cfg(feature = "desktop")]
