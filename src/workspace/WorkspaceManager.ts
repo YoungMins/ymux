@@ -191,6 +191,7 @@ import {
 } from "../remote/remoteModel";
 import { StatusClock } from "../remote/statusClock";
 import { MenuIds, agentKey } from "../remote/menuId";
+import { buildUsage, USAGE_NOT_READY } from "../remote/usageModel";
 import { inputGeneration } from "../remote/inputGen";
 import { MAX_QUEUED, PromptQueues, runDelivery, queueSuffix, QUEUE_TICK_MS, type AgentPhase } from "./promptQueue";
 import { quotaPollWanted } from "../accounts/quotaModel";
@@ -207,7 +208,7 @@ import { LinkRouter, type LinkView } from "../canvas/linkRouter";
 import { LINK_REFUSAL_KEY, linkRefusal, linkTargets, outgoing, patchLink, startBlocker, withLink, withoutLink, withReturnLink, type LinkRefusal } from "../canvas/linkModel";
 import { registerPanelMenu } from "../canvas/panelMenu";
 import { ArrangeMode } from "../canvas/arrangeMode";
-import type { AgentLink } from "../types";
+import type { AgentLink, RemoteUsage } from "../types";
 import { agyTurnEnded, claudeTurnEnds, codexTurnEnded } from "../canvas/turnEnd";
 import { CodexTurnGate } from "../canvas/codexTurns";
 import { modelCommand } from "./modelCommand";
@@ -502,6 +503,10 @@ export class WorkspaceManager {
   private quotaAlerts = new Map<Uuid, QuotaAlert & { kind: string }>();
   private quotaTimer: ReturnType<typeof setInterval> | null = null;
   private quotaReadAt = -Infinity;
+  /// The last read that succeeded (when it began and ended, epoch ms), and the
+  /// one in flight.
+  private quotaData: { providers: readonly ProviderUsage[]; startedMs: number; atMs: number } | null = null;
+  private quotaReading: { startedMs: number; done: Promise<boolean> } | null = null;
   private quotaWarner = new QuotaWarner();
   private handoffs = new Map<Uuid, Handoff>();
   /// Re-pumps the prompt queues and hand-offs while any exist (a refused
@@ -3345,6 +3350,7 @@ export class WorkspaceManager {
       models: (id) => this.modelsFor(id),
       setModel: (id, change, deadlineMs) => this.changeModel(id, change, deadlineMs),
       subagents: (id) => this.subagentsFor(id),
+      usage: () => this.usageForPhone(),
       commands: (id) => this.commandsFor(id),
       // No agent installed is the one reason a bare shell at its prompt has.
       terminals: () =>
@@ -4906,13 +4912,50 @@ export class WorkspaceManager {
   private async pollQuota(): Promise<void> {
     if (!quotaPollDue(document.hidden, Date.now() - this.quotaReadAt) || !quotaPollWanted(this.liveAgentKinds())) return;
     this.quotaReadAt = Date.now();
-    try {
-      this.quotaProviders = (await api.getTokenUsage()).providers;
-    } catch {
-      return;
+    if (await this.readQuota()) this.warnQuota();
+  }
+
+  /// One read of the quota cards at a time, shared by the poll and a phone.
+  /// False when it failed. One that has not returned after 60 s is no longer
+  /// shared, so it cannot stop the reads (and the warning) after it.
+  private readQuota(): Promise<boolean> {
+    const startedMs = Date.now();
+    if (this.quotaReading && startedMs - this.quotaReading.startedMs < 60_000) return this.quotaReading.done;
+    const done: Promise<boolean> = api
+      .getTokenUsage()
+      .then(({ providers }) => {
+        // An abandoned read that comes back after a later one is old news.
+        if (this.quotaData && this.quotaData.startedMs > startedMs) return true;
+        this.quotaData = { providers, startedMs, atMs: Date.now() };
+        this.quotaProviders = providers;
+        this.recomputeQuota();
+        return true;
+      })
+      .catch(() => false)
+      .finally(() => {
+        if (this.quotaReading?.done === done) this.quotaReading = null;
+      });
+    this.quotaReading = { startedMs, done };
+    return done;
+  }
+
+  /// The `usage` op. Works with no agent running (the poll is off then) and
+  /// leaves the poll's schedule, hence its warning, alone.
+  private async usageForPhone(): Promise<RemoteUsage> {
+    // True: read. False: the read failed. Null: still waiting.
+    let read: boolean | null = true;
+    if (!this.quotaData || Date.now() - this.quotaData.atMs >= 60_000) {
+      let timer: number | undefined;
+      // 3 s: the phone gives up at 5 s, and a hidden window's timers run late.
+      const gaveUp = new Promise<null>((done) => (timer = window.setTimeout(done, 3_000, null)));
+      read = await Promise.race([this.readQuota(), gaveUp]);
+      window.clearTimeout(timer);
     }
-    this.recomputeQuota();
-    this.warnQuota();
+    const data = this.quotaData;
+    if (!data) return USAGE_NOT_READY;
+    // A late read says nothing against the last data but its age.
+    const now = read === null ? Date.now() : data.atMs;
+    return buildUsage(data.providers, this.accounts, data.atMs, read === false, now);
   }
 
   /// Say once when a running agent's account reaches 80% of a usage window.

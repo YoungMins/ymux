@@ -787,7 +787,7 @@ and files", any file or video (`file`), and start (capability `prompt`)
 or stop (capability `respond`) a conversation between linked agents (`link`),
 and, if the owner switched it on, start the manager agent (`manager`, rule 21).
 It can also list the pane's models, subagents and slash commands (`models`,
-`subagents`, `commands`), change the model or effort (`set_model`) and, if the
+`subagents`, `commands`), read each account's usage limits (`usage`), change the model or effort (`set_model`) and, if the
 owner switched it on, start an agent in a bare terminal (`start_agent`).
 That is all: there is no op for raw keys, new or closed panes (the one
 exception is `manager`, which makes and closes the manager's own pane), creating,
@@ -904,6 +904,16 @@ conversation names, see the Pictures bullet), and an unknown op is
   without asking the page and `commands` holds built-ins only (`builtin_only`).
   The user's own command names and descriptions do leave the PC, redacted and
   clipped; a name redaction would change is dropped.
+- **`usage` is a page-answered read too** (`view`, no fields, same budget as
+  `models` but one waiting place of its own, so it never takes theirs; works
+  with no agent running). A signed-out CLI is not sent. Only account names and colours,
+  limit groups, percentages and reset times leave: no token counts, projects,
+  paths, account ids, auth status or warning text (`remote/usageModel.ts`,
+  rebuilt again in `clip::usage`). The page reuses a read under 60 s old and
+  shares the one in flight with the quota poll (for at most 60 s; a later read
+  wins over an abandoned one). After 3 s it answers the last data, stale by its
+  age, or `ready:false`; a failed read marks it all stale. No limits = never
+  stale.
 - **`set_model` types the CLI's own `/model` or `/effort`, nothing else.**
   Capability `prompt`; `agent`, `what`, `id`, `effort`. The page takes only values
   from the list it LAST SERVED for that pane (`stale` otherwise; it never fetches
@@ -1671,18 +1681,18 @@ pnpm test              # Full suite: fmt + tsc + clippy + tests
 bash scripts/test.sh
 ```
 
-### Test count (Rust 1865 on Windows + frontend 2527)
+### Test count (Rust 1870 on Windows + frontend 2537)
 
-Measured 2026-12-27 on Windows with `cargo test --no-default-features --lib -p ymux`
-(1865 passed, 0 failed, 15 ignored), `cargo test -p ytheme -p ypath` and
+Measured 2026-12-28 on Windows with `cargo test --no-default-features --lib -p ymux`
+(1870 passed, 0 failed, 15 ignored), `cargo test -p ytheme -p ypath` and
 `npx vitest run`.
 
 | Crate | Tests | What they cover |
 |-------|-------|-----------------|
-| ymux_lib | 1865 pass + 15 ignored on Windows (without `desktop`) | Remote server link (`remote/`: frames and signed strings, P-256 keys + pairing proof, ECDH/HKDF link key and sealing, session authorisation, clip/redact, audit log, engine, conversation pictures (`image` op, `chat/pics.rs`), phone picture uploads (`upload` op, `upload.rs`, `upload_check.rs`), vectors copied from yMux-Server's `fixtures/`), Config model + TOML round-trip, PTY, OSC 7 (incl. `CwdChange` respelling dedupe), shell detect, macOS shell integration, updater, sysmonitor, git log/branch/worktree porcelain (non-ASCII + cross-source path comparison, real-git round-trip), filesystem + text-file commands (`fsx`, `fsops`, `textfile`: EOL/BOM round-trip), command guards (`ipc_guard`), resumable agent sessions (`agent_sessions.rs`, `agent_scan_disk.rs`: resume-argv building, selector stripping, transcript disk scan), agent registry (`agents.rs`), process-tree agent scan (`agent_scan.rs`), Claude Code http-hook settings merge + `y` migration (`agent_hooks.rs`), hook receiver auth/parsing/port choice + live listener (`hook_http.rs`) |
+| ymux_lib | 1870 pass + 15 ignored on Windows (without `desktop`) | Remote server link (`remote/`: frames and signed strings, P-256 keys + pairing proof, ECDH/HKDF link key and sealing, session authorisation, clip/redact, audit log, engine, conversation pictures (`image` op, `chat/pics.rs`), phone picture uploads (`upload` op, `upload.rs`, `upload_check.rs`), vectors copied from yMux-Server's `fixtures/`), Config model + TOML round-trip, PTY, OSC 7 (incl. `CwdChange` respelling dedupe), shell detect, macOS shell integration, updater, sysmonitor, git log/branch/worktree porcelain (non-ASCII + cross-source path comparison, real-git round-trip), filesystem + text-file commands (`fsx`, `fsops`, `textfile`: EOL/BOM round-trip), command guards (`ipc_guard`), resumable agent sessions (`agent_sessions.rs`, `agent_scan_disk.rs`: resume-argv building, selector stripping, transcript disk scan), agent registry (`agents.rs`), process-tree agent scan (`agent_scan.rs`), Claude Code http-hook settings merge + `y` migration (`agent_hooks.rs`), hook receiver auth/parsing/port choice + live listener (`hook_http.rs`) |
 | ytheme | 7 | Theme TOML round-trip, hex parsing, defaults |
 | ypath | 9 | NFC folding, drive/UNC/verbatim/WSL case rules, POSIX case sensitivity, backslash as a POSIX filename character |
-| _frontend_ | 2527 (186 files) | vitest: remote server page side (`src/remote/`, `RemoteSection`, `logicalLines`), layout tree, pane tabs, agent tree model, file dock (`cwdFollow`, `dockModel`), files pane models, editor models (EOL, close guard, drafts, keymap, headless CM6), git pane models (graph lanes, keys), bottom-anchored prompt, IME, pane status, workspace reorder, drop paths, viewport sync, scrollback, platform shortcut mapping, Settings shortcut list vs. main.ts's keydown handler (`shortcutList.test.ts`) |
+| _frontend_ | 2537 (188 files) | vitest: remote server page side (`src/remote/`, `RemoteSection`, `logicalLines`), layout tree, pane tabs, agent tree model, file dock (`cwdFollow`, `dockModel`), files pane models, editor models (EOL, close guard, drafts, keymap, headless CM6), git pane models (graph lanes, keys), bottom-anchored prompt, IME, pane status, workspace reorder, drop paths, viewport sync, scrollback, platform shortcut mapping, Settings shortcut list vs. main.ts's keydown handler (`shortcutList.test.ts`) |
 
 The 8 Windows-only `pty::osc7::tests` failures noted in earlier versions of
 this section no longer occur: the Windows run is clean.

@@ -499,6 +499,7 @@ function fakeHost(opts: {
       return "sent";
     },
     subagents: async () => [],
+    usage: async () => ({ ready: false, at_ms: 0, accounts: [] }),
     commands: async () => {
       linkCalls.push("own-commands");
       return [{ name: "/deploy", description: "Ship it", args: "", source: "user" }];

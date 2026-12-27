@@ -279,9 +279,11 @@ pub struct Engine {
 pub const CHAT_PER_SECOND: usize = 5;
 /// Most `image` commands one device may have accepted within a second.
 pub const IMAGE_PER_SECOND: usize = 12;
-/// Most `models`, `subagents` and `commands` together, per device per second.
+/// Most `models`, `subagents`, `commands` and `usage` together, per device per
+/// second.
 pub const READ_PER_SECOND: usize = 4;
-/// Most of those one device may have waiting on the app at once.
+/// Most of those one device may have waiting on the app at once. `usage`, which
+/// can wait seconds for the accounts, has one place of its own instead.
 const READS_IN_FLIGHT: usize = 2;
 /// Most `start_agent` commands accepted from one device within a minute.
 pub const STARTS_PER_MINUTE: usize = 6;
@@ -298,7 +300,7 @@ pub const WORK_MAX_BYTES: u64 = 512 * 1024 * 1024;
 
 /// The page-answered reads a phone repeats.
 fn is_counted_read(op: Op) -> bool {
-    matches!(op, Op::Models | Op::Subagents | Op::Commands)
+    matches!(op, Op::Models | Op::Subagents | Op::Commands | Op::Usage)
 }
 
 /// Ops a device can repeat at will: audited as counts, failures too.
@@ -1196,9 +1198,14 @@ impl Engine {
                     return;
                 }
                 // A slow disk must not let one device hold every waiting slot.
-                let held = |f: &InFlight| f.device_id == device_id && is_counted_read(f.op);
-                if is_read && self.inflight.values().filter(|f| held(f)).count() >= READS_IN_FLIGHT
-                {
+                let is_usage = request.op() == Op::Usage;
+                let places = if is_usage { 1 } else { READS_IN_FLIGHT };
+                let held = |f: &InFlight| {
+                    f.device_id == device_id
+                        && is_counted_read(f.op)
+                        && (f.op == Op::Usage) == is_usage
+                };
+                if is_read && self.inflight.values().filter(|f| held(f)).count() >= places {
                     self.reject_note(now, device_id, Code::Busy.as_str());
                     self.fail(device_id, re, Code::Busy);
                     return;
@@ -6781,5 +6788,41 @@ mod tests {
         r.e.frontend_reply(first, &json!({}), NOW + 1001);
         r.e.drain();
         assert!(has_request(&r.cmd(models, NOW + 1002)));
+    }
+
+    #[test]
+    fn usage_is_a_view_read_counted_with_the_others_and_needs_no_pane() {
+        let usage = json!({"op":"usage"});
+        let not_ready = json!({"ready":false,"at_ms":0,"accounts":[]});
+        let mut r = Rig::new("view");
+        r.e.set_share_chat(false);
+        for _ in 0..4 {
+            let out = r.cmd(usage.clone(), NOW);
+            r.e.frontend_reply(request_id(&out), &not_ready, NOW);
+            let out = r.e.drain();
+            assert_eq!(r.reply(&out)["data"], not_ready);
+            assert!(audits(&out).is_empty());
+        }
+        let out = r.cmd(usage.clone(), NOW);
+        assert!(!has_request(&out));
+        assert_eq!(r.reply(&out)["code"], "busy");
+
+        // One waiting at most, and it takes none of the other reads' places.
+        assert!(has_request(&r.cmd(usage.clone(), NOW + 1001)));
+        let out = r.cmd(usage, NOW + 1001);
+        assert!(!has_request(&out));
+        assert_eq!(r.reply(&out)["code"], "busy");
+        for op in ["subagents", "models"] {
+            r.e.set_share_chat(true);
+            assert!(
+                has_request(&r.cmd(json!({"op":op,"pane":PANE}), NOW + 2002)),
+                "{op}"
+            );
+        }
+        r.e.tick(NOW + 9_000);
+        assert!(audits(&r.e.drain()).is_empty());
+        r.e.tick(NOW + 70_000);
+        let lines = audits(&r.e.drain());
+        assert!(lines.iter().any(|l| l.op == "usage" && l.code == "timeout"));
     }
 }

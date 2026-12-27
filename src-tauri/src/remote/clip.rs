@@ -33,6 +33,15 @@ const SUBAGENTS_MAX: usize = 100;
 const COMMANDS_MAX: usize = 500;
 const ALIASES_MAX: usize = 8;
 const COMMANDS_BYTES: usize = 96 * 1024;
+const USAGE_ACCOUNTS_MAX: usize = 32;
+const USAGE_ALSO_MAX: usize = 8;
+const USAGE_CLIS_MAX: usize = 3;
+const USAGE_LIMITS_MAX: usize = 24;
+/// A limit's window is at most a year.
+const USAGE_MINUTES_MAX: u64 = 366 * 24 * 60;
+/// Accounts past this much JSON are left out: sealed and base64'd, the reply
+/// must stay under the relay's 200 KiB body limit (PROTOCOL.md).
+const USAGE_BYTES: usize = 144 * 1024;
 /// Where the producers cut a text before it is redacted here
 /// (`chat::subagents`, `agent_commands`, `agent_models`).
 const SUB_NAME_CUT: usize = 60;
@@ -894,6 +903,87 @@ fn subagent_list(data: &Value) -> Option<Value> {
     Some(json!({ "agents": agents }))
 }
 
+/// `usage`: names, colours, percentages and reset times, nothing else.
+fn usage(data: &Value) -> Option<Value> {
+    let ready = data.get("ready")?.as_bool()?;
+    let list = data.get("accounts")?.as_array()?;
+    if !ready {
+        return Some(json!({"ready": false, "at_ms": 0, "accounts": []}));
+    }
+    let mut bytes = 0;
+    let accounts: Vec<Value> = list
+        .iter()
+        .filter_map(usage_account)
+        .take(USAGE_ACCOUNTS_MAX)
+        .take_while(|a| {
+            bytes += a.to_string().len() + 1;
+            bytes < USAGE_BYTES - 128
+        })
+        .collect();
+    Some(json!({"ready": true, "at_ms": as_count(data.get("at_ms")), "accounts": accounts}))
+}
+
+fn usage_account(a: &Value) -> Option<Value> {
+    let kind = match str_of(a, "kind") {
+        k @ ("default" | "home" | "account") => k,
+        _ => return None,
+    };
+    let items = |key: &str| a.get(key).and_then(Value::as_array).into_iter().flatten();
+    // The phone names the default and home logins itself.
+    let (name, color) = if kind == "account" {
+        (
+            label(str_of(a, "name")).trim().to_string(),
+            hex_color(str_of(a, "color")),
+        )
+    } else {
+        Default::default()
+    };
+    let also: Vec<String> = items("also")
+        .filter_map(Value::as_str)
+        .map(|n| label(n).trim().to_string())
+        .filter(|n| !n.is_empty())
+        .take(USAGE_ALSO_MAX)
+        .collect();
+    let clis: Vec<Value> = items("clis")
+        .filter_map(usage_cli)
+        .take(USAGE_CLIS_MAX)
+        .collect();
+    Some(json!({"kind": kind, "name": name, "color": color, "also": also, "clis": clis}))
+}
+
+fn usage_cli(c: &Value) -> Option<Value> {
+    let id = match str_of(c, "id") {
+        i @ ("claude" | "codex" | "agy") => i,
+        _ => return None,
+    };
+    let limits: Vec<Value> = c
+        .get("limits")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|l| {
+            let minutes =
+                Some(as_count(l.get("minutes"))).filter(|m| (1..=USAGE_MINUTES_MAX).contains(m))?;
+            let used = l.get("used")?.as_f64().filter(|u| u.is_finite())?;
+            // Only Antigravity counts by model family.
+            let group = if id == "agy" {
+                label(str_of(l, "group")).trim().to_string()
+            } else {
+                String::new()
+            };
+            Some(json!({
+                "group": group,
+                "minutes": minutes,
+                "used": (used.clamp(0.0, 100.0) * 10.0).round() / 10.0,
+                "resets_ms": as_count(l.get("resets_ms")),
+            }))
+        })
+        .take(USAGE_LIMITS_MAX)
+        .collect();
+    let stale = c.get("stale") == Some(&Value::Bool(true));
+    Some(json!({"id": id, "stale": stale, "limits": limits}))
+}
+
 /// A command name the phone may send back: as it is, or not at all.
 fn command_name(v: &Value) -> Option<&str> {
     v.as_str().filter(|n| !n.is_empty() && label(n) == *n)
@@ -978,6 +1068,7 @@ pub fn reply_data(op: Op, data: &Value) -> Option<Value> {
             ],
         ),
         Op::Subagents => subagent_list(data),
+        Op::Usage => usage(data),
         // Fails closed; the engine uses `commands_reply`, which knows the switch.
         Op::Commands => commands_reply(data, true),
         Op::Upload => upload(data),
@@ -2367,5 +2458,107 @@ mod tests {
             reply_data(Op::Interrupt, &json!({"result":"gone","restored":true})),
             Some(json!({"result":"gone"}))
         );
+    }
+
+    fn usage_of(accounts: Value) -> Value {
+        reply_data(
+            Op::Usage,
+            &json!({"ready": true, "at_ms": 5, "accounts": accounts}),
+        )
+        .unwrap()["accounts"]
+            .take()
+    }
+
+    #[test]
+    fn a_usage_reply_of_the_contract_passes_unchanged() {
+        let data = json!({"ready": true, "at_ms": 1797946278267u64, "accounts": [
+            {"kind":"default","name":"","color":"","also":["Work"],"clis":[
+                {"id":"claude","stale":false,"limits":[
+                    {"group":"","minutes":300,"used":25.5,"resets_ms":1797946278000u64}]},
+                {"id":"codex","stale":true,"limits":[]}]},
+            {"kind":"home","name":"","color":"","also":[],"clis":[
+                {"id":"agy","stale":false,"limits":[
+                    {"group":"Gemini","minutes":10080,"used":99.9,"resets_ms":0}]}]},
+            {"kind":"account","name":"Work","color":"#e5873b","also":[],"clis":[]}]});
+        assert_eq!(reply_data(Op::Usage, &data), Some(data));
+    }
+
+    #[test]
+    fn a_usage_reply_is_rebuilt_and_hostile_values_dropped() {
+        let limit = |minutes: Value, used: Value| json!({"group":"g","minutes":minutes,"used":used,"resets_ms":-4,"observed_at":1});
+        let out = usage_of(json!([
+            {"kind":"root","clis":[]},
+            {"kind":"default","name":"secret","color":"red","email":"a@b.c","id":"acc-1",
+             "also":["sk-ant-abcdefgh12345678", 4, "", "Wo\u{202e}rk\n"],
+             "clis":[{"id":"gemini","limits":[]},
+                     {"id":"claude","stale":"yes","tokens":9,"limits":[
+                         limit(json!(300), json!(33.333)), limit(json!(300), json!(250)),
+                         limit(json!(300), json!(-1)), limit(json!(0), json!(1)),
+                         limit(json!("300"), json!(1)), limit(json!(1e12), json!(1)),
+                         limit(json!(300), json!("1")), limit(json!(300), Value::Null)]},
+                     {"id":"agy","limits":"none"}]}
+        ]));
+        assert_eq!(out.as_array().unwrap().len(), 1);
+        let a = &out[0];
+        assert_eq!((&a["name"], &a["color"]), (&json!(""), &json!("")));
+        assert!(!out.to_string().contains("sk-ant"));
+        assert_eq!(a["also"].as_array().unwrap().last().unwrap(), "Work");
+        assert_eq!(a.as_object().unwrap().len(), 5);
+        assert_eq!(a["clis"].as_array().unwrap().len(), 2);
+        let claude = &a["clis"][0];
+        assert_eq!(claude["stale"], false);
+        let used: Vec<f64> = claude["limits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| l["used"].as_f64().unwrap())
+            .collect();
+        assert_eq!(used, [33.3, 100.0, 0.0]);
+        assert_eq!(
+            claude["limits"][0],
+            json!({"group":"","minutes":300,"used":33.3,"resets_ms":0})
+        );
+        assert_eq!(a["clis"][1], json!({"id":"agy","stale":false,"limits":[]}));
+    }
+
+    #[test]
+    fn a_usage_reply_is_capped_and_a_wrong_shape_refused() {
+        for bad in [
+            json!({}),
+            json!({"ready":"yes","accounts":[]}),
+            json!({"ready":true,"at_ms":1}),
+            json!({"ready":true,"accounts":{}}),
+        ] {
+            assert_eq!(reply_data(Op::Usage, &bad), None, "{bad}");
+        }
+        // Not ready carries nothing, whatever the page sent with it.
+        let out = reply_data(
+            Op::Usage,
+            &json!({"ready":false,"at_ms":9,"accounts":[{"kind":"home","clis":[]}]}),
+        );
+        assert_eq!(out, Some(json!({"ready":false,"at_ms":0,"accounts":[]})));
+
+        let limit = json!({"group":"g","minutes":300,"used":1.0,"resets_ms":0});
+        let cli = json!({"id":"agy","stale":false,"limits":vec![limit; 40]});
+        let account = json!({"kind":"account","name":"n","also":vec!["a"; 20],
+                             "clis":vec![cli; 5]});
+        let out = usage_of(json!(vec![account; 40]));
+        let first = &out[0];
+        assert_eq!(out.as_array().unwrap().len(), 32);
+        assert_eq!(first["also"].as_array().unwrap().len(), 8);
+        assert_eq!(first["clis"].as_array().unwrap().len(), 3);
+        assert_eq!(first["clis"][0]["limits"].as_array().unwrap().len(), 24);
+
+        // The longest names at every cap still fit one frame.
+        let long = "가 ".repeat(200);
+        let limit = json!({"group":long,"minutes":300,"used":1.0,"resets_ms":0});
+        let cli = json!({"id":"agy","limits":vec![limit; 24]});
+        let account = json!({"kind":"account","name":long,"also":vec![long.clone(); 8],
+                             "clis":vec![cli; 3]});
+        let out = usage_of(json!(vec![account; 32]));
+        assert!(!out.as_array().unwrap().is_empty());
+        // Sealed (nonce and tag) and base64'd, with room for the envelope.
+        let sealed = (out.to_string().len() + 1024 + 28).div_ceil(3) * 4;
+        assert!(sealed <= 204_800, "{sealed}");
     }
 }

@@ -155,6 +155,8 @@ pub enum Op {
     Commands,
     /// Starts an agent CLI in a bare terminal, typed by the page.
     StartAgent,
+    /// Each account's usage limits, answered by the page.
+    Usage,
 }
 
 impl Op {
@@ -178,6 +180,7 @@ impl Op {
             "subagents" => Some(Op::Subagents),
             "commands" => Some(Op::Commands),
             "start_agent" => Some(Op::StartAgent),
+            "usage" => Some(Op::Usage),
             _ => None,
         }
     }
@@ -202,13 +205,16 @@ impl Op {
             Op::Subagents => "subagents",
             Op::Commands => "commands",
             Op::StartAgent => "start_agent",
+            Op::Usage => "usage",
         }
     }
 
     /// The lowest capability that may run this op.
     pub fn needs(self) -> Cap {
         match self {
-            Op::List | Op::Peek | Op::Chat | Op::Image | Op::Models | Op::Subagents => Cap::View,
+            Op::List | Op::Peek | Op::Chat | Op::Image | Op::Models | Op::Subagents | Op::Usage => {
+                Cap::View
+            }
             Op::Answer | Op::Form | Op::Interrupt | Op::Link | Op::Manager => Cap::Respond,
             Op::Upload
             | Op::File
@@ -466,6 +472,8 @@ pub enum Request {
         pane: String,
         agent: &'static str,
     },
+    /// No pane: it is about the accounts.
+    Usage,
 }
 
 /// Which of the two a [`Request::SetModel`] changes.
@@ -594,6 +602,7 @@ impl Request {
             Request::Subagents { .. } => Op::Subagents,
             Request::Commands { .. } => Op::Commands,
             Request::StartAgent { .. } => Op::StartAgent,
+            Request::Usage => Op::Usage,
         }
     }
 
@@ -602,7 +611,8 @@ impl Request {
             Request::List
             | Request::Upload { .. }
             | Request::File { .. }
-            | Request::Manager { .. } => "",
+            | Request::Manager { .. }
+            | Request::Usage => "",
             Request::Peek { pane, .. }
             | Request::Chat { pane, .. }
             | Request::Image { pane, .. }
@@ -712,6 +722,7 @@ impl Request {
             Request::StartAgent { pane, agent } => {
                 json!({"id": id, "op": "start_agent", "pane": pane, "agent": agent})
             }
+            Request::Usage => json!({"id": id, "op": "usage"}),
         }
     }
 }
@@ -1160,6 +1171,10 @@ pub fn parse_request(cmd: &Value) -> Result<Request, Code> {
                 pane: pane_field(cmd)?,
                 agent: agent.as_str(),
             })
+        }
+        Op::Usage => {
+            only(obj, &[])?;
+            Ok(Request::Usage)
         }
         Op::Commands => {
             only(obj, &["pane", "lang"])?;
@@ -2275,6 +2290,19 @@ mod tests {
             json!(1),
         ] {
             bad(&good[5], "sub", sub);
+        }
+    }
+
+    #[test]
+    fn usage_takes_no_field_not_even_a_pane() {
+        let r = parse_request(&json!({"op":"usage"})).unwrap();
+        assert_eq!((r.op(), r.pane(), r.needs()), (Op::Usage, "", Cap::View));
+        assert_eq!(r.event(3), json!({"id": 3, "op": "usage"}));
+        assert_eq!(Op::parse(Op::Usage.as_str()), Some(Op::Usage));
+        for extra in ["pane", "refresh", "account"] {
+            let mut c = json!({"op":"usage"});
+            c[extra] = json!("7f1d3a52-0b1e-4c7e-9a55-1f2e3d4c5b6a");
+            assert_eq!(parse_request(&c), Err(Code::BadRequest), "{c}");
         }
     }
 }

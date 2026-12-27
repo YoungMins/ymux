@@ -503,7 +503,8 @@ export type RemoteOp =
   | "set_model"
   | "subagents"
   | "commands"
-  | "start_agent";
+  | "start_agent"
+  | "usage";
 
 /// `manager://request` payload: one tool call from the manager agent. It is
 /// answered with `manager_reply({ id, data })`; `deadline_ms` is an epoch time.
@@ -516,6 +517,28 @@ export interface ManagerRequest {
 
 /// `remote://request` payload: one authorised command to carry out. It is
 /// answered with `remote_reply({ id, data })`.
+/// The `usage` op's reply.
+export interface RemoteUsage {
+  ready: boolean;
+  /// When the limits were read; 0 while not ready.
+  at_ms: number;
+  accounts: {
+    kind: "default" | "home" | "account";
+    /// "" for default and home: the phone names those.
+    name: string;
+    color: string;
+    also: string[];
+    clis: RemoteUsageCli[];
+  }[];
+}
+
+export interface RemoteUsageCli {
+  id: "claude" | "codex" | "agy";
+  stale: boolean;
+  /// `used` is a percentage; `resets_ms` 0 = unknown.
+  limits: { group: string; minutes: number; used: number; resets_ms: number }[];
+}
+
 export interface RemoteRequest {
   id: number;
   op: RemoteOp;

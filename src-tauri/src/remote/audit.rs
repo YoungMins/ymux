@@ -19,7 +19,8 @@ pub struct Entry {
     pub device: String,
     /// A fixed word: `list`, `peek`, `answer`, `interrupt`, `prompt`, `link`,
     /// `manager_start`, `manager_stop`, `manager_stop_all`, `models`,
-    /// `set_model`, `subagents`, `commands`, `start_agent`, `pair`, `unpair`,
+    /// `set_model`, `subagents`, `commands`, `start_agent`, `usage`, `pair`,
+    /// `unpair`,
     /// `cap`, or `?`.
     pub op: &'static str,
     pub pane: String,

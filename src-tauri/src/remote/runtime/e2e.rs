@@ -349,6 +349,18 @@ impl PageLogic for Canned {
                     && label_matches(&screen, label);
                 json!({"result": if ok { "sent" } else { "stale" }})
             }
+            // Fields the phone must never see (`id`, `email`, `tokens`) are in
+            // the page's answer on purpose: the backend rebuilds the reply.
+            "usage" => json!({"ready": true, "at_ms": 1_700_000_000_000u64, "accounts": [
+                {"kind": "default", "name": "", "color": "", "also": ["Side"], "id": "acc-1", "clis": [
+                    {"id": "claude", "stale": false, "tokens": 12345, "limits": [
+                        {"group": "", "minutes": 300, "used": 25.54, "resets_ms": 1_700_000_900_000u64},
+                        {"group": "", "minutes": 10080, "used": 80, "resets_ms": 0}]},
+                    {"id": "agy", "stale": true, "limits": [
+                        {"group": "Gemini", "minutes": 300, "used": 10, "resets_ms": 0}]}]},
+                {"kind": "account", "name": "Work", "color": "#22c55e", "also": [], "email": "x@example.com",
+                 "clis": [{"id": "codex", "stale": false, "limits": []}]},
+            ]}),
             "interrupt" => json!({"result": "sent"}),
             "prompt" if payload["text"] == HANG_PROMPT => Value::Null,
             "prompt" => {
@@ -935,6 +947,7 @@ fn live_pair_session_commands_reconnect_removal() {
             // "dup once" reached the page once: the relay sent its frame twice and
             // the desktop answered the second copy `replay`.
             ("prompt", 4),
+            ("usage", 1),
         ],
     );
     assert_eq!(
@@ -978,7 +991,13 @@ fn live_pair_session_commands_reconnect_removal() {
     wait_file(&dir, "d.done");
     fake.assert_counts(
         "at the end",
-        &[("peek", 6), ("answer", 6), ("interrupt", 3), ("prompt", 5)],
+        &[
+            ("peek", 6),
+            ("answer", 6),
+            ("interrupt", 3),
+            ("prompt", 5),
+            ("usage", 1),
+        ],
     );
     assert_eq!(
         fake.prompt_texts(),
@@ -1617,6 +1636,7 @@ impl PageLogic for DemoPage {
             }),
             "set_model" => json!({"result": "sent"}),
             "subagents" => json!({"agents": []}),
+            "usage" => json!({"ready": false, "at_ms": 0, "accounts": []}),
             "commands" => json!({
                 "commands": [{"name": "/clear", "args": "", "desc": "Clear", "source": "builtin"}],
                 "more": false,

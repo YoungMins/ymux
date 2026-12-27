@@ -23,10 +23,11 @@ import type { CommandAgent } from "../chat/commandTable";
 import { isChatAgent } from "../workspace/chatMode";
 import { dialogRows, optionDetails } from "./chatDialog";
 import type { Lang } from "../i18n/i18n";
-import type { RemoteManagerState, RemotePane, RemoteRequest, RemoteTerminalPane, Uuid } from "../types";
+import type { RemoteManagerState, RemotePane, RemoteRequest, RemoteTerminalPane, RemoteUsage, Uuid } from "../types";
 import { dialogOnly } from "../fanout/blockingScreen";
 import { forgetDraft, hasDraft } from "../terminal/inputDraft";
 import { MenuIds, menuBlock, menuFingerprint, type Gens } from "./menuId";
+import { USAGE_NOT_READY } from "./usageModel";
 import {
   MAX_PROMPT_CHARS,
   buildPaneList,
@@ -113,6 +114,8 @@ export interface RemoteHost {
   /// the last 1.5 s of it.
   setModel(id: Uuid, change: ModelChange, deadlineMs: number): Promise<ModelOutcome | "confirm">;
   subagents(id: Uuid): Promise<ChatSubagent[]>;
+  /// Every account's usage limits, at most 60 s old where a read answers in time.
+  usage(): Promise<RemoteUsage>;
   /// The user's own commands (read from disk).
   commands(id: Uuid): Promise<ChatCommand[]>;
   /// Live terminals with no agent, and the chat agents installed here.
@@ -658,6 +661,7 @@ const FAILURE: Record<RemoteRequest["op"], unknown> = {
   models: { agent: "", turn: "", current: null, models: [] },
   set_model: { result: "failed" },
   subagents: { agents: [] },
+  usage: USAGE_NOT_READY,
   commands: { commands: [], more: false },
   list: { panes: [] },
   peek: { lines: [], menu: [], menu_id: "", question: [], blocked: null, status: "none" },
@@ -704,6 +708,8 @@ export async function handleRequest(host: RemoteHost, req: RemoteRequest): Promi
         return { result: await setModel(host, req) };
       case "subagents":
         return { agents: (await host.subagents(id)).slice(0, MAX_SUBAGENTS) };
+      case "usage":
+        return await host.usage();
       case "start_agent":
         return { result: await startAgent(host, id, req.agent, req.deadline_ms) };
       case "commands":
