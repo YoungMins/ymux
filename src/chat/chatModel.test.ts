@@ -134,6 +134,28 @@ describe("chat model", () => {
     expect(reconcile(pending, [], 100_000)).toEqual([]);
   });
 
+  it("keeps a bubble while the agent is busy, and counts from when it last was", () => {
+    const p: Pending = { id: 1, text: "later", attachments: 0, at: 0, after: "", idle: false };
+    expect(reconcile([p], [], 600_000, 600_000)).toHaveLength(1);
+    expect(reconcile([p], [], 659_000, 600_000)).toHaveLength(1);
+    expect(reconcile([p], [], 660_000, 600_000)).toEqual([]);
+  });
+
+  it("clears the bubbles a joined item holds, one occurrence each, also on later looks", () => {
+    const p = (id: number, text: string): Pending => ({ id, text, attachments: 0, at: 0, after: "", idle: false });
+    const left = (pending: Pending[], ...items: ChatItem[]) => reconcile(pending, items, 1).map((x) => x.id);
+    expect(left([p(1, "fix it"), p(2, "then test")], user("1.0", "fix it\nthen test"))).toEqual([]);
+    expect(left([p(1, "go"), p(2, "go")], user("1.0", "go\ngo"))).toEqual([]);
+    const withPicture = { ...p(2, "second"), attachments: 1 };
+    expect(left([p(1, "first"), withPicture], user("1.0", 'first\n"/a.png" second'))).toEqual([]);
+    // Only part of a line is not another message.
+    expect(left([p(1, "run"), p(2, "it")], user("1.0", "run it"))).toEqual([2]);
+    const items = [user("1.0", "again")];
+    const once = reconcile([p(1, "again"), p(2, "again")], items, 1);
+    expect(reconcile(once, items, 2).map((x) => x.id)).toEqual([2]);
+    expect(reconcile(once, [...items, user("2.0", "again")], 2)).toEqual([]);
+  });
+
   it("finds the newest plan and formats durations", () => {
     const todo = (id: string, text: string): ChatItem => ({
       ...call(id, ""),

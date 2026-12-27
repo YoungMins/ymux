@@ -275,6 +275,8 @@ interface Delivery {
   /// The prompt, when a Stop kept it from being sent and nothing of it is left
   /// in the agent's box.
   restored: string | null;
+  /// The send itself already pressed the Escape a Stop owes the running turn.
+  escaped?: boolean;
   ended: boolean;
   done: Promise<void>;
   end(): void;
@@ -3311,7 +3313,8 @@ export class WorkspaceManager {
           : remotePhase(this.pageLead(id), this.paneStatus.get(id) ?? "idle", () =>
               this.remoteDialogs.stable(id),
             ),
-      queued: (id) => this.promptQueues.count(id),
+      userQueued: (id) => this.promptQueues.userCount(id),
+      delivering: (id) => this.promptQueues.holds(id, null) === "pending" || this.sending(id),
       enqueue: (id, text) => {
         if (this.promptQueues.add(id, text) < 0) return false;
         this.emitUserInput(id);
@@ -3319,7 +3322,8 @@ export class WorkspaceManager {
         return true;
       },
       send: async (id, text, notAfterMs, attachments) => {
-        this.emitUserInput(id);
+        // Into a running turn it starts none (the links' read floor stays).
+        this.emitUserInput(id, this.remoteHost().phase(id) !== "working");
         // A chat message sits unsent in the input, or a command is going in:
         // not behind it.
         if (this.chatUnsent.has(id) || this.modelBusy.has(id) || this.modelStuck(id)) return "waiting";
@@ -3454,7 +3458,8 @@ export class WorkspaceManager {
     const kind = this._agents[paneId]?.lead?.kind;
     const p = found instanceof TerminalPane ? found : null;
     if (!kind || !p) return "no-agent";
-    if (this.modelBusy.has(paneId) || this.promptBusy.has(paneId) || this.remoteHost().phase(paneId) !== "ready") return "busy";
+    if (this.modelBusy.has(paneId) || this.promptBusy.has(paneId) || this.sending(paneId)) return "busy";
+    if (this.remoteHost().phase(paneId) !== "ready") return "busy";
     const held = this.promptQueues.holds(paneId, p.userInputAt);
     if (held === "pending") return "busy";
     if (this.linkSummary(paneId).active) return "linked";
@@ -3561,12 +3566,12 @@ export class WorkspaceManager {
           await delivery.done;
           // No Enter went out: only an earlier turn can be left to stop.
           if (delivery.enteredAt === null) {
-            if (delivery.working) interrupt(host, paneId);
+            if (delivery.working && !delivery.escaped) interrupt(host, paneId);
             this.emitUserInput(paneId);
             return { restored: delivery.restored };
           }
         }
-        if (delivery?.enteredAt) await this.promptTaken(paneId, delivery.enteredAt);
+        if (delivery?.enteredAt) await this.promptTaken(paneId, delivery.enteredAt, delivery.working);
         // Stopping the agent takes it out of a link chain, as Escape typed in
         // the terminal does.
         if (interrupt(host, paneId) !== "sent") return { restored: null };
@@ -3584,7 +3589,7 @@ export class WorkspaceManager {
         const quiet: RemoteHost = {
           ...host,
           send: async (id, body, notAfterMs, files) => {
-            this.emitUserInput(id);
+            this.emitUserInput(id, host.phase(id) !== "working");
             const r = await this.sendToPane(id, body, true, undefined, { from: null, kind: "prompt" }, false, notAfterMs, files, true);
             sent.raw = r;
             return r;
@@ -4459,10 +4464,18 @@ export class WorkspaceManager {
     );
   }
 
+  /// A prompt is being written into the pane and its Enter is still to come.
+  private sending(paneId: Uuid): boolean {
+    const delivery = this.deliveries.get(paneId);
+    return delivery !== undefined && !delivery.ended;
+  }
+
   /// Deliver the next queued prompt to `paneId` if its agent is ready for it.
   private pumpQueue(paneId: Uuid): void {
     const pane = this.findPaneById(paneId);
     if (!(pane instanceof TerminalPane) || this.chatUnsent.has(paneId) || this.modelBusy.has(paneId)) return;
+    // Pasted into a direct send, the two would become one message.
+    if (this.sending(paneId)) return;
     if (this.modelStuck(paneId)) return;
     // A link hop whose chain ended (or whose pane the human took over) is never pasted.
     for (;;) {
@@ -4546,11 +4559,12 @@ export class WorkspaceManager {
 
   /// An Escape right after an Enter would be read before the prompt is: wait
   /// (up to 1 s after it) until the agent has taken it.
-  private async promptTaken(paneId: Uuid, enteredAt: number): Promise<void> {
+  private async promptTaken(paneId: Uuid, enteredAt: number, wasWorking: boolean): Promise<void> {
     while (Date.now() - enteredAt < 1000) {
       const pane = this.findPaneById(paneId);
       if (pane instanceof TerminalPane && pane.inputBoxText() === "") return;
-      if (this.pageLead(paneId)?.status === "working") return;
+      // Already working when sent: that says nothing about this prompt.
+      if (!wasWorking && this.pageLead(paneId)?.status === "working") return;
       await new Promise<void>((done) => setTimeout(done, 100));
     }
   }
@@ -4706,8 +4720,8 @@ export class WorkspaceManager {
 
   /// A human drove `paneId` (typing, phone prompt/answer, broadcast, hot key,
   /// drop, the queue dialog): it leaves any agent-link chain.
-  private emitUserInput(paneId: Uuid): void {
-    paneEvents.emit({ kind: "user-input", paneId, at: Date.now() });
+  private emitUserInput(paneId: Uuid, submit = true): void {
+    paneEvents.emit({ kind: "user-input", paneId, at: Date.now(), ...(submit ? {} : { submit }) });
   }
 
   // ── Pane badges (queued count, broadcast) ─────────────────────────────────
@@ -5302,7 +5316,7 @@ export class WorkspaceManager {
     // `observe` otherwise runs only inside `claim`: a pane whose queue was
     // empty while its agent worked would keep `awaitWork` and make the next
     // delivery wait REARM_MS.
-    for (const id of Object.keys(next)) this.promptQueues.observe(id, this.queuePhaseOf(id));
+    for (const id of [...Object.keys(next), ...gone]) this.promptQueues.observe(id, this.queuePhaseOf(id));
     for (const id of this.promptQueues.queuedPanes()) this.pumpQueue(id);
   }
 
@@ -5455,10 +5469,14 @@ export class WorkspaceManager {
     void origin;
     // Only a prompt with an Enter to come can be overtaken by a Stop.
     const delivery = newDelivery();
-    delivery.working = this.pageLead(paneId)?.status === "working";
+    // The phase the chat and the phone see: a process lead's status is always idle.
+    delivery.working = this.remoteHost().phase(paneId) === "working";
     if (submit && !command) this.deliveries.set(paneId, delivery);
     try {
-      return await this.sendNow(delivery, paneId, text, submit, expectKind, focus, notAfterMs, attachments, quiet, command);
+      const r = await this.sendNow(delivery, paneId, text, submit, expectKind, focus, notAfterMs, attachments, quiet, command);
+      // The CLI takes it up by itself: nothing queued may overtake it.
+      if (r === "sent" && delivery.working && !command) this.promptQueues.directSent(paneId);
+      return r;
     } finally {
       delivery.end();
     }
@@ -5540,19 +5558,71 @@ export class WorkspaceManager {
       showToast(fill(t("toast.sentTo"), { pane: this.tabLabelFor(paneId) }), () => void this.focusPane(paneId));
     }
     if (!submit) return "pasted";
-    const entered = await pane.submitAfterPaste(
-      300,
-      () => !(delivery.stopped && clearable) && inTime() && fit() === null && pane.screenBlock(text || undefined, true) === null,
-      () => this.agentSnapshotAt,
-      command,
-      () => (delivery.enteredAt = Date.now()),
-    );
+    const ready = (): boolean => fit() === null && pane.screenBlock(text || undefined, true) === null;
+    // The box with the paste in it: a CLI may collapse a long one, and paths
+    // of attachments precede the text.
+    let pasted: string | null = null;
+    const enter = (): Promise<boolean> =>
+      pane.submitAfterPaste(
+        300,
+        () => {
+          if (delivery.working && ready()) pasted = pane.inputBoxText() || pasted;
+          return !(delivery.stopped && clearable) && inTime() && ready();
+        },
+        () => this.agentSnapshotAt,
+        command,
+        () => (delivery.enteredAt = Date.now()),
+      );
+    let entered = await enter();
+    // A working agent can open a permission prompt between paste and Enter.
+    if (!entered && delivery.working && (await this.dialogPassed(delivery, paneId, pane, [text, pasted], ready, inTime))) {
+      entered = await enter();
+    }
     if (entered) return "sent";
+    // Stopped behind a dialog: the Escape goes first, so the box can be cleared.
+    if (delivery.stopped && delivery.working && !ready()) {
+      delivery.escaped = true;
+      interrupt(this.remoteHost(), paneId);
+    }
     if (delivery.stopped && (await this.clearCancelled(paneId, pane, notAfterMs))) {
       delivery.restored = text;
       return "waiting";
     }
     return "pasted";
+  }
+
+  /// Wait out a dialog that kept the Enter back. True once it is gone and the
+  /// box still shows the text or what it held after the paste; false when nothing is in the way (something else
+  /// withheld it), on Stop, at the deadline, when the agent or pane goes, or
+  /// when the user types into the pane. Nothing is written here.
+  private async dialogPassed(
+    delivery: Delivery,
+    paneId: Uuid,
+    pane: TerminalPane,
+    [text, pasted]: readonly [string, string | null],
+    ready: () => boolean,
+    inTime: () => boolean,
+  ): Promise<boolean> {
+    if (ready()) return false;
+    const typed = pane.userInputAt;
+    const over = (): boolean =>
+      delivery.stopped ||
+      !inTime() ||
+      this.findPaneById(paneId) !== pane ||
+      !this.pageLead(paneId) ||
+      pane.userInputAt !== typed;
+    const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+    while (!ready()) {
+      if (over()) return false;
+      await sleep(200);
+    }
+    // The box is drawn again a moment after the dialog closes.
+    for (let i = 0; i < 10 && !over(); i++) {
+      const box = pane.inputBoxText();
+      if (box !== null && ((box !== "" && box === pasted) || isRestoredPrompt(box, text))) return true;
+      await sleep(100);
+    }
+    return false;
   }
 
   /// Terminal panes (any workspace) whose directory is inside `dir`. The

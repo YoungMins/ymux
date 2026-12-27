@@ -118,6 +118,11 @@ export class Composer {
     this.noteTerminal.lastElementChild!.textContent = tr("chat.openTerminal");
   }
 
+  /// A send is on its way.
+  get busy(): boolean {
+    return this.sending;
+  }
+
   setState(agent: string, enabled: boolean, working: boolean): void {
     if (agent !== this.agent) {
       this.agent = agent;

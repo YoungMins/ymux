@@ -226,7 +226,9 @@ export interface ChatHost {
   /// is that text, possibly before the send's own outcome arrives.
   interrupt(): void | Promise<{ restored: string | null }>;
 
-  /// Sends now, or queues when the agent works. `attachments`: absolute paths.
+  /// Sends now, also to a working agent (its CLI queues it); a slash command
+  /// for one, or a message behind queued ones, is queued here instead.
+  /// `attachments`: absolute paths.
   send(text: string, attachments: readonly string[]): Promise<SendOutcome>;
   queue(): readonly string[];
   unqueue(index: number): void;

@@ -149,6 +149,43 @@ fn claude_user_lines() {
 }
 
 #[test]
+fn claude_message_queued_mid_turn_is_the_users() {
+    let c = AgentKind::Claude;
+    let line = |extra: Value| {
+        let mut a = json!({"type":"queued_command","commandMode":"prompt","prompt":"also this",
+                           "origin":{"kind":"human"}});
+        for (k, v) in extra.as_object().unwrap() {
+            a[k] = v.clone();
+        }
+        json!({"type":"attachment","isSidechain":false,"attachment":a}).to_string()
+    };
+    let shown = vec![("user", "also this".to_string())];
+    assert_eq!(items(c, &line(json!({}))), shown);
+    assert_eq!(items(c, &line(json!({"origin":null}))), shown);
+    assert_eq!(
+        items(
+            c,
+            &line(json!({"prompt":[{"type":"text","text":"also this"}]}))
+        ),
+        shown
+    );
+    for hidden in [
+        json!({"origin":{"kind":"peer"}}),
+        json!({"isMeta":true}),
+        json!({"commandMode":"task-notification"}),
+        json!({"type":"hook_success"}),
+        json!({"prompt":"<system-reminder>x</system-reminder>"}),
+    ] {
+        assert!(items(c, &line(hidden.clone())).is_empty(), "{hidden}");
+    }
+    for k in ["isMeta", "isSidechain"] {
+        let mut l: Value = serde_json::from_str(&line(json!({}))).unwrap();
+        l[k] = json!(true);
+        assert!(items(c, &l.to_string()).is_empty(), "{k}");
+    }
+}
+
+#[test]
 fn claude_wrappers_are_dropped_per_block() {
     let c = AgentKind::Claude;
     for w in [

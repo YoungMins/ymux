@@ -83,7 +83,8 @@ yMux has no accounts, no analytics and no telemetry. Your layouts, scrollback an
 yMux is free and open source: https://github.com/YoungMins/ymux
 
 ### What's new in this version (≤1,500)
-What's new in 2.9.2
+What's new in 2.9.3
+- A chat message sent while the agent is working now goes straight to it instead of waiting in yMux.
 - The chat view shows which account a panel uses, as the terminal does.
 - The manager says when it is waiting for your answer, and recipe roles get their instructions automatically.
 - AI token usage now includes Antigravity, and each account shows only the tools signed in to it.
@@ -174,7 +175,8 @@ yMux에는 계정, 분석 도구, 텔레메트리가 없습니다. 레이아웃,
 yMux는 무료 오픈 소스입니다: https://github.com/YoungMins/ymux
 
 ### 이 버전의 새로운 기능
-2.9.2의 새로운 기능
+2.9.3의 새로운 기능
+- 에이전트가 일하는 중에 채팅에서 보낸 메시지가 yMux에서 기다리지 않고 바로 전달됩니다.
 - 채팅 화면에도 터미널처럼 패널이 사용하는 계정이 표시됩니다.
 - 매니저가 답을 기다릴 때 알려 주고, 레시피의 역할별 지시가 자동으로 전달됩니다.
 - AI 토큰 사용량에 Antigravity가 추가되었고, 계정마다 로그인된 도구만 표시됩니다.

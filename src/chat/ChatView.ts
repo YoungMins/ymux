@@ -107,6 +107,8 @@ class ChatView implements ChatViewHandle {
   private watched = 0;
   private mainGone = 0;
   private pending: Pending[] = [];
+  /// When the agent was last seen working or waiting.
+  private busyAt = 0;
   private notSent = false;
   /// The last delivery from the queue seen (null before the first look), and
   /// the last item at that look.
@@ -489,14 +491,13 @@ class ChatView implements ChatViewHandle {
     this.lived = true;
     if (changed && wasBusy && !busy) {
       this.announcePending = true;
-      // A slash command never reaches the transcript: don't wait for long.
-      this.pending = this.pending.map((p) => ({ ...p, at: Math.min(p.at, Date.now() - 55_000) }));
     }
+    if (busy || wasBusy) this.busyAt = Date.now();
 
     this.delivered(agent);
     // Also without a read that succeeds, a bubble nothing answers goes away.
     const waiting = this.pending.length;
-    this.pending = reconcile(this.pending, this.main.conv.items, Date.now());
+    this.pending = reconcile(this.pending, this.main.conv.items, Date.now(), this.busyAt);
     if (this.pending.length !== waiting) this.render();
 
     const peek = this.host.peek(SCREEN_LINES);
@@ -512,7 +513,9 @@ class ChatView implements ChatViewHandle {
         if (this.screen.textContent !== text) this.screen.textContent = text;
       }
     }
-    this.composer.setState(name ?? "", agent !== null, phase === "working");
+    // A message held behind a dialog can still be stopped.
+    const stoppable = phase === "working" || (phase === "waiting" && this.composer.busy);
+    this.composer.setState(name ?? "", agent !== null, stoppable);
     this.models.context(agent, this.main.conv.conv, phase);
     this.subs.context(agent, this.main.conv.conv, phase);
     if (changed || renamed) this.render();
@@ -673,7 +676,7 @@ class ChatView implements ChatViewHandle {
     if (main) {
       // What was there on the first read is old news.
       if (first || effect === "reset") this.announced = lastAnswer(t.conv.items)?.id ?? "";
-      this.pending = reconcile(this.pending, t.conv.items, Date.now());
+      this.pending = reconcile(this.pending, t.conv.items, Date.now(), this.busyAt);
       // A later message's turn counts from that message.
       const at = [...t.conv.items].reverse().find(isUserTurn)?.ts_ms ?? 0;
       this.userAt = at <= Date.now() ? at : 0;
@@ -817,9 +820,9 @@ class ChatView implements ChatViewHandle {
       after: this.main.conv.items[this.main.conv.items.length - 1]?.id ?? "",
       idle: this.phase !== "working" && this.phase !== "waiting",
     };
-    // Before the await: the transcript can get there first. A slash command
-    // is never written to it.
-    if (!text.startsWith("/")) this.pending.push(bubble);
+    // Before the await: the transcript can get there first. A slash or shell
+    // command is never written to it as a message.
+    if (!/^[/!]/.test(text)) this.pending.push(bubble);
     this.notSent = false;
     this.main.stick = true;
     this.render();
@@ -850,7 +853,7 @@ class ChatView implements ChatViewHandle {
     if (this.clears(last.text)) return this.clearChat();
     if (last.text.startsWith("/")) return;
     const bubble: Pending = { id: ++this.pendingSeq, text: last.text, attachments: 0, at: Date.now(), after, idle: true };
-    this.pending = reconcile([...this.pending, bubble], this.main.conv.items, Date.now());
+    this.pending = reconcile([...this.pending, bubble], this.main.conv.items, Date.now(), this.busyAt);
     this.render();
   }
 

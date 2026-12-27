@@ -132,14 +132,49 @@ function matches(p: Pending, item: ChatItem): boolean {
   return got.includes(sent) || (item.more === true && got !== "" && sent.startsWith(got.replace(/…$/, "")));
 }
 
+/// One normalised line per line, each between newlines.
+const lined = (s: string): string => `\n${s.split("\n").map(norm).filter(Boolean).join("\n")}\n`;
+
 /// Pending bubbles the transcript has not shown yet (first sent, first matched).
-export function reconcile(pending: readonly Pending[], items: readonly ChatItem[], now: number): Pending[] {
-  const claimed = new Set<string>();
-  return pending.filter((p) => {
-    const hit = items.find((it) => !claimed.has(it.id) && matches(p, it));
-    if (hit) claimed.add(hit.id);
-    return !hit && now - p.at < PENDING_TTL_MS;
-  });
+/// `busyAt`: when the agent was last working or waiting (it may read a queued
+/// message only then, so the time to live counts from it).
+export function reconcile(
+  pending: readonly Pending[],
+  items: readonly ChatItem[],
+  now: number,
+  busyAt = 0,
+): Pending[] {
+  /// Claimed items, with what of their text is left for a joined message.
+  const rest = new Map<string, string>();
+  /// The newest item claimed so far: a later message cannot be it or older.
+  let floor = "";
+  const out: Pending[] = [];
+  for (const p of pending) {
+    let hit = items.find((it) => !rest.has(it.id) && matches(p, it));
+    if (hit) {
+      const got = lined(hit.text);
+      const sent = lined(p.text).slice(1, -1);
+      const at = got.indexOf(sent);
+      rest.set(hit.id, p.idle || sent === "" || at < 0 ? "" : got.slice(at + sent.length));
+    } else if (!p.idle && norm(p.text) !== "") {
+      // agy joins the messages it queued into one item, line after line.
+      // An attachment's path is typed on the message's own first line.
+      const sent = p.attachments > 0 ? lined(p.text).slice(1) : lined(p.text);
+      hit = items.find((it) => rest.get(it.id)?.includes(sent) && matches(p, it));
+      if (hit) {
+        const left = rest.get(hit.id)!;
+        rest.set(hit.id, left.slice(left.indexOf(sent) + sent.length - 1));
+      }
+    }
+    if (hit) {
+      if (floor === "" || compareIds(hit.id, floor) > 0) floor = hit.id;
+    } else if (now - Math.max(p.at, busyAt) < PENDING_TTL_MS) {
+      // Reconciled again and again: an item taken above stays taken.
+      const raise = floor !== "" && (p.after === "" || compareIds(floor, p.after) > 0);
+      out.push(raise ? { ...p, after: floor } : p);
+    }
+  }
+  return out;
 }
 
 // ── Tools, turns and rows ──────────────────────────────────────────

@@ -941,6 +941,27 @@ fn agy_raw<'t>(v: &'t J<'_>, sidechain: bool) -> Vec<Raw<'t>> {
     }
 }
 
+/// What the user typed while Claude was working: recorded as an attachment, not
+/// as a `user` line. Peers' messages (`isMeta`, another origin) and task
+/// notifications are not the user's.
+fn queued_prompt<'a, 't>(v: &'a J<'t>) -> Option<&'a J<'t>> {
+    if v.get("type").and_then(J::as_str) != Some("attachment") {
+        return None;
+    }
+    let a = v.get("attachment")?;
+    let text = |k: &str| a.get(k).and_then(J::as_str);
+    let human = a
+        .get("origin")
+        .filter(|o| !matches!(o, J::Null))
+        .map_or(true, |o| o.get("kind").and_then(J::as_str) == Some("human"));
+    (text("type") == Some("queued_command")
+        && text("commandMode") == Some("prompt")
+        && !flag(a, "isMeta")
+        && human)
+        .then(|| a.get("prompt"))
+        .flatten()
+}
+
 /// `images`: look for pictures (picture sharing is on).
 /// `sidechain`: the file is a subagent's own transcript, where every line is
 /// marked a sidechain (local view only).
@@ -948,8 +969,12 @@ fn claude_raw<'t>(v: &'t J<'_>, images: bool, sidechain: bool) -> Vec<Raw<'t>> {
     if flag(v, "isSidechain") && !sidechain {
         return Vec::new();
     }
-    let content = v.get("message").and_then(|m| m.get("content"));
-    match v.get("type").and_then(J::as_str) {
+    let mut content = v.get("message").and_then(|m| m.get("content"));
+    let mut kind = v.get("type").and_then(J::as_str);
+    if let Some(prompt) = queued_prompt(v) {
+        (content, kind) = (Some(prompt), Some("user"));
+    }
+    match kind {
         Some("user") => {
             if flag(v, "isMeta") || flag(v, "isCompactSummary") {
                 return Vec::new();

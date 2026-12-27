@@ -167,8 +167,8 @@ export class LeadGrace {
 
 /// The chat view's outcome of a prompt. `raw` is what `sendToPane` answered,
 /// when it was reached (the protocol result has no value for "pasted").
-/// `waiting` (a working agent cannot queue attachments) is `blocked`: the
-/// text stays in the composer.
+/// `waiting` (held back and not queueable, e.g. attachments behind queued
+/// prompts) is `blocked`: the text stays in the composer.
 export function chatSendOutcome(result: PromptResult, raw: string | null): SendOutcome {
   if (raw === "pasted") return "typed";
   switch (result) {

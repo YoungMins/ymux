@@ -443,7 +443,8 @@ interface FakeAgent {
 function fakeHost(opts: {
   terminals?: Record<string, RemoteTerminal>;
   phase?: AgentPhase;
-  queued?: number;
+  userQueued?: number;
+  delivering?: () => boolean;
   enqueueOk?: boolean;
   send?: "sent" | "pasted" | "waiting" | "no-paste" | "gone" | "failed";
   status?: "working" | "waiting" | "done" | "idle";
@@ -521,7 +522,8 @@ function fakeHost(opts: {
     observe: () => buildPaneList(input({ specs: [term("a")], agents: { a: claude(agent().status) } })),
     terminal: (id) => opts.terminals?.[id] ?? null,
     phase: () => opts.phase ?? "ready",
-    queued: () => opts.queued ?? 0,
+    userQueued: () => opts.userQueued ?? 0,
+    delivering: () => opts.delivering?.() ?? false,
     enqueue: (_id, text) => {
       if (opts.enqueueOk === false) return false;
       enqueued.push(text);
@@ -916,20 +918,46 @@ describe("prompt", () => {
     expect(await p(fakeHost({ terminals: T(), send: "pasted" }))).toEqual({ result: "failed" });
   });
 
-  it("queues for a working agent only when asked", async () => {
+  it("sends straight into a working agent, whatever `queue` says", async () => {
     const host = fakeHost({ terminals: T(), phase: "working" });
-    expect(await p(host, true)).toEqual({ result: "queued" });
-    expect(host.enqueued).toEqual(["do it"]);
-    expect(await p(host, false)).toEqual({ result: "waiting" });
-    expect(host.sent).toEqual([]);
+    expect(await p(host, true)).toEqual({ result: "sent" });
+    expect(await p(host, false)).toEqual({ result: "sent" });
+    expect(host.sent).toEqual(["do it", "do it"]);
+    expect(host.enqueued).toEqual([]);
   });
 
-  it("is failed when the queue is full, and keeps order behind a queue", async () => {
-    expect(await p(fakeHost({ terminals: T(), phase: "working", enqueueOk: false }), true)).toEqual({ result: "failed" });
-    const behind = fakeHost({ terminals: T(), queued: 1 });
-    expect(await p(behind, true)).toEqual({ result: "queued" });
-    expect(await p(behind, false)).toEqual({ result: "waiting" });
-    expect(behind.sent).toEqual([]);
+  it("queues a slash command for a working agent only when asked", async () => {
+    const host = fakeHost({ terminals: T(), phase: "working" });
+    expect(await p(host, true, "  /clear")).toEqual({ result: "queued" });
+    expect(host.enqueued).toEqual(["  /clear"]);
+    expect(await p(host, false, "/clear")).toEqual({ result: "waiting" });
+    expect(host.sent).toEqual([]);
+    expect(await p(fakeHost({ terminals: T(), phase: "working", enqueueOk: false }), true, "/clear")).toEqual({ result: "failed" });
+    // A resting agent takes it at once.
+    expect(await p(fakeHost({ terminals: T() }), true, "/clear")).toEqual({ result: "sent" });
+  });
+
+  it("keeps order behind the user's queued prompts, not behind link hops and setups", async () => {
+    for (const phase of ["ready", "working"] as const) {
+      const behind = fakeHost({ terminals: T(), phase, userQueued: 1 });
+      expect(await p(behind, true)).toEqual({ result: "queued" });
+      expect(await p(behind, false)).toEqual({ result: "waiting" });
+      expect(behind.sent).toEqual([]);
+      expect(await p(fakeHost({ terminals: T(), phase }), true)).toEqual({ result: "sent" });
+    }
+  });
+
+  it("waits for another write into the pane, and queues only when it lasts", async () => {
+    let looks = 0;
+    const brief = fakeHost({ terminals: T(), phase: "working", delivering: () => ++looks < 3 });
+    expect(await p(brief, true)).toEqual({ result: "sent" });
+    expect(looks).toBe(3);
+    const stuck = fakeHost({ terminals: T(), delivering: () => true });
+    const go = (queue: boolean) =>
+      handleRequest(stuck, req({ op: "prompt", pane: "a", text: "go", queue, deadline_ms: Date.now() + 250 }));
+    expect(await go(true)).toEqual({ result: "queued" });
+    expect(await go(false)).toEqual({ result: "waiting" });
+    expect(stuck.sent).toEqual([]);
   });
 
   it("is blocked by a dialog or a permission prompt, gone without a pane or agent", async () => {
@@ -958,13 +986,11 @@ describe("prompt", () => {
       expect(imagesSent).toEqual([undefined]);
     });
 
-    it("never queues: a busy agent is waiting, and nothing is typed", async () => {
-      const host = fakeHost({ terminals: T(), phase: "working" });
-      expect(await withPics(host, { queue: true })).toEqual({ result: "waiting" });
-      const behind = fakeHost({ terminals: T(), queued: 2 });
+    it("goes to a working agent, and is never queued when held back", async () => {
+      expect(await withPics(fakeHost({ terminals: T(), phase: "working" }))).toEqual({ result: "sent" });
+      const behind = fakeHost({ terminals: T(), userQueued: 2 });
       expect(await withPics(behind, { queue: true })).toEqual({ result: "waiting" });
-      expect(host.sent).toEqual([]);
-      expect(host.enqueued).toEqual([]);
+      expect(behind.enqueued).toEqual([]);
       expect(behind.sent).toEqual([]);
     });
 
@@ -1002,8 +1028,8 @@ describe("prompt", () => {
       expect(host.sent).toEqual(["see", ""]);
     });
 
-    it("never queues: a busy agent is waiting, and nothing is typed", async () => {
-      const host = fakeHost({ terminals: T(), phase: "working" });
+    it("is never queued when held back, and nothing is typed", async () => {
+      const host = fakeHost({ terminals: T(), userQueued: 1 });
       expect(await withFiles(host, { queue: true })).toEqual({ result: "waiting" });
       expect(host.sent).toEqual([]);
       expect(host.enqueued).toEqual([]);

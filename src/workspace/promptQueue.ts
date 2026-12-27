@@ -54,6 +54,9 @@ export const MAX_QUEUED = 50;
 /// How often WorkspaceManager re-checks a non-empty queue (a refused delivery
 /// and the re-arm have no other trigger).
 export const QUEUE_TICK_MS = 2_500;
+/// After a direct send to a working agent, how long after its turn ends the
+/// queue waits for the CLI to start on that message.
+export const DIRECT_HOLD_MS = 3_000;
 
 interface Item {
   text: string;
@@ -80,6 +83,13 @@ export type SettleOutcome = "delivered" | "retry";
 
 export class PromptQueues {
   private panes = new Map<Uuid, Entry>();
+  /// Panes given a direct send while working: when that turn was seen to have
+  /// ended (epoch ms), 0 = not yet.
+  private direct = new Map<Uuid, number>();
+
+  directSent(id: Uuid): void {
+    this.direct.set(id, 0);
+  }
 
   /// Queue `text` (trailing whitespace and leading blank lines trimmed; blank
   /// is ignored) at the back. Returns the new length, or -1 when nothing was
@@ -110,6 +120,11 @@ export class PromptQueues {
 
   count(id: Uuid): number {
     return this.panes.get(id)?.items.length ?? 0;
+  }
+
+  /// The user's own queued prompts: the untagged ones.
+  userCount(id: Uuid): number {
+    return this.panes.get(id)?.items.filter((i) => i.tag === undefined).length ?? 0;
   }
 
   /// What keeps anything else out of `id`'s input: a delivery being written,
@@ -161,10 +176,16 @@ export class PromptQueues {
   /// The pane is gone: forget everything, delivery state included.
   forget(id: Uuid): void {
     this.panes.delete(id);
+    this.direct.delete(id);
   }
 
   /// Note the agent's phase. Seeing it work is what re-arms delivery.
-  observe(id: Uuid, phase: AgentPhase): void {
+  observe(id: Uuid, phase: AgentPhase, now: number = Date.now()): void {
+    const ended = this.direct.get(id);
+    if (ended !== undefined) {
+      if (phase === "none" || (phase === "working" && ended > 0)) this.direct.delete(id);
+      else if (phase === "ready" && ended === 0) this.direct.set(id, now);
+    }
     const e = this.panes.get(id);
     if (!e) return;
     if (phase === "working") {
@@ -185,10 +206,15 @@ export class PromptQueues {
     now: number,
     user: UserInput = { focused: false, inputAt: null },
   ): string | null {
-    this.observe(id, phase);
+    this.observe(id, phase, now);
     const e = this.panes.get(id);
     if (!e || e.items.length === 0 || e.pending) return null;
     if (phase !== "ready") return null;
+    const ended = this.direct.get(id);
+    if (ended !== undefined) {
+      if (now - ended < DIRECT_HOLD_MS) return null;
+      this.direct.delete(id);
+    }
     if (now < e.retryAt) return null;
     // The user acted on the pane since the unsent paste: it is theirs now.
     if (e.unsentAt > 0 && user.inputAt !== null && user.inputAt > e.unsentAt) e.unsentAt = 0;

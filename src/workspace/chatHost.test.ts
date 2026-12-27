@@ -59,7 +59,7 @@ describe("the chat view's host", () => {
       remoteHostMemo: null,
       remoteMenus: null,
       findPaneById: () => pane,
-      promptQueues: { count: () => 0 },
+      promptQueues: { count: () => 0, userCount: () => 0, holds: () => null },
       noteAnswer: () => {},
     });
     const shared = mgr.remoteHost();
@@ -163,6 +163,7 @@ describe("the chat view's model control", () => {
     // The shared host's own `send`, built for real.
     const real = Object.create(WorkspaceManager.prototype) as WorkspaceManager;
     Object.assign(real, { _agents: {}, remoteHostMemo: null, remoteMenus: null, emitUserInput: () => {} });
+    Object.assign(real, { interrupted: new Set(), paneStatus: new Map() });
     const shared = Object.assign(remote, real.remoteHost()) as unknown as RemoteHost;
     Object.assign(real, { chatUnsent: new Set(), modelUnsent: new Map(), modelBusy: (mgr as unknown as { modelBusy: Set<string> }).modelBusy });
     return { mgr, pane, state, sent, held, queues, shared, release: () => release(), host: mgr.chatHostFor(ID) };
@@ -194,7 +195,8 @@ describe("the chat view's model control", () => {
     Object.assign((r.mgr as unknown as { remoteHostMemo: object }).remoteHostMemo, {
       terminal: () => r.pane,
       agentKind: () => "claude",
-      queued: () => 0,
+      userQueued: () => 0,
+      delivering: () => false,
     });
     const first = r.host.setModel(change);
     const message = r.host.send("hi", []);
@@ -674,7 +676,8 @@ describe("a Stop that overtakes a send", () => {
     const r = rig("claude");
     Object.assign((r.mgr as unknown as { remoteHostMemo: object }).remoteHostMemo, {
       agentKind: () => "claude",
-      queued: () => 0,
+      userQueued: () => 0,
+      delivering: () => false,
       send: (id: string, text: string) => r.mgr.sendToPane(id, text, true, undefined, undefined, false, undefined, undefined, true),
     });
     Object.assign(r.mgr, { chatUnsent: new Set(), modelUnsent: new Map(), modelBusy: new Set(), promptBusy: new Set() });
@@ -750,6 +753,113 @@ describe("a Stop that overtakes a send", () => {
     expect(await sent).toBe("stopped");
     expect(await stopped).toEqual({ restored: "later" });
     expect(r.keys).toEqual([]);
+    vi.useRealTimers();
+  });
+
+  it("waits out a permission prompt that opens before a working agent's Enter", async () => {
+    vi.useFakeTimers();
+    for (const typed of [false, true]) {
+      const r = rig("claude");
+      let dialog: string | null = null;
+      Object.assign(r.mgr, {
+        _agents: { [ID]: { lead: { kind: "claude", status: "working" }, subagents: [] } },
+        promptQueues: new PromptQueues(),
+      });
+      Object.assign((r.mgr as unknown as { remoteHostMemo: object }).remoteHostMemo, { phase: () => "working" });
+      Object.assign(r.pane, { screenBlock: () => dialog, userInputAt: null });
+      const sent = r.send();
+      await vi.advanceTimersByTimeAsync(0);
+      dialog = "permission";
+      r.enter();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(r.keys).toEqual([]);
+      if (typed) Object.assign(r.pane, { userInputAt: Date.now() });
+      else dialog = null;
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(await sent).toBe(typed ? "pasted" : "sent");
+      expect(r.keys).toEqual(typed ? [] : ["\r"]);
+    }
+    vi.useRealTimers();
+  });
+
+  it("sends after the prompt although the CLI collapsed the paste", async () => {
+    vi.useFakeTimers();
+    const r = rig("claude");
+    let dialog: string | null = null;
+    let tries = 0;
+    Object.assign(r.mgr, {
+      remoteHostMemo: { phase: () => "working" },
+      promptQueues: new PromptQueues(),
+    });
+    Object.assign(r.pane, {
+      screenBlock: () => dialog,
+      userInputAt: null,
+      inputBoxText: () => (dialog ? null : "[Pasted text #1 +40 lines]"),
+      submitAfterPaste: async (_ms: number, ok: () => boolean) => {
+        const fine = ok();
+        if (++tries > 1) return fine;
+        dialog = "permission";
+        return false;
+      },
+    });
+    const sent = r.send();
+    await vi.advanceTimersByTimeAsync(1000);
+    dialog = null;
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(await sent).toBe("sent");
+    vi.useRealTimers();
+  });
+
+  it("on Stop presses one Escape for a process lead's running turn, before clearing behind a dialog", async () => {
+    vi.useFakeTimers();
+    for (const blocked of [false, true]) {
+      const r = rig("codex");
+      let dialog: string | null = null;
+      Object.assign(r.mgr, {
+        _agents: { [ID]: { lead: { kind: "codex", status: "idle", source: "process" }, subagents: [] } },
+        promptQueues: new PromptQueues(),
+      });
+      Object.assign((r.mgr as unknown as { remoteHostMemo: object }).remoteHostMemo, { phase: () => "working" });
+      Object.assign(r.pane, {
+        screenBlock: () => dialog,
+        userInputAt: null,
+        inputBoxText: () => (dialog ? null : "say A"),
+        typeText: (d: string) => {
+          r.keys.push(d);
+          noteWrite(ID, d);
+          if (d === "\x1b") dialog = null;
+          return true;
+        },
+      });
+      const sent = r.send();
+      await vi.advanceTimersByTimeAsync(0);
+      if (blocked) {
+        dialog = "permission";
+        r.enter();
+        await vi.advanceTimersByTimeAsync(1000);
+      }
+      void r.host.interrupt();
+      r.enter();
+      await vi.advanceTimersByTimeAsync(5000);
+      await sent;
+      expect(r.keys.filter((k) => k === "\x1b")).toHaveLength(1);
+      if (blocked) expect(r.keys).toEqual(["\x1b", "\x03"]);
+    }
+    vi.useRealTimers();
+  });
+
+  it("does not take an already working agent as proof the prompt was taken", async () => {
+    vi.useFakeTimers();
+    const r = rig("claude");
+    Object.assign(r.mgr, { _agents: { [ID]: { lead: { kind: "claude", status: "working" }, subagents: [] } } });
+    Object.assign(r.pane, { inputBoxText: () => "say A" });
+    const mgr = r.mgr as unknown as { promptTaken(id: string, at: number, working: boolean): Promise<void> };
+    let done = false;
+    void mgr.promptTaken(ID, Date.now(), true).then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(done).toBe(true);
     vi.useRealTimers();
   });
 
@@ -1056,6 +1166,8 @@ describe("a phone prompt left unsent", () => {
     const mgr = Object.create(WorkspaceManager.prototype) as WorkspaceManager;
     Object.assign(mgr, {
       _agents: {},
+      interrupted: new Set(),
+      paneStatus: new Map(),
       chatUnsent: new Set(),
       modelBusy: new Set(),
       modelUnsent: new Map(),
@@ -1095,6 +1207,7 @@ describe("a queued link message and the owner's draft", () => {
       chatUnsent: new Set(),
       modelBusy: new Set(),
       modelStuck: () => false,
+      deliveries: new Map(),
       queuePhaseOf: () => "ready",
       findPaneById: () => pane,
       promptQueues: { headTag: () => tag, claim },
@@ -1103,6 +1216,29 @@ describe("a queued link message and the owner's draft", () => {
     });
     (mgr as unknown as { pumpQueue(id: string): void }).pumpQueue(ID);
     expect(claim).toHaveBeenCalledTimes(claims);
+  });
+});
+
+describe("a queued delivery and a direct send", () => {
+  it("waits while the send is still being written", () => {
+    const claim = vi.fn(() => null);
+    const delivery = { ended: false };
+    const mgr = Object.create(WorkspaceManager.prototype) as WorkspaceManager;
+    Object.assign(mgr, {
+      chatUnsent: new Set(),
+      modelBusy: new Set(),
+      modelStuck: () => false,
+      deliveries: new Map([["p", delivery]]),
+      queuePhaseOf: () => "ready",
+      findPaneById: () => Object.create(TerminalPane.prototype) as TerminalPane,
+      promptQueues: { headTag: () => undefined, claim },
+    });
+    const pump = () => (mgr as unknown as { pumpQueue(id: string): void }).pumpQueue("p");
+    pump();
+    expect(claim).not.toHaveBeenCalled();
+    delivery.ended = true;
+    pump();
+    expect(claim).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -1121,6 +1257,7 @@ describe("a link message and a shell at its prompt", () => {
       chatUnsent: new Set(),
       modelBusy: new Set(),
       modelStuck: () => false,
+      deliveries: new Map(),
       queuePhaseOf: () => "ready",
       findPaneById: () => pane,
       promptQueues: { headTag: () => tag, claim },

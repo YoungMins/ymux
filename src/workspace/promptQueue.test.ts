@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { phaseOf, PromptQueues, runDelivery, queueSuffix, REARM_MS, RETRY_MS, MAX_QUEUED, TYPING_QUIET_MS } from "./promptQueue";
+import { phaseOf, PromptQueues, runDelivery, queueSuffix, REARM_MS, RETRY_MS, MAX_QUEUED, TYPING_QUIET_MS, DIRECT_HOLD_MS } from "./promptQueue";
 
 const no = () => false;
 
@@ -32,6 +32,32 @@ describe("PromptQueues", () => {
     expect(q.add("a", "two")).toBe(2);
     expect(q.list("a")).toEqual(["one", "two"]);
     expect(q.count("b")).toBe(0);
+  });
+
+  it("counts the user's own prompts apart from tagged ones", () => {
+    const q = new PromptQueues();
+    q.add("a", "hop", "link:x");
+    q.add("a", "mine");
+    expect([q.count("a"), q.userCount("a"), q.userCount("b")]).toEqual([2, 1, 0]);
+  });
+
+  it("holds the queue after a direct send to a working agent until it is seen working, or 3 s", () => {
+    const q = new PromptQueues();
+    q.add("a", "hop", "link:x");
+    q.directSent("a");
+    expect(q.claim("a", "working", no, 0)).toBeNull();
+    expect(q.claim("a", "ready", no, 10_000)).toBeNull();
+    expect(q.claim("a", "ready", no, 10_000 + DIRECT_HOLD_MS - 1)).toBeNull();
+    expect(q.claim("a", "ready", no, 10_000 + DIRECT_HOLD_MS)).toBe("hop");
+    q.settle("a", "retry", 0);
+    q.directSent("a");
+    q.observe("a", "ready", 20_000);
+    q.observe("a", "working", 20_100);
+    expect(q.claim("a", "ready", no, 20_200)).toBe("hop");
+    q.settle("a", "retry", 0);
+    q.directSent("a");
+    q.observe("a", "none");
+    expect(q.claim("a", "ready", no, 30_000)).toBe("hop");
   });
 
   it("caps the queue", () => {

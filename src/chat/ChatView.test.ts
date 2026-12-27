@@ -406,6 +406,22 @@ describe("chat view", () => {
     expect($(".chat-msg--pending")).toBeNull();
   });
 
+  it("keeps a bubble for as long as the agent works, then gives it up", async () => {
+    host.phaseNow = "working";
+    await start([{ state: "unbound" }]);
+    host.idle = () => ({ state: "unbound" });
+    type("read this later");
+    enter();
+    await flush(300_000);
+    expect($(".chat-msg--pending")).not.toBeNull();
+    host.phaseNow = "ready";
+    host.change();
+    await flush(30_000);
+    expect($(".chat-msg--pending")).not.toBeNull();
+    await flush(35_000);
+    expect($(".chat-msg--pending")).toBeNull();
+  });
+
   it("restores a first prompt although the conversation appeared meanwhile", async () => {
     host.phaseNow = "working";
     await start([{ state: "unbound" }]);

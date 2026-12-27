@@ -85,7 +85,11 @@ export interface RemoteHost {
   /// the pane's (`answerNotesSubmit`). Never focuses or scrolls anything.
   answered(id: Uuid): void;
   phase(id: Uuid): AgentPhase;
-  queued(id: Uuid): number;
+  /// The user's own queued prompts (not link hops or setup texts).
+  userQueued(id: Uuid): number;
+  /// Something is being written into the pane right now (a queued delivery or
+  /// another send).
+  delivering(id: Uuid): boolean;
   /// Add to the pane's prompt queue; false when blank or full.
   enqueue(id: Uuid, text: string): boolean;
   /// `sendToPane` without focusing or switching workspace.
@@ -451,11 +455,19 @@ export function interrupt(host: RemoteHost, id: Uuid): "sent" | "gone" {
   return "sent";
 }
 
-/// Deliver a prompt like a user's paste + Enter, only into an agent that is
-/// ready. A pane with no agent is `gone` (never a shell: a paste there would
-/// run as a command). A permission prompt or dialog is `blocked`. A working
-/// agent (or a non-empty queue, which keeps its order) takes the text into the
-/// prompt queue when asked, else `waiting`.
+/// How long `prompt` waits for another write into the pane to finish.
+const DELIVERY_STEPS = 20;
+const DELIVERY_STEP_MS = 100;
+/// After that wait nothing is pasted with less than this left of the request
+/// (the Enter waits for a new agent scan).
+const PASTE_MIN_MS = 2500;
+
+/// Deliver a prompt like a user's paste + Enter, into an agent that is ready or
+/// working (the CLI queues it itself). A pane with no agent is `gone` (never a
+/// shell: a paste there would run as a command). A permission prompt or dialog
+/// is `blocked`. The prompt queue (or `waiting`) takes only: a `/` command for
+/// a working agent (it acts on the agent itself), a message behind the user's
+/// own queued ones (order), and one that another write into the pane outlasts.
 export async function prompt(
   host: RemoteHost,
   id: Uuid,
@@ -466,7 +478,7 @@ export async function prompt(
   deadlineMs?: number,
   now: () => number = Date.now,
   /// Absolute paths of the pictures the phone attached (saved by the desktop).
-  /// A prompt with pictures is never queued: a busy agent is `waiting`.
+  /// A prompt with pictures is never queued: held back, it is `waiting`.
   images: readonly string[] = [],
   /// Absolute paths of the files the phone attached (kept by the desktop);
   /// typed after the pictures, same rules.
@@ -483,10 +495,20 @@ export async function prompt(
   if (deadlineMs !== undefined && now() >= deadlineMs) return "failed";
   const term = host.terminal(id);
   if (!term) return "gone";
-  const phase = host.phase(id);
-  if (phase === "none") return "gone";
-  if (phase === "waiting" || term.screenBlock() !== null) return "blocked";
-  if (phase === "working" || host.queued(id) > 0) {
+  const slash = text.trimStart().startsWith("/");
+  for (let i = 0; ; i++) {
+    const phase = host.phase(id);
+    if (phase === "none") return "gone";
+    if (phase === "waiting" || term.screenBlock() !== null) return "blocked";
+    const behind = (phase === "working" && slash) || host.userQueued(id) > 0;
+    const pasting = host.delivering(id);
+    const late = i > 0 && deadlineMs !== undefined && deadlineMs - now() < PASTE_MIN_MS;
+    if (!behind && !pasting && !late) break;
+    // Two pastes into one input would be submitted as one message.
+    if (!behind && !late && i < DELIVERY_STEPS && (deadlineMs === undefined || now() + DELIVERY_STEP_MS < deadlineMs)) {
+      await defaultSleep(DELIVERY_STEP_MS);
+      continue;
+    }
     if (!queue || withAttachments) return "waiting";
     return host.enqueue(id, text) ? "queued" : "failed";
   }

@@ -496,3 +496,20 @@ fn agy_garbage_lines_never_panic() {
         other => panic!("{other:?}"),
     }
 }
+
+#[test]
+fn a_message_queued_mid_turn_ends_the_answer_run() {
+    let queued = json!({"type":"attachment","attachment":{"type":"queued_command",
+                        "commandMode":"prompt","prompt":"also this"}});
+    let lines = [
+        claude_user("Q"),
+        claude_assistant("before", T_USER),
+        queued.to_string(),
+        claude_assistant("after", T_USER),
+    ];
+    let (d, _) = claude_root(&lines, "");
+    match run(&d, AgentKind::Claude, 0) {
+        LastAnswer::Answer { text, .. } => assert_eq!(text, "after"),
+        other => panic!("{other:?}"),
+    }
+}
