@@ -72,8 +72,10 @@ export interface ChatImage {
 export interface ChatItem {
   /// `<line offset>.<n>`; stable while the conversation only grows.
   id: string;
-  role: "user" | "assistant" | "tool" | "result";
-  /// The message; for a tool its one-line summary; "" for a result.
+  /// "command", "output" and "compact" only come from the local chat's reader.
+  role: "user" | "assistant" | "tool" | "result" | "command" | "output" | "compact";
+  /// The message; for a tool its one-line summary; "" for a result and a
+  /// compaction; "/name args" for a command; a command's output.
   text: string;
   ts_ms: number;
   /// `text` was cut: `detail(id)` has the whole message.
@@ -81,6 +83,9 @@ export interface ChatItem {
   images?: ChatImage[];
   tool?: ChatTool;
   result?: ChatResult;
+  command?: { name: string; args: string };
+  /// 0 = not known.
+  compact?: { trigger: "auto" | "manual" | ""; before: number; after: number };
 }
 
 export interface ChatPage {
@@ -187,7 +192,17 @@ export type ChatPeek = Omit<PeekReply, "menu"> & {
   dialog?: string[];
 };
 
+/// A past conversation of the pane's folder, for `/resume`.
+export interface ChatSession {
+  id: string;
+  title: string;
+  at_ms: number;
+  current: boolean;
+}
+
 export interface ChatHost {
+  /// Newest first; rejects when the list cannot be read.
+  sessions(): Promise<ChatSession[]>;
   /// The user's own commands for the pane's agent and folder.
   commands(): Promise<ChatCommand[]>;
   /// Of the present conversation: running ones first (oldest first), then

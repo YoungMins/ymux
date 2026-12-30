@@ -1187,3 +1187,107 @@
     transition: none !important;
   }
 }
+
+/* ── Command cards, command output, compaction ──────────────────── */
+
+.chat-card {
+  position: absolute;
+  z-index: var(--z-modal);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35em;
+  padding: 0.45em;
+  overflow: hidden;
+  border-radius: var(--r-lg);
+  background: var(--chat-list-bg);
+  box-shadow: var(--shadow-pop);
+}
+.chat .chat-card:focus-visible { outline-width: 1px; }
+.chat-card__head { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 0.6em; padding-inline-start: 0.6em; }
+.chat-card__name { min-width: 0; font-weight: 600; }
+/* In a very low view the whole body scrolls; otherwise only the list does. */
+.chat-card__body { display: flex; flex-direction: column; gap: 0.35em; min-height: 0; overflow-y: auto; }
+.chat-card__list {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 4.5em;
+  max-height: 18em;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.chat .chat-card__row {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  gap: 0.75em;
+  padding: 0.35em 0.6em;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  text-align: start;
+}
+.chat .chat-card__row:hover,
+.chat .chat-card__row:focus-visible,
+.chat .chat-card__row[aria-current] { background: var(--chat-list-head); }
+.chat .chat-card__row:focus-visible { outline-offset: -2px; }
+.chat .chat-card__row[aria-current] { cursor: default; }
+.chat-card__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-card__meta { display: inline-flex; flex: none; gap: 0.6em; color: var(--chat-cmd-fg); font-size: 0.88em; }
+.chat-card__row:is(:hover, :focus-visible, [aria-current]) .chat-card__meta { color: var(--chat-cmd-strong); }
+.chat-card__tag { font-weight: 600; }
+.chat-card__state { padding: 0.35em 0.6em; color: var(--chat-cmd-fg); }
+.chat-card__note { flex: none; padding: 0.15em 0.6em; font-size: 0.9em; color: var(--chat-cmd-fg); }
+.chat-card__terminal { flex: none; align-self: flex-start; }
+.chat-card__auto { flex: none; justify-content: center; margin-inline: 0.6em; }
+.chat-card__form { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 0.5em; padding: 0.2em 0.6em 0.35em; }
+.chat-card__custom { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 0.5em; min-width: 0; color: var(--chat-cmd-fg); }
+.chat .chat-card__number {
+  box-sizing: border-box;
+  width: 9em;
+  max-width: 100%;
+  padding: 0.25em 0.6em;
+  border: 1px solid var(--chat-edge);
+  border-radius: var(--r-md);
+  background: var(--bg);
+  color: var(--chat-agent-fg);
+}
+.chat-card__unit { font-size: 0.92em; }
+
+/* A command and what it printed: the machine's voice. */
+.chat-command {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.4em;
+  min-width: 0;
+  padding: 0.55em 0.85em;
+  border-radius: var(--r-md);
+  background: var(--chat-code-bg);
+}
+.chat-command__line {
+  color: var(--chat-agent-fg);
+  font-family: var(--chat-mono);
+  font-size: 0.92em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.chat-command__result { display: flex; flex-direction: column; align-items: flex-start; gap: 0.25em; min-width: 0; }
+.chat .chat-command__out {
+  align-self: stretch;
+  max-height: 24em;
+  color: var(--chat-cmd-fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.chat-compact { display: flex; align-items: center; gap: 0.75em; color: var(--chat-cmd-fg); font-size: 0.88em; text-align: center; }
+.chat-compact::before,
+.chat-compact::after { content: ""; flex: 1; min-width: 1em; border-block-start: 1px solid var(--chat-edge); }
+.chat-compact__text { min-width: 0; }
+
+/* Narrow: the time goes under the title. */
+@container (max-width: 28em) {
+  .chat .chat-card__row { flex-direction: column; align-items: stretch; gap: 0; }
+}

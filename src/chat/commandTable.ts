@@ -11,6 +11,8 @@ export interface BuiltinCommand {
   /// Shows or asks something only in the terminal (the chat has no local
   /// command output); "bare": only without an argument.
   screen?: boolean | "bare";
+  /// Without an argument the chat shows its own card instead.
+  card?: "resume" | "autocompact";
   aliases?: readonly string[];
 }
 
@@ -26,7 +28,7 @@ export const COMMANDS: CommandTable = {
     { name: "/artifact-diagramming", args: "", desc: "chat.cmd.d.artifactDiagrams" },
     { name: "/artifacts", args: "", desc: "chat.cmd.d.artifacts", screen: true },
     { name: "/auto-mode-setup", args: "", desc: "chat.cmd.d.autoModeSetup" },
-    { name: "/autocompact", args: "auto|<tokens>", desc: "chat.cmd.d.autocompact", screen: "bare" },
+    { name: "/autocompact", args: "auto|<tokens>", desc: "chat.cmd.d.autocompact", screen: "bare", card: "autocompact" },
     { name: "/autofix-pr", args: "[prompt]", desc: "chat.cmd.d.autofixPr", screen: true },
     { name: "/background", args: "[prompt]", desc: "chat.cmd.d.background", screen: true, aliases: ["/bg"] },
     { name: "/batch", args: "<instruction>", desc: "chat.cmd.d.batch" },
@@ -95,7 +97,7 @@ export const COMMANDS: CommandTable = {
     { name: "/remote-control", args: "", desc: "chat.cmd.d.remoteClaude", screen: true, aliases: ["/rc"] },
     { name: "/remote-env", args: "", desc: "chat.cmd.d.remoteEnv", screen: true },
     { name: "/rename", args: "[name]", desc: "chat.cmd.d.renameSession", screen: "bare", aliases: ["/name"] },
-    { name: "/resume", args: "[session]", desc: "chat.cmd.d.resume", screen: "bare", aliases: ["/continue"] },
+    { name: "/resume", args: "[session]", desc: "chat.cmd.d.resume", screen: "bare", card: "resume", aliases: ["/continue"] },
     { name: "/rewind", args: "", desc: "chat.cmd.d.rewind", screen: true, aliases: ["/checkpoint", "/undo"] },
     { name: "/run", args: "", desc: "chat.cmd.d.run" },
     { name: "/run-skill-generator", args: "", desc: "chat.cmd.d.runSkillGen" },
@@ -175,7 +177,7 @@ export const COMMANDS: CommandTable = {
     { name: "/rc", args: "", desc: "chat.cmd.d.remoteManage", screen: true },
     { name: "/recap", args: "", desc: "chat.cmd.d.summarize", screen: true },
     { name: "/rename", args: "[name]", desc: "chat.cmd.d.rename", screen: "bare" },
-    { name: "/resume", args: "", desc: "chat.cmd.d.resume", screen: true },
+    { name: "/resume", args: "[session]", desc: "chat.cmd.d.resume", screen: "bare", card: "resume" },
     { name: "/review", args: "", desc: "chat.cmd.d.review", screen: true },
     { name: "/side", args: "[prompt]", desc: "chat.cmd.d.side", screen: true, aliases: ["/btw"] },
     { name: "/skills", args: "", desc: "chat.cmd.d.skillsUse", screen: true },

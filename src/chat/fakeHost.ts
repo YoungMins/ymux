@@ -1,7 +1,7 @@
 // A ChatHost with a scripted conversation, for the tests and the dev demo
 // (demo.html). Not imported by the app.
 
-import type { ChatCommand, ChatHost, ChatItem, ChatPage, ChatReply, ChatSubagent, ModelChange, ModelOutcome, ModelState, SendOutcome } from "./host";
+import type { ChatCommand, ChatHost, ChatItem, ChatPage, ChatReply, ChatSession, ChatSubagent, ModelChange, ModelOutcome, ModelState, SendOutcome } from "./host";
 import type { PeekReply } from "../remote/remoteOps";
 import type { AgentPhase } from "../workspace/promptQueue";
 
@@ -27,6 +27,13 @@ export class FakeHost implements ChatHost {
   listeners = new Set<() => void>();
   detailReply: Awaited<ReturnType<ChatHost["detail"]>> = { result: "gone" };
   pictureReply: Awaited<ReturnType<ChatHost["picture"]>> = { result: "gone" };
+
+  sessionList: ChatSession[] = [];
+  /// Answers `sessions` instead of the list, when set.
+  sessionReply: Promise<ChatSession[]> | null = null;
+  async sessions() {
+    return this.sessionReply ?? this.sessionList;
+  }
 
   commandList: ChatCommand[] = [];
   async commands() {

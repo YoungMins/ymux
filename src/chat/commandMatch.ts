@@ -15,6 +15,7 @@ export interface Command {
   descKey: string;
   desc: string;
   screen: boolean | "bare";
+  card?: "resume" | "autocompact";
   source: CommandSource;
 }
 
@@ -53,6 +54,7 @@ export function commandList(builtins: readonly BuiltinCommand[], own: readonly C
       descKey: b.desc,
       desc: "",
       screen: b.screen ?? false,
+      card: b.card,
       source: "builtin",
     })),
     ...[...own]
@@ -159,9 +161,12 @@ export function complete(text: string, at: Typing, name: string, more: boolean):
   return { text: `${before}${name} ${after.replace(/^[ \t]+/, "")}`, caret: before.length + name.length + 1 };
 }
 
+export type Route = "send" | "models" | "screen" | "resume" | "autocompact";
+
 /// What sending `text` does. `models`: our model popover instead of the CLI's
-/// picker. `screen`: sent, then the terminal, since only it shows that view.
-export function route(commands: readonly Command[], text: string): "send" | "models" | "screen" {
+/// picker. `resume`, `autocompact`: our card. `screen`: sent, then the
+/// terminal, since only it shows that view.
+export function route(commands: readonly Command[], text: string): Route {
   const [word, ...rest] = text.trim().split(/\s+/);
   const command = find(commands, word ?? "");
   if (!command) return "send";
@@ -169,6 +174,7 @@ export function route(commands: readonly Command[], text: string): "send" | "mod
     // With a value the CLI sets it and shows nothing.
     return rest.length === 0 ? "models" : "send";
   }
+  if (command.card && rest.length === 0) return command.card;
   if (command.screen === "bare") return rest.length === 0 ? "screen" : "send";
   return command.screen ? "screen" : "send";
 }

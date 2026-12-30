@@ -299,6 +299,7 @@ fn main() {
             ymux_lib::agent_chat::agent_chat_models,
             ymux_lib::agent_chat::agent_chat_subagents,
             ymux_lib::agent_chat_commands::agent_chat_commands,
+            ymux_lib::agent_chat_commands::agent_chat_sessions,
             ymux_lib::manager::runtime::manager_start,
             ymux_lib::manager::runtime::manager_stop,
             ymux_lib::manager::runtime::manager_reply,

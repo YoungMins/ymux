@@ -20,6 +20,8 @@ export class Transcript {
   views = new Map<string, RowView>();
   /// Whole texts fetched by "show all", by item id.
   full = new Map<string, string>();
+  /// Command outputs the reader unfolded, by item id.
+  unfolded = new Set<string>();
   state: "ok" | "unbound" | "error" | "loading" = "loading";
   stick = true;
   savedTop = 0;
@@ -43,6 +45,7 @@ export class Transcript {
   clear(): void {
     this.conv = emptyConversation();
     this.full.clear();
+    this.unfolded.clear();
     this.stick = true;
     this.unseen = false;
     for (const view of this.views.values()) view.el.remove();

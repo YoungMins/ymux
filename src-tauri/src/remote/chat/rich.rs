@@ -7,6 +7,8 @@
 //! `tool`; results are items of their own, `<line offset>.<40 + n>`, which
 //! never meet the text items (0..20), the picture-only ones (20..40) or the
 //! picture ids (100.., 1000..). Unknown shapes degrade to kind `other`.
+//! What the plain reader hides (a slash command, its output, a compaction)
+//! is items `<line offset>.<60 + n>`.
 //!
 //! Diff line numbers: `structuredPatch` and a whole-file `Write` carry real
 //! ones; anything worked out from a call alone (Edit, a Codex patch) has
@@ -33,6 +35,8 @@ pub const PAGE_BYTES: usize = 256 * 1024;
 pub const RESULTS_MAX: usize = 20;
 /// The number after the dot of a line's first result item.
 pub const RESULT_IDX: u32 = 40;
+/// The number after the dot of a line's first command, output or compaction.
+pub const NOTE_IDX: u32 = RESULT_IDX + RESULTS_MAX as u32;
 const TODOS_MAX: usize = 50;
 /// Characters of a plan to approve, shown with its call.
 const PLAN_CHARS: usize = 8000;
@@ -91,6 +95,10 @@ pub(super) struct Extra {
     pub(super) more: bool,
     pub(super) tool: Option<Value>,
     pub(super) result: Option<Value>,
+    /// A `command` item's `{name, args}`.
+    pub(super) command: Option<Value>,
+    /// A `compact` item's `{trigger, before, after}`.
+    pub(super) compact: Option<Value>,
     /// A tool's whole input, or a result's whole output (for `detail`).
     full: String,
     /// `full` or the diff was cut.
@@ -104,7 +112,8 @@ impl Extra {
         let len = |v: &Option<Value>| v.as_ref().map_or(0, |v| v.to_string().len());
         let text = serde_json::to_string(text).map_or(text.len(), |s| s.len());
         // 96: the keys, the id, the role and the time.
-        self.bytes = 96 + text + len(&self.tool) + len(&self.result);
+        let notes = len(&self.command) + len(&self.compact);
+        self.bytes = 96 + text + len(&self.tool) + len(&self.result) + notes;
     }
 }
 
@@ -962,6 +971,174 @@ pub(super) fn results(agent: AgentKind, v: &J<'_>, caps: &Caps) -> Vec<Extra> {
         }
         AgentKind::Agy => Vec::new(),
     }
+}
+
+// ---------------------------------------------- commands, output, compaction
+
+/// `s` without ANSI escape sequences (cleaning alone would leave `[2m`).
+pub(crate) fn strip_ansi(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\u{1b}' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            // CSI: parameters up to one final byte.
+            Some('[') => {
+                chars.find(|c| ('@'..='~').contains(c));
+            }
+            // OSC: up to BEL or `ESC \`; an unterminated one ends with its line.
+            Some(']') => {
+                while let Some(c) = chars.next_if(|c| *c != '\n') {
+                    if c == '\u{7}' || (c == '\u{1b}' && chars.next_if_eq(&'\\').is_some()) {
+                        break;
+                    }
+                }
+            }
+            // A character set choice: one more character.
+            Some('(' | ')') => {
+                chars.next();
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// `(name without its slash, args)` of a command line's text.
+fn command_of(text: &str) -> Option<(&str, &str)> {
+    const ARGS: &str = "<command-args>";
+    // The args are the user's own and may hold tags: the name is looked for
+    // outside them, and they run to the last closing tag.
+    let (tags, args) = match text.split_once(ARGS) {
+        Some((before, rest)) => {
+            let end = rest.rfind("</command-args>").unwrap_or(rest.len());
+            let after = rest.get(end..).unwrap_or("");
+            let tags = if before.contains("<command-name>") {
+                before
+            } else {
+                after
+            };
+            (tags, &rest[..end])
+        }
+        None => (text, ""),
+    };
+    let (_, rest) = tags.split_once("<command-name>")?;
+    let name = rest.split_once("</command-name>")?.0.trim();
+    let name = name.strip_prefix('/').unwrap_or(name);
+    (!name.is_empty()).then(|| (name, args.trim()))
+}
+
+fn compact_note(trigger: &str, before: u64, after: u64) -> (&'static str, String, Extra) {
+    let mut e = Extra {
+        compact: Some(json!({"trigger": trigger, "before": before, "after": after})),
+        ..Extra::default()
+    };
+    e.weigh("");
+    ("compact", String::new(), e)
+}
+
+/// The `command`, `output` and `compact` items of a line, as `(role, text,
+/// rich half)`. The plain reader shows none of these lines.
+pub(super) fn notes(
+    agent: AgentKind,
+    v: &J<'_>,
+    left: &mut usize,
+    caps: &Caps,
+) -> Vec<(&'static str, String, Extra)> {
+    let kind = v.get("type").and_then(J::as_str);
+    let str = |v: &J<'_>, k: &str| v.get(k).and_then(J::as_str).map(str::to_string);
+    if agent == AgentKind::Codex {
+        let done = kind == Some("event_msg")
+            && v.get("payload").is_some_and(|p| {
+                str(p, "type").as_deref() == Some("item_completed")
+                    && p.get("item").and_then(|i| str(i, "type")).as_deref()
+                        == Some("ContextCompaction")
+            });
+        return done.then(|| compact_note("", 0, 0)).into_iter().collect();
+    }
+    if agent != AgentKind::Claude
+        || (flag(v, "isSidechain") && !caps.sidechain)
+        || flag(v, "isMeta")
+        || flag(v, "isCompactSummary")
+    {
+        return Vec::new();
+    }
+    let content = match (kind, v.get("subtype").and_then(J::as_str)) {
+        (Some("system"), Some("compact_boundary")) => {
+            let m = v.get("compactMetadata");
+            let n = |k: &str| {
+                m.and_then(|m| m.get(k))
+                    .and_then(J::as_i64)
+                    .map_or(0, |n| n.max(0) as u64)
+            };
+            let trigger = match m.and_then(|m| m.get("trigger")).and_then(J::as_str) {
+                Some("auto") => "auto",
+                Some("manual") => "manual",
+                _ => "",
+            };
+            return vec![compact_note(trigger, n("preTokens"), n("postTokens"))];
+        }
+        (Some("system"), Some("local_command")) => v.get("content"),
+        (Some("user"), _) => v.get("message").and_then(|m| m.get("content")),
+        _ => None,
+    };
+    let texts: Vec<&str> = match content {
+        Some(J::Str(s)) => vec![&**s],
+        Some(J::Arr(blocks)) => {
+            let ty = |b: &J<'_>| b.get("type").and_then(J::as_str) == Some("tool_result");
+            if blocks.iter().any(ty) {
+                return Vec::new();
+            }
+            blocks
+                .iter()
+                .filter_map(|b| b.get("text").and_then(J::as_str))
+                .collect()
+        }
+        _ => return Vec::new(),
+    };
+    let mut out = Vec::new();
+    // Only a text that starts with the harness's tag: one that merely holds it
+    // is the user's own message.
+    for t in texts {
+        if out.len() >= RESULTS_MAX {
+            break;
+        }
+        if t.starts_with("<command-name>") || t.starts_with("<command-message>") {
+            let Some((name, args)) = command_of(t) else {
+                continue;
+            };
+            let args = strip_ansi(head(args, caps.item_text));
+            let (name, args) = (field(name), clean_chat(&args));
+            let line = format!("/{name} {args}");
+            let (text, mut e) = message(line.trim_end(), left, caps);
+            let (args, _) = cleaned(&args, TEXT_FLOOR.max(text.len()));
+            e.command = Some(json!({"name": name, "args": args}));
+            e.weigh(&text);
+            out.push(("command", text, e));
+        } else if t.starts_with("<local-command-stdout>") || t.starts_with("<local-command-stderr>")
+        {
+            let mut body = head(t, caps.item_text.saturating_mul(2)).to_string();
+            for tag in ["local-command-stdout>", "local-command-stderr>"] {
+                body = body
+                    .replace(&format!("<{tag}"), "")
+                    .replace(&format!("</{tag}"), "");
+            }
+            let body = strip_ansi(&body);
+            let body = body.trim();
+            if body.is_empty() || body == "(no content)" {
+                continue;
+            }
+            let (text, mut e) = message(body, left, caps);
+            if t.len() > caps.item_text.saturating_mul(2) {
+                (e.more, e.cut) = (true, true);
+            }
+            out.push(("output", text, e));
+        }
+    }
+    out
 }
 
 // ----------------------------------------------------------------- replies

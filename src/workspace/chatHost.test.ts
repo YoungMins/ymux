@@ -253,6 +253,13 @@ describe("the chat view's model control", () => {
     expect(r.sent).toEqual([]);
   });
 
+  it("asks the desktop for the pane's sessions and lets a failure through", async () => {
+    const sessions = vi.spyOn(chatApi, "sessions").mockRejectedValueOnce(new Error("no"));
+    const r = rig();
+    await expect(r.host.sessions()).rejects.toThrow("no");
+    expect(sessions).toHaveBeenCalledWith(ID);
+  });
+
   it("lists the snapshot's subagents when the desktop cannot read any", async () => {
     vi.spyOn(chatApi, "subagents").mockRejectedValueOnce(new Error("no"));
     const r = rig();

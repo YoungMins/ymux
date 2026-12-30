@@ -100,7 +100,7 @@ describe("command matching", () => {
   });
   it("knows which commands only the terminal shows", () => {
     const how = (agent: "claude" | "codex" | "agy", text: string): string => route(commandList(COMMANDS[agent], []), text);
-    for (const text of ["/cost", "/usage", "/status", "/help", "/context", "/doctor", "/theme", "/resume", "/fast"]) {
+    for (const text of ["/cost", "/usage", "/status", "/help", "/context", "/doctor", "/theme", "/fast"]) {
       expect(how("claude", text), text).toBe("screen");
     }
     for (const text of ["/clear", "/compact", "/model x", "/effort high", "/init", "/review", "/resume x", "/fast on"]) {

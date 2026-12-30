@@ -83,7 +83,7 @@ yMux has no accounts, no analytics and no telemetry. Your layouts, scrollback an
 yMux is free and open source: https://github.com/YoungMins/ymux
 
 ### What's new in this version (≤1,500)
-What's new in 2.9.4
+What's new in 2.9.5
 - A chat message sent while the agent is working now goes straight to it instead of waiting in yMux.
 - The chat view shows which account a panel uses, as the terminal does.
 - The manager says when it is waiting for your answer, and recipe roles get their instructions automatically.
@@ -92,10 +92,10 @@ What's new in 2.9.4
 - Start a chat from any terminal: right-click > Show as chat, then pick Claude, GPT (Codex) or Antigravity. Turn the chat view on in Settings > Chat view (experimental).
 - Choose the model and drag a slider for reasoning effort, right in the chat. The current model is always shown.
 - See an agent's subagents and open their conversations.
-- Command hints appear when you type /.
+- Type / for command hints; /resume and /autocompact open a card to choose from.
 - New look: text, commands, tables and changed files are easy to tell apart, with adjustable colors and a softer light theme.
 - The phone app (with your own yMux-Server) now has each account's usage limits, the model list, subagents, command hints and plans too.
-- Fixed: some questions and plan approvals did not show their choices in the chat.
+- Fixed: some questions and plan approvals did not show their choices in the chat, and some Codex chats stayed empty.
 - Security updates, and safer delivery of messages between linked agents.
 
 ### Product features (≤20개, 각 ≤200자)
@@ -175,7 +175,7 @@ yMux에는 계정, 분석 도구, 텔레메트리가 없습니다. 레이아웃,
 yMux는 무료 오픈 소스입니다: https://github.com/YoungMins/ymux
 
 ### 이 버전의 새로운 기능
-2.9.4의 새로운 기능
+2.9.5의 새로운 기능
 - 에이전트가 일하는 중에 채팅에서 보낸 메시지가 yMux에서 기다리지 않고 바로 전달됩니다.
 - 채팅 화면에도 터미널처럼 패널이 사용하는 계정이 표시됩니다.
 - 매니저가 답을 기다릴 때 알려 주고, 레시피의 역할별 지시가 자동으로 전달됩니다.
@@ -184,10 +184,10 @@ yMux는 무료 오픈 소스입니다: https://github.com/YoungMins/ymux
 - 어느 터미널에서나 오른쪽 클릭 > 채팅으로 보기에서 Claude, GPT(Codex), Antigravity를 골라 채팅을 시작할 수 있습니다. 채팅 화면(실험 기능)은 설정 > 채팅 화면에서 켭니다.
 - 채팅에서 바로 모델을 고르고 슬라이더로 추론 강도를 바꿀 수 있습니다. 현재 모델이 항상 표시됩니다.
 - 에이전트의 서브에이전트 목록을 보고 그 대화를 열 수 있습니다.
-- /를 입력하면 명령어 힌트가 나옵니다.
+- /를 입력하면 명령어 힌트가 나오고, /resume과 /autocompact는 고를 수 있는 카드를 엽니다.
 - 새 디자인: 글, 명령어, 표, 변경된 파일이 쉽게 구분되고, 색을 조정할 수 있으며, 라이트 테마가 더 편안해졌습니다.
 - 폰 앱(직접 운영하는 yMux-Server 필요)에서도 계정별 사용 한도, 모델 선택, 서브에이전트, 명령어 힌트, 계획을 볼 수 있습니다.
-- 일부 질문과 계획 승인에서 선택지가 채팅에 나오지 않던 문제를 고쳤습니다.
+- 일부 질문과 계획 승인에서 선택지가 나오지 않거나 Codex 채팅이 비어 있던 문제를 고쳤습니다.
 - 보안 업데이트를 적용하고, 연결된 에이전트 사이의 메시지 전달을 더 안전하게 했습니다.
 
 ### 제품 기능

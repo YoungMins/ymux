@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-2.9.4-7fdbca?style=flat-square" alt="version 2.9.4" />
+  <img src="https://img.shields.io/badge/version-2.9.5-7fdbca?style=flat-square" alt="version 2.9.5" />
 </p>
 
 <p align="center">
@@ -145,6 +145,8 @@ xattr -dr com.apple.quarantine /Applications/ymux.app
   terminal -> **Show as chat** starts Claude Code, Codex or Antigravity as a
   chat. The chat has a model list and an effort slider, the agent's subagents
   and their conversations, `/` command hints and adjustable colours.
+  `/resume` and `/autocompact` open a card to choose from, and a compacted
+  conversation is marked where it happened.
 - **Right-click menu**: the terminal's menu keeps copy / paste, queue a prompt,
   restart, switch account, broadcast and split at the top level, and groups the
   rest into submenus: **Open here** (Files, Editor, Git), **Git** (Git panel,

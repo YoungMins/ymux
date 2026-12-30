@@ -1423,7 +1423,43 @@ fn with_items_r<R>(
             pics: Vec::new(),
         });
     }
+    let notes = caps
+        .map(|c| rich::notes(agent, &v, &mut left, c))
+        .unwrap_or_default();
+    for (n, (role, text, e)) in (rich::NOTE_IDX..).zip(notes) {
+        out.push(ItemP {
+            item: Item {
+                role,
+                text,
+                ts_ms,
+                idx: n,
+                images: Vec::new(),
+                link: Link::None,
+                named: Vec::new(),
+                extra: Some(e),
+                plan: String::new(),
+                todos: Vec::new(),
+            },
+            pics: Vec::new(),
+        });
+    }
     Some(f(out))
+}
+
+/// The user's own words of one transcript line, as written (the caller cleans
+/// them): what a conversation with no title of its own is listed under
+/// (`agent_resume_list`).
+pub(crate) fn first_user_text(agent: AgentKind, line: &[u8]) -> Option<String> {
+    let v = json::parse_with(line, json::NODE_MAX)?;
+    let raw = match agent {
+        AgentKind::Claude => claude_raw(&v, false, false),
+        AgentKind::Codex => codex_raw(&v, false),
+        AgentKind::Agy => return None,
+    };
+    raw.into_iter().find_map(|r| match r {
+        Raw::Text("user", t, _) if !t.trim().is_empty() => Some(t),
+        _ => None,
+    })
 }
 
 // ------------------------------------------------------------------ reader
@@ -1732,7 +1768,10 @@ fn drop_read_dupes(lines: &mut Vec<(u64, Vec<Item>)>, files: Option<&fileimg::Fi
         items.retain(|it| {
             !it.text.is_empty()
                 || !it.images.is_empty()
-                || it.extra.as_ref().is_some_and(|e| e.result.is_some())
+                || it
+                    .extra
+                    .as_ref()
+                    .is_some_and(|e| e.result.is_some() || e.compact.is_some())
         });
     }
     lines.retain(|(_, items)| !items.is_empty());
@@ -1997,6 +2036,12 @@ fn reply(agent: AgentKind, conv: &str, page: Page) -> Value {
                     }
                     if let Some(r) = &e.result {
                         v["result"] = r.clone();
+                    }
+                    if let Some(c) = &e.command {
+                        v["command"] = c.clone();
+                    }
+                    if let Some(c) = &e.compact {
+                        v["compact"] = c.clone();
                     }
                 }
                 v
@@ -2432,6 +2477,8 @@ mod file_tests;
 mod golden_tests;
 #[cfg(test)]
 mod last_tests;
+#[cfg(test)]
+mod note_tests;
 #[cfg(test)]
 mod pic_tests;
 #[cfg(test)]

@@ -3546,6 +3546,7 @@ export class WorkspaceManager {
       detail: (conv, id, sub) => chatApi.detail(paneId, conv, id, sub),
       picture: (conv, id, sub) => chatApi.image(paneId, conv, id, sub),
       subagents: () => this.subagentsFor(paneId),
+      sessions: () => chatApi.sessions(paneId),
       agent: () => this._agents[paneId]?.lead?.kind ?? null,
       phase: () => host.phase(paneId),
       workingSince: () => this.remoteClock.read(paneId, "working"),

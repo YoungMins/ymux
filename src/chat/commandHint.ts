@@ -13,6 +13,7 @@ import {
   rank,
   route,
   typing,
+  type Route,
   type Command,
   type Match,
   type Typing,
@@ -172,10 +173,11 @@ export class CommandHint {
   }
 
   /// What sending `text` does; `models` has opened our popover, send nothing.
-  route(text: string): "send" | "models" | "screen" {
+  route(text: string): Route {
     const agent = this.agent();
     if (!agent) return "send";
     const how = route(this.commands(agent), text);
+    if (how === "resume" || how === "autocompact") this.popover.close();
     if (how !== "models") return how;
     this.popover.close();
     return this.opts.openModels() ? "models" : "screen";

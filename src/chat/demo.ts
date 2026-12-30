@@ -7,6 +7,9 @@
 // one, ?subpop=1 opens the button's list. ?lang=ko has a Korean conversation
 // with every kind of row. ?at=<selector> scrolls to one, ?scale=0.72 draws at a
 // canvas zoom, ?focus=<selector> focuses, ?type= fills the message box.
+// Command cards: ?card=resume|autocompact, ?sessions=loading|empty|fail|many.
+// ?rows=commands adds command cards and compaction dividers; ?compacting=1
+// sends /compact (with the default ?state=working, after the queue chip).
 
 import "../style.css";
 import type { ChatItem, ToolKind, ChatDiff, ModelState } from "./host";
@@ -258,6 +261,50 @@ host.peekNow = menu
     })
   : peekReply({ lines: ["> pnpm test", "", " RUN  v3.2.7", " ✓ src/net/socket.test.ts (9)", " ⠙ src/net/backoff.test.ts"] });
 
+const sessions = query.get("sessions");
+const titles = [
+  "Add exponential backoff to the reconnect loop",
+  "greet.js가 빈 이름을 받으면 이상하게 나오는 문제 고치기",
+  "<img src=x onerror=alert(1)> markup stays text",
+  "A very long title that goes on and on about refactoring the whole network layer until it no longer fits on one line at any width",
+  "إصلاح إعادة الاتصال",
+];
+host.sessionList = Array.from({ length: sessions === "many" ? 30 : sessions === "empty" ? 0 : 5 }, (_, i) => ({
+  id: `0198c0de-0000-7000-8000-${String(i).padStart(12, "0")}`,
+  title: titles[i % titles.length],
+  at_ms: now - [30_000, 900_000, 7_200_000, 90_000_000, 3_000_000_000][i % 5] - i * 1000,
+  current: i === 0,
+}));
+if (sessions === "loading") host.sessionReply = new Promise(() => undefined);
+if (sessions === "fail") {
+  host.sessionReply = Promise.reject(new Error("demo"));
+  host.sessionReply.catch(() => undefined);
+}
+if (query.get("rows") === "commands") {
+  const at = () => ({ ts_ms: now - 15_000 });
+  const commandItem = (name: string, args = ""): ChatItem => ({
+    id: id(), role: "command", text: args ? `${name} ${args}` : name, command: { name, args }, ...at(),
+  });
+  const outputItem = (text: string): ChatItem => ({ id: id(), role: "output", text, ...at() });
+  const divider = (before: number, after: number): ChatItem => ({
+    id: id(), role: "compact", text: "", compact: { trigger: "auto", before, after }, ...at(),
+  });
+  const first = host.replies[0];
+  if (first && !(first instanceof Promise) && first.state === "ok") {
+    first.page.items.push(
+      commandItem("/model", "opus"),
+      outputItem("Set model to Opus 5.6"),
+      divider(367_000, 52_000),
+      commandItem("/compact"),
+      outputItem("Compacted"),
+      commandItem("/context", "all"),
+      outputItem(Array.from({ length: 30 }, (_, i) => `Memory file ${i + 1}: ~/.claude/rules/rule-${i + 1}.md  ${120 + i} tokens`).join("\n")),
+      divider(0, 0),
+      commandItem("/init"),
+    );
+    first.page.end = line + 1;
+  }
+}
 const view = createChatView("demo", host);
 if (query.get("scale")) view.setFontSize(13 * Number(query.get("scale")));
 const frame = document.createElement("div");
@@ -301,3 +348,16 @@ late("type", (text) => {
 });
 late("at", (sel) => view.element.querySelector(sel)?.scrollIntoView({ block: "start" }));
 late("focus", (sel) => view.element.querySelector<HTMLElement>(sel)?.focus());
+late("card", (kind) => {
+  const input = view.element.querySelector<HTMLTextAreaElement>(".chat-composer__input")!;
+  input.focus();
+  input.value = `/${kind}`;
+  input.dispatchEvent(new Event("input"));
+  view.element.querySelector<HTMLButtonElement>(".chat-composer__send")!.click();
+});
+late("compacting", () => {
+  const input = view.element.querySelector<HTMLTextAreaElement>(".chat-composer__input")!;
+  input.value = "/compact";
+  input.dispatchEvent(new Event("input"));
+  view.element.querySelector<HTMLButtonElement>(".chat-composer__send")!.click();
+});

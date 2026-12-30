@@ -22,7 +22,8 @@
 //! at most [`MAX_CANDIDATES`] files whose mtime is inside the freshness
 //! window — on the machine this was written on, 3 of 847.
 
-use std::io::{BufRead, BufReader, Read};
+use std::collections::{HashMap, HashSet};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -66,8 +67,13 @@ pub struct DiskSession {
     /// goes on), so a file's birth time is the last rewrite, not the start of
     /// the conversation. The recorded timestamp is written once and carried
     /// along. `None` when the head has none; such a transcript can never be
-    /// bound by timestamp (see `agent_binding`).
+    /// bound by its start (see `agent_binding`).
     pub created: Option<u64>,
+    /// When the user last sent a prompt into it, from Codex's own history
+    /// ([`parse_codex_history`]). Always `None` for Claude and agy.
+    pub prompted: Option<u64>,
+    /// The newest [`MAX_PROMPT_TIMES`] of them, oldest first.
+    pub recent_prompts: Vec<u64>,
 }
 
 // ---------------------------------------------------------------------------
@@ -324,6 +330,9 @@ struct Candidate {
 /// Collect `.jsonl` files under `dir` (non-recursive) whose mtime is within
 /// `window` of `now`, newest first, at most `MAX_CANDIDATES`.
 ///
+/// A file whose name ends in an id of `recent` is dated by its own path:
+/// Windows keeps the listing's time stale while the file is held open.
+///
 /// Non-recursive on purpose for Claude: a session's *subagent* transcripts
 /// live in `<session-id>/subagents/agent-*.jsonl`, and none of those is a
 /// conversation a user can resume. Recursing would offer 45 candidates in
@@ -333,6 +342,7 @@ fn candidates_in(
     now: SystemTime,
     window: Duration,
     budget: &mut usize,
+    recent: &HashSet<&str>,
 ) -> Vec<Candidate> {
     let mut out = Vec::new();
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -351,7 +361,17 @@ fn candidates_in(
         if !meta.is_file() {
             continue;
         }
-        let Ok(modified) = meta.modified() else {
+        let named_recent = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .and_then(|s| s.get(s.len().checked_sub(36)?..))
+            .is_some_and(|id| recent.contains(id));
+        let modified = if named_recent {
+            std::fs::metadata(&path).and_then(|m| m.modified())
+        } else {
+            meta.modified()
+        };
+        let Ok(modified) = modified else {
             continue;
         };
         if now.duration_since(modified).unwrap_or_default() > window {
@@ -397,7 +417,13 @@ pub fn claude_candidates(projects_root: &Path, cwd: &str, now: SystemTime) -> Ve
     }
     let mut all: Vec<Candidate> = Vec::new();
     for dir in dirs {
-        all.extend(candidates_in(&dir, now, FRESH_WINDOW, &mut budget));
+        all.extend(candidates_in(
+            &dir,
+            now,
+            FRESH_WINDOW,
+            &mut budget,
+            &HashSet::new(),
+        ));
     }
     all.sort_by_key(|c| std::cmp::Reverse(c.modified));
     all.truncate(MAX_CANDIDATES);
@@ -427,9 +453,90 @@ pub fn claude_candidates(projects_root: &Path, cwd: &str, now: SystemTime) -> Ve
             cwd: found_cwd,
             modified: c.modified,
             created: meta.created,
+            prompted: None,
+            recent_prompts: Vec::new(),
         });
     }
     out
+}
+
+/// How much of the end of `history.jsonl` is read.
+pub const MAX_HISTORY_BYTES: u64 = 1024 * 1024;
+
+/// How many prompt times are kept per session.
+pub const MAX_PROMPT_TIMES: usize = 32;
+
+/// The newest [`MAX_PROMPT_TIMES`] prompt times of each session in Codex's
+/// `history.jsonl`, oldest first: one `{"session_id", "ts", "text"}` line per
+/// submitted prompt. Only the interactive TUI writes it. The prompt itself is
+/// never deserialized.
+pub fn parse_codex_history_times(text: &str) -> HashMap<String, Vec<u64>> {
+    #[derive(serde::Deserialize)]
+    struct Line {
+        session_id: String,
+        ts: u64,
+    }
+    let mut out: HashMap<String, Vec<u64>> = HashMap::new();
+    for line in text.lines() {
+        let Ok(l) = serde_json::from_str::<Line>(line) else {
+            continue;
+        };
+        if is_valid_session_id(&l.session_id) {
+            out.entry(l.session_id).or_default().push(l.ts);
+        }
+    }
+    for times in out.values_mut() {
+        times.sort_unstable();
+        times.drain(..times.len().saturating_sub(MAX_PROMPT_TIMES));
+    }
+    out
+}
+
+/// The latest prompt time of each session ([`parse_codex_history_times`]).
+pub fn parse_codex_history(text: &str) -> HashMap<String, u64> {
+    latest_prompts(parse_codex_history_times(text))
+}
+
+fn latest_prompts(times: HashMap<String, Vec<u64>>) -> HashMap<String, u64> {
+    times
+        .into_iter()
+        .filter_map(|(id, t)| Some((id, *t.last()?)))
+        .collect()
+}
+
+/// [`parse_codex_history`] of the tail of `<config_dir>/history.jsonl`. Any
+/// error is an empty map.
+pub fn read_codex_history(config_dir: &Path) -> HashMap<String, u64> {
+    latest_prompts(read_codex_history_times(config_dir))
+}
+
+/// [`parse_codex_history_times`] of the same tail.
+pub fn read_codex_history_times(config_dir: &Path) -> HashMap<String, Vec<u64>> {
+    fn tail(path: &Path) -> Option<String> {
+        // Checked first: opening a FIFO would block.
+        if !std::fs::metadata(path).ok()?.is_file() {
+            return None;
+        }
+        let mut file = std::fs::File::open(path).ok()?;
+        let start = file
+            .metadata()
+            .ok()?
+            .len()
+            .saturating_sub(MAX_HISTORY_BYTES);
+        file.seek(SeekFrom::Start(start)).ok()?;
+        let mut bytes = Vec::new();
+        file.take(MAX_HISTORY_BYTES).read_to_end(&mut bytes).ok()?;
+        let from = if start == 0 {
+            0
+        } else {
+            // The first line is partial, maybe cut inside a character.
+            bytes.iter().position(|&b| b == b'\n')? + 1
+        };
+        Some(String::from_utf8_lossy(&bytes[from..]).into_owned())
+    }
+    tail(&config_dir.join("history.jsonl"))
+        .map(|t| parse_codex_history_times(&t))
+        .unwrap_or_default()
 }
 
 /// Every resumable Codex rollout for `cwd` under a `.codex/sessions` root,
@@ -442,6 +549,28 @@ pub fn claude_candidates(projects_root: &Path, cwd: &str, now: SystemTime) -> Ve
 /// worth resuming. Instead every day directory is listed — `read_dir` only,
 /// no file is opened — and the mtime window does the narrowing: 3 of 847 here.
 pub fn codex_candidates(sessions_root: &Path, cwd: &str, now: SystemTime) -> Vec<DiskSession> {
+    codex_candidates_with(sessions_root, cwd, now, &HashMap::new())
+}
+
+/// [`codex_candidates`], with Codex's own history to fill `prompted` and to
+/// find a rollout whose listed time is stale.
+fn codex_candidates_with(
+    sessions_root: &Path,
+    cwd: &str,
+    now: SystemTime,
+    history: &HashMap<String, Vec<u64>>,
+) -> Vec<DiskSession> {
+    let now_secs = now
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let recent: HashSet<&str> = history
+        .iter()
+        .filter(|(_, t)| {
+            t.last()
+                .is_some_and(|&at| now_secs.saturating_sub(at) <= FRESH_WINDOW.as_secs())
+        })
+        .map(|(id, _)| id.as_str())
+        .collect();
     let mut budget = MAX_DIR_ENTRIES;
     let mut all: Vec<Candidate> = Vec::new();
     // YYYY / MM / DD
@@ -465,7 +594,7 @@ pub fn codex_candidates(sessions_root: &Path, cwd: &str, now: SystemTime) -> Vec
         level = next;
     }
     for dir in &level {
-        all.extend(candidates_in(dir, now, FRESH_WINDOW, &mut budget));
+        all.extend(candidates_in(dir, now, FRESH_WINDOW, &mut budget, &recent));
     }
     all.sort_by_key(|c| std::cmp::Reverse(c.modified));
     all.truncate(MAX_CANDIDATES);
@@ -481,11 +610,14 @@ pub fn codex_candidates(sessions_root: &Path, cwd: &str, now: SystemTime) -> Vec
         if !codex_is_resumable(&meta) || !ypath::same_path(cwd, &meta.cwd) {
             continue;
         }
+        let recent_prompts = history.get(&meta.id).cloned().unwrap_or_default();
         out.push(DiskSession {
             session_id: meta.id,
             cwd: meta.cwd,
             modified: c.modified,
             created: meta.created,
+            prompted: recent_prompts.last().copied(),
+            recent_prompts,
         });
     }
     out
@@ -558,6 +690,8 @@ pub fn agy_candidates(brain_root: &Path, cwd: &str, now: SystemTime) -> Vec<Disk
             cwd: cwd.to_string(),
             modified,
             created: read_head(&path, 1).and_then(|h| parse_agy_created(&h)),
+            prompted: None,
+            recent_prompts: Vec::new(),
         })
         .collect()
 }
@@ -647,7 +781,10 @@ pub fn candidate_sessions_in(agent: AgentKind, config_dir: &str, cwd: &str) -> V
     let now = SystemTime::now();
     match agent {
         AgentKind::Claude => claude_candidates(&root, cwd, now),
-        AgentKind::Codex => codex_candidates(&root, cwd, now),
+        AgentKind::Codex => {
+            let history = read_codex_history_times(Path::new(config_dir));
+            codex_candidates_with(&root, cwd, now, &history)
+        }
         AgentKind::Agy => agy_candidates(&root, cwd, now),
     }
 }
@@ -1200,6 +1337,104 @@ mod tests {
             let meta = parse_codex_meta(&line).expect("parses");
             assert!(!codex_is_resumable(&meta), "{originator} / {source}");
         }
+    }
+
+    #[test]
+    fn codex_history_keeps_the_latest_prompt_per_session() {
+        let a = "01a1f64f-0000-7000-8000-00000000000a";
+        let b = "01a1f64f-0000-7000-8000-00000000000b";
+        let line = |id: &str, ts: u64| format!(r#"{{"session_id":"{id}","ts":{ts},"text":"x"}}"#);
+        let text = [
+            line(a, 30),
+            "not json".to_string(),
+            line("../x", 99),
+            format!(r#"{{"session_id":"{b}"}}"#),
+            line(b, 20),
+            line(a, 10),
+        ]
+        .join("\n");
+        let many: Vec<String> = (0..40).rev().map(|ts| line(a, ts)).collect();
+        let times = parse_codex_history_times(&many.join("\n"));
+        assert_eq!(times[a], (8..40).collect::<Vec<u64>>());
+
+        let got = parse_codex_history(&text);
+        assert_eq!(got.len(), 2);
+        assert_eq!((got.get(a), got.get(b)), (Some(&30), Some(&20)));
+
+        let dir = tempdir("codex-history");
+        assert!(read_codex_history(&dir).is_empty(), "missing file");
+        // The cap falls inside the first line, in the middle of a character.
+        let cut = format!(
+            r#"{{"session_id":"{a}","ts":30,"text":"{}"}}"#,
+            "한".repeat(400_000)
+        );
+        let body = format!("{cut}\n{}\n", line(b, 20));
+        std::fs::write(dir.join("history.jsonl"), body).expect("write");
+        let got = read_codex_history(&dir);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got.get(b), Some(&20));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn codex_candidates_carry_when_they_were_last_prompted() {
+        let home = tempdir("codex-prompted");
+        let id = "01a1f64f-0000-7000-8000-00000000000a";
+        write(
+            &home.join(format!("sessions/2026/11/20/rollout-{id}.jsonl")),
+            &format!(
+                r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":"/w/proj","source":"cli"}}}}"#
+            ),
+        );
+        write(
+            &home.join("history.jsonl"),
+            &format!(r#"{{"session_id":"{id}","ts":1234,"text":"x"}}"#),
+        );
+        let found = candidate_sessions_in(AgentKind::Codex, home.to_str().unwrap(), "/w/proj");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].prompted, Some(1234));
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// Windows keeps a directory entry's time stale while the file is written
+    /// elsewhere (an open handle; here, deterministically, a second link).
+    #[test]
+    fn a_rollout_prompted_lately_is_dated_by_the_file_not_the_listing() {
+        use std::io::Write;
+        let home = tempdir("codex-stale");
+        let id = "01a1f64f-0000-7000-8000-00000000000a";
+        let other = home.join("elsewhere.jsonl");
+        write(
+            &other,
+            &format!(
+                "{{\"type\":\"session_meta\",\"payload\":{{\"id\":\"{id}\",\"cwd\":\"/w/proj\",\"source\":\"cli\"}}}}\n"
+            ),
+        );
+        let old = SystemTime::now() - FRESH_WINDOW * 3;
+        std::fs::File::options()
+            .write(true)
+            .open(&other)
+            .and_then(|f| f.set_modified(old))
+            .expect("age");
+        let day = home.join("sessions/2026/11/20");
+        std::fs::create_dir_all(&day).expect("mkdir");
+        std::fs::hard_link(&other, day.join(format!("rollout-{id}.jsonl"))).expect("link");
+        std::fs::File::options()
+            .append(true)
+            .open(&other)
+            .and_then(|mut f| f.write_all(b"{}\n"))
+            .expect("append");
+        let now = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .expect("clock")
+            .as_secs();
+        write(
+            &home.join("history.jsonl"),
+            &format!(r#"{{"session_id":"{id}","ts":{now},"text":"x"}}"#),
+        );
+        let found = candidate_sessions_in(AgentKind::Codex, home.to_str().unwrap(), "/w/proj");
+        assert_eq!(found.len(), 1);
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]

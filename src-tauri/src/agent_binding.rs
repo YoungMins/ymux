@@ -17,17 +17,20 @@
 //! 3. **The process's own argv**: `claude --resume <id>`, `claude
 //!    --session-id <id>`, `codex resume <id>` ([`argv_session_id`]). This is
 //!    what binds a pane ymux itself resumed.
-//! 4. **A transcript created after the process started** ([`guess_transcript`]),
+//! 4. **A transcript created after the process started** ([`guess_transcript`];
+//!    for Codex also one prompted after it, [`pick_codex_session`]),
 //!    the only source for an older Claude without the pid file, or Codex
 //!    started without an id. Guarded so it abstains whenever another agent
 //!    process could have written the transcript.
 //!
 //! Sources 1–3 are exact and may move a pane to a new id. Source 4 is a guess:
-//! once made it is never changed while the same process lives
+//! it is never changed while the same process lives
 //! (`SessionTracker::observe`), because the only thing a later rescan can add
-//! is someone else's conversation.
+//! is someone else's conversation. The exception is Codex, whose history says
+//! when each conversation was prompted: a prompt typed in the pane moves it,
+//! also away from the id in argv, which is only where a Codex starts.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::agent_scan_disk::DiskSession;
 use crate::agent_sessions::{is_valid_session_id, AgentKind};
@@ -536,6 +539,88 @@ pub fn guess_floor(agent: AgentKind, start_secs: u64, first_input: Option<u64>) 
     Some(start_secs.max(input.saturating_sub(AGY_INPUT_SLACK)))
 }
 
+/// What [`pick_codex_session`] found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CodexPick<'a> {
+    None,
+    One(&'a DiskSession),
+    Ambiguous,
+}
+
+/// Whether `d` was prompted after a process that started at `start`. An
+/// unknown start (0) proves nothing.
+pub fn prompted_since(d: &DiskSession, start: u64) -> bool {
+    start != 0 && d.prompted.is_some_and(|p| p > start)
+}
+
+/// How far a history time may be from the submit that accounts for it.
+pub const PROMPT_PROOF_SLACK: u64 = 3;
+
+/// `candidates` with `prompted` replaced by the newest of their prompt times
+/// that is proven: one of `submits` (when Enter was seen in this pane)
+/// accounts for it, or it was proven earlier (`remembered`, which outlives the
+/// submit). The history names every Codex on the machine, so a time alone does
+/// not say who typed it.
+pub fn proven_prompts(
+    candidates: &[DiskSession],
+    submits: &[u64],
+    remembered: &HashMap<String, u64>,
+) -> Vec<DiskSession> {
+    let mut out = candidates.to_vec();
+    for d in &mut out {
+        d.prompted = d
+            .recent_prompts
+            .iter()
+            .copied()
+            .chain(d.prompted)
+            .filter(|p| submits.iter().any(|s| p.abs_diff(*s) <= PROMPT_PROOF_SLACK))
+            .chain(remembered.get(&d.session_id).copied())
+            .max();
+    }
+    out
+}
+
+/// The rollout of the pane's folder that a Codex process started at `start` is
+/// running: one it began, or one prompted after it started (`/resume`). Of
+/// several, only the one prompted last, and only if nothing else began later
+/// than that prompt. `held` ids belong to someone else. Nothing is picked for
+/// a process whose start is unknown (0). The caller passes
+/// [`proven_prompts`].
+pub fn pick_codex_session<'a>(
+    candidates: &'a [DiskSession],
+    start: u64,
+    held: impl Fn(&str) -> bool,
+) -> CodexPick<'a> {
+    if start == 0 {
+        return CodexPick::None;
+    }
+    let eligible: Vec<&DiskSession> = candidates
+        .iter()
+        .filter(|d| d.created.is_some_and(|c| c >= start) || prompted_since(d, start))
+        .filter(|d| !held(&d.session_id))
+        .collect();
+    match eligible[..] {
+        [] => return CodexPick::None,
+        [only] => return CodexPick::One(only),
+        _ => {}
+    }
+    let latest = eligible
+        .iter()
+        .copied()
+        .filter(|d| prompted_since(d, start))
+        .max_by_key(|d| d.prompted);
+    match latest {
+        Some(best)
+            if eligible.iter().all(|&d| {
+                std::ptr::eq(d, best) || (d.prompted < best.prompted && d.created <= best.prompted)
+            }) =>
+        {
+            CodexPick::One(best)
+        }
+        _ => CodexPick::Ambiguous,
+    }
+}
+
 /// The transcript `proc` most plausibly started, or `None` when that cannot
 /// be said with confidence.
 ///
@@ -543,14 +628,17 @@ pub fn guess_floor(agent: AgentKind, start_secs: u64, first_input: Option<u64>) 
 ///
 /// 1. Only a transcript whose conversation began **at or after** the
 ///    process started can be one it started. Yesterday's session in the same
-///    folder is older than the process and is out.
+///    folder is older than the process and is out, unless it is a Codex one
+///    prompted since ([`pick_codex_session`]).
 /// 2. Not one another pane has claimed, nor one another process is known to
 ///    be running.
 /// 3. Of what is left, the **earliest** — the process's first conversation,
-///    not whichever one somebody touched last.
+///    not whichever one somebody touched last. Codex: the only one, or the
+///    one prompted last. agy: only a lone one.
 /// 4. And only if **no other agent process could have written it**: one of
 ///    the same kind, outside this process's own tree, not already known to
-///    hold a different conversation, started no later than the transcript,
+///    hold a different conversation, started no later than the transcript
+///    (or, for Codex, its last prompt),
 ///    and in the same directory (or one we cannot read). Two unbound Claudes
 ///    in one folder, or one in a terminal ymux cannot see, make the answer
 ///    ambiguous — and no resume beats a wrong one.
@@ -573,31 +661,36 @@ pub fn guess_transcript(
                 .iter()
                 .any(|o| !proc.subtree.contains(&o.pid) && o.known_id.as_deref() == Some(id))
     };
-    let eligible = || {
-        candidates
-            .iter()
-            .filter(|d| d.created.is_some_and(|c| c >= floor))
-            .filter(|d| !held_elsewhere(&d.session_id))
+    let first = if agent == AgentKind::Codex {
+        match pick_codex_session(candidates, floor, held_elsewhere) {
+            CodexPick::One(d) => d,
+            CodexPick::None | CodexPick::Ambiguous => return None,
+        }
+    } else {
+        let eligible = || {
+            candidates
+                .iter()
+                .filter(|d| d.created.is_some_and(|c| c >= floor))
+                .filter(|d| !held_elsewhere(&d.session_id))
+        };
+        // agy's conversations carry no cwd and its sub-agents write more of
+        // them, so only a lone one is a guess.
+        if agent == AgentKind::Agy && eligible().count() != 1 {
+            return None;
+        }
+        eligible().min_by(|a, b| {
+            a.created
+                .cmp(&b.created)
+                .then_with(|| a.session_id.cmp(&b.session_id))
+        })?
     };
-    // Codex writes its rollout late (seconds to hours after the TUI started),
-    // so with two candidates there is no telling whose is whose: only a lone
-    // one is a guess.
-    // agy's conversations carry no cwd and its sub-agents write more of
-    // them, so the same lone-candidate rule holds.
-    if matches!(agent, AgentKind::Codex | AgentKind::Agy) && eligible().count() != 1 {
-        return None;
-    }
-    let first = eligible().min_by(|a, b| {
-        a.created
-            .cmp(&b.created)
-            .then_with(|| a.session_id.cmp(&b.session_id))
-    })?;
-    let created = first.created?;
+    // `prompted` is Codex's alone.
+    let since = first.created.max(first.prompted)?;
     let contested = others.iter().any(|o| {
         o.kind == agent
             && !proc.subtree.contains(&o.pid)
             && o.known_id.is_none()
-            && o.start_secs <= created
+            && o.start_secs <= since
             // agy's conversations are machine-wide, so its rivals are too.
             && (agent == AgentKind::Agy
                 || o.cwd
@@ -646,6 +739,8 @@ mod tests {
             cwd: CWD.to_string(),
             modified: SystemTime::UNIX_EPOCH,
             created: Some(created),
+            prompted: None,
+            recent_prompts: Vec::new(),
         }
     }
 

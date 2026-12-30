@@ -15,6 +15,7 @@ pub mod activity;
 pub mod agent_commands;
 pub mod agent_launch;
 pub mod agent_models;
+pub mod agent_resume_list;
 pub mod agent_scan;
 pub mod agent_scan_disk;
 pub mod agent_sessions;

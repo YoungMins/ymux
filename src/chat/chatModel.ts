@@ -7,6 +7,7 @@
 
 import type { ChatDiff, ChatItem, ChatPage, ChatResult, ChatTodo, ChatTool } from "./host";
 import type { AgentPhase } from "../workspace/promptQueue";
+import { COMMANDS } from "./commandTable";
 
 /// Items kept while following the bottom; a trim brings it back to TRIM_TO.
 export const MAX_ITEMS = 600;
@@ -104,6 +105,8 @@ export interface Pending {
   after: string;
   /// Sent to a resting agent: the last loaded turn is over.
   idle: boolean;
+  /// A `/compact` whose turn the view has seen running.
+  running?: boolean;
 }
 
 export const PENDING_TTL_MS = 60_000;
@@ -122,9 +125,34 @@ export function isUserTurn(item: ChatItem): boolean {
 
 const norm = (s: string): string => s.replace(/\s+/g, " ").trim();
 
+/// "/review" -> "/code-review": the CLI records a command by its own name.
+function canonical(word: string): string {
+  return COMMANDS.claude.find((c) => c.aliases?.includes(word))?.name ?? word;
+}
+
+const firstWord = (text: string): string => norm(text).split(" ")[0];
+
+export const isCompact = (text: string): boolean => firstWord(text) === "/compact";
+
+/// A slash command, not a message that starts with a path.
+export const isCommand = (text: string): boolean => /^\/[^/\s]+$/.test(firstWord(text));
+
+/// The record of the sent command `text`: its own item, or for `/compact` the
+/// divider.
+function records(item: ChatItem, text: string): boolean {
+  const word = firstWord(text);
+  if (!word.startsWith("/")) return false;
+  if (item.role === "compact") return word === "/compact";
+  if (item.role !== "command" || !item.command) return false;
+  const name = item.command.name.replace(/^\/?/, "/");
+  // A plugin's command is recorded with its namespace.
+  return canonical(name) === canonical(word) || name.endsWith(`:${word.slice(1)}`);
+}
+
 function matches(p: Pending, item: ChatItem): boolean {
-  if (!isUserTurn(item)) return false;
   if (p.after !== "" && compareIds(item.id, p.after) <= 0) return false;
+  if (records(item, p.text)) return true;
+  if (!isUserTurn(item)) return false;
   const sent = norm(p.text);
   if (sent === "") return p.attachments > 0;
   const got = norm(item.text);
@@ -168,7 +196,16 @@ export function reconcile(
     }
     if (hit) {
       if (floor === "" || compareIds(hit.id, floor) > 0) floor = hit.id;
-    } else if (now - Math.max(p.at, busyAt) < PENDING_TTL_MS) {
+    } else {
+      // A command may never be recorded: it goes with the next turn or by its
+      // own age. `/compact` stays while `running` (the view ends that).
+      const command = isCommand(p.text);
+      const passed = command && items.some((it) =>
+        isUserTurn(it) && !rest.has(it.id) && (floor === "" || compareIds(it.id, floor) > 0) &&
+        // Sent before the first page: only its time says it came later.
+        (p.after === "" ? it.ts_ms >= p.at : compareIds(it.id, p.after) > 0));
+      const fresh = command ? p.running || now - p.at < PENDING_TTL_MS : now - Math.max(p.at, busyAt) < PENDING_TTL_MS;
+      if (passed || !fresh) continue;
       // Reconciled again and again: an item taken above stays taken.
       const raise = floor !== "" && (p.after === "" || compareIds(floor, p.after) > 0);
       out.push(raise ? { ...p, after: floor } : p);
@@ -207,6 +244,11 @@ export type Row =
   /// Pictures a tool handed the agent, with no call of their own.
   | { type: "pictures"; key: string; item: ChatItem }
   | { type: "footer"; key: string; ms: number; files: ChangedFile[] }
+  /// A command and what it printed.
+  | { type: "command"; key: string; item: ChatItem; outputs: ChatItem[] }
+  /// Output with no command before it (in what is loaded).
+  | { type: "output"; key: string; item: ChatItem }
+  | { type: "compact"; key: string; item: ChatItem }
   /// `stale`: the agent is idle and the transcript went on without it.
   | { type: "pending"; key: string; pending: Pending; stale: boolean }
   /// A stopped prompt that could not go back into the message box.
@@ -238,10 +280,10 @@ export function buildRows(
   for (const it of items) if (it.role === "result" && it.result?.call) results.set(it.result.call, it);
   // The stop marker counts here: unfinished tools before it are not running.
   let lastUser = -1;
-  for (let i = 0; i < items.length; i++) if (items[i].role === "user") lastUser = i;
+  for (let i = 0; i < items.length; i++) if (items[i].role === "user" || items[i].role === "command") lastUser = i;
   // Whether the last loaded turn is still being worked on. A message queued to
   // a working agent does not end it.
-  const live = (phase === "working" || phase === "waiting") && !pending.some((p) => p.idle);
+  const live = (phase === "working" || phase === "waiting") && !pending.some((p) => p.idle && !isCommand(p.text));
 
   const rows: Row[] = [];
   let run: ToolRow[] = [];
@@ -261,8 +303,23 @@ export function buildRows(
   };
 
   items.forEach((item, i) => {
-    if (turn && item.role !== "user" && item.ts_ms > turn.lastTs) turn.lastTs = item.ts_ms;
-    if (isInterrupt(item)) {
+    const aside = item.role === "command" || item.role === "output" || item.role === "compact";
+    if (turn && !aside && item.role !== "user" && item.ts_ms > turn.lastTs) turn.lastTs = item.ts_ms;
+    if (item.role === "command") {
+      // It may start work of its own (`/init`, a skill).
+      endTurn(false);
+      rows.push({ type: "command", key: item.id, item, outputs: [] });
+      turn = { user: item, tools: [], lastTs: 0 };
+    } else if (item.role === "output") {
+      flush();
+      const last = rows[rows.length - 1];
+      if (last?.type === "command") last.outputs.push(item);
+      else rows.push({ type: "output", key: item.id, item });
+    } else if (item.role === "compact") {
+      // Also in the middle of a turn, which goes on.
+      flush();
+      rows.push({ type: "compact", key: item.id, item });
+    } else if (isInterrupt(item)) {
       flush();
       rows.push({ type: "stopped", key: item.id, item });
     } else if (item.role === "user") {
@@ -317,6 +374,13 @@ export function lastAnswer(items: readonly ChatItem[]): ChatItem | null {
     if (items[i].role === "assistant" && items[i].text) return items[i];
   }
   return null;
+}
+
+/// 367000 -> "367k", 1500000 -> "1.5M".
+export function tokenCount(n: number): string {
+  if (n < 1000) return String(Math.trunc(n));
+  if (n < 999_500) return `${Math.round(n / 1000)}k`;
+  return `${Math.round(n / 100_000) / 10}M`;
 }
 
 /// `1m 05s`, `42s`, `2h 03m`.

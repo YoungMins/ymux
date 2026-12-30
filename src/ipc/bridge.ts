@@ -42,7 +42,7 @@ import type { DiffSummary, FileDiff } from "../diff/types";
 import { forgetPane, type AutoAnswerEvent } from "../autocontinue/model";
 import { bumpInput } from "../remote/inputGen";
 import { noteWrite } from "../terminal/inputDraft";
-import type { ChatCommand, ChatDetail, ChatPicture, ChatReply, ChatSubagent, ModelState } from "../chat/host";
+import type { ChatCommand, ChatDetail, ChatPicture, ChatReply, ChatSession, ChatSubagent, ModelState } from "../chat/host";
 
 export interface SpawnArgs {
   id: Uuid;
@@ -461,6 +461,8 @@ export const chatApi = {
   image: (paneId: Uuid, conv: string, id: string, sub?: string): Promise<ChatPicture> =>
     call("agent_chat_image", { paneId, conv, id, sub: sub ?? null }),
   subagents: (paneId: Uuid): Promise<ChatSubagent[]> => call("agent_chat_subagents", { paneId }),
+  /// Past conversations of the pane's folder that can be resumed.
+  sessions: (paneId: Uuid): Promise<ChatSession[]> => call("agent_chat_sessions", { paneId }),
   /// The slash commands the pane's agent CLI offers.
   commands: (paneId: Uuid, agent: string): Promise<ChatCommand[]> => call("agent_chat_commands", { paneId, agent }),
   /// The models the pane's agent CLI offers and what it runs now.

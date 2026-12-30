@@ -16,7 +16,7 @@
 //! the frontend, so it belongs in a backend-owned store beside
 //! [`crate::scrollback`].
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -25,7 +25,8 @@ use uuid::Uuid;
 
 use crate::agent_binding::{
     agy_continues, argv_session_id, guess_transcript, is_background_agy, is_background_codex,
-    OtherAgent, PaneProcess, ProcessKey,
+    pick_codex_session, prompted_since, proven_prompts, CodexPick, OtherAgent, PaneProcess,
+    ProcessKey,
 };
 use crate::agents::AgentStatus;
 
@@ -898,7 +899,8 @@ pub struct SessionTracker {
     /// Panes whose Codex process has had another interactive Codex in its
     /// folder at some point in its life (another pane or outside ymux). Codex
     /// writes its rollout late, so the rollout left in that folder may be the
-    /// other one's: such a process is never bound by a disk guess. Runtime
+    /// other one's: such a process is never bound by a disk guess, and an
+    /// existing guess never moves to another rollout. Runtime
     /// only, cleared when the pane's process ends or changes.
     codex_rivals: HashSet<Uuid>,
     /// Like `codex_rivals`, for agy, but machine-wide: agy's conversations
@@ -907,6 +909,9 @@ pub struct SessionTracker {
     /// have written the one left on disk. Runtime only, cleared with
     /// `codex_rivals`.
     agy_rivals: HashSet<Uuid>,
+    /// Pane id -> what is known about its Codex process, for disk guesses.
+    /// Runtime only, cleared with `codex_rivals`.
+    codex_panes: BTreeMap<Uuid, CodexPane>,
     /// Pane id -> the first submit time seen typed into the pane after its
     /// agy process started (sampled from `PaneObservation::last_submit_secs`
     /// on every tick, so it may lag the real first input by one tick).
@@ -920,6 +925,21 @@ pub struct SessionTracker {
     /// transcripts (epoch seconds), so an id nothing vouches for costs at
     /// most one disk read per [`DISK_RESCAN_INTERVAL`].
     last_hook_check: BTreeMap<Uuid, u64>,
+}
+
+/// Submits kept per Codex process.
+const CODEX_SUBMITS: usize = 32;
+
+#[derive(Debug, Default)]
+struct CodexPane {
+    /// When Enter was sampled in this pane, after the process started.
+    submits: Vec<u64>,
+    /// Conversation id -> its newest prompt proven for this process.
+    proven: HashMap<String, u64>,
+    /// The pane moved off the id in argv, which is ignored from then on.
+    moved: bool,
+    /// Dropped as ambiguous: only a proven prompt binds again.
+    dropped: bool,
 }
 
 /// A resume plan the frontend is carrying out.
@@ -953,6 +973,20 @@ pub enum ScrollbackAction {
     /// A live agent pane: its blob would be a picture of a conversation that
     /// resumes for real, so none is kept (spec §5).
     Delete,
+}
+
+/// Whether `others` holds another Codex that could share the pane's folder.
+fn codex_rival(obs: &PaneObservation, process: &PaneProcess, others: &[OtherAgent]) -> bool {
+    let pane_cwd = obs.cwd.as_deref().filter(|c| !c.is_empty());
+    others.iter().any(|o| {
+        o.kind == AgentKind::Codex
+            && !process.subtree.contains(&o.pid)
+            && match (o.cwd.as_deref(), pane_cwd) {
+                (Some(a), Some(b)) => ypath::same_path(a, b),
+                // Cannot tell where it is: it could be here.
+                _ => true,
+            }
+    })
 }
 
 impl SessionTracker {
@@ -998,16 +1032,17 @@ impl SessionTracker {
         }
     }
 
-    /// Whether `pane_id`'s Codex conversation, which was only guessed from the
-    /// disk, is due for another look (at most every [`DISK_RESCAN_INTERVAL`]).
+    /// Whether `pane_id`'s Codex conversation, guessed from the disk or taken
+    /// from argv, is due for another look (at most every [`DISK_RESCAN_INTERVAL`]).
     fn wants_revalidation(&self, pane_id: Uuid, now: u64) -> bool {
-        self.store
-            .get(pane_id)
-            .is_some_and(|s| s.agent == AgentKind::Codex && s.active && s.source == IdSource::Disk)
-            && self
-                .bindings
-                .get(&pane_id)
-                .is_some_and(|b| b.session_id.is_some())
+        self.store.get(pane_id).is_some_and(|s| {
+            s.agent == AgentKind::Codex
+                && s.active
+                && matches!(s.source, IdSource::Disk | IdSource::Process)
+        }) && self
+            .bindings
+            .get(&pane_id)
+            .is_some_and(|b| b.session_id.is_some())
             && self.last_disk_scan.get(&pane_id).map_or(true, |last| {
                 now.saturating_sub(*last) >= DISK_RESCAN_INTERVAL
             })
@@ -1021,6 +1056,140 @@ impl SessionTracker {
             .filter(|(id, _)| **id != pane_id)
             .map(|(_, s)| s.session_id.clone())
             .collect()
+    }
+
+    /// `found` with only the prompts proven for this pane's process, which
+    /// are remembered.
+    fn codex_proven(
+        &mut self,
+        pane_id: Uuid,
+        found: &[crate::agent_scan_disk::DiskSession],
+    ) -> Vec<crate::agent_scan_disk::DiskSession> {
+        let state = self.codex_panes.entry(pane_id).or_default();
+        let proven = proven_prompts(found, &state.submits, &state.proven);
+        for d in &proven {
+            if let Some(at) = d.prompted {
+                state.proven.insert(d.session_id.clone(), at);
+            }
+        }
+        proven
+    }
+
+    /// Ids another pane holds against a Codex pick. Against a prompt proven
+    /// here, only an active record of a pane with a process bound this run
+    /// does; one with a resume pending always does.
+    fn codex_claimed(
+        &self,
+        pane_id: Uuid,
+        proven: &[crate::agent_scan_disk::DiskSession],
+        start: u64,
+    ) -> HashSet<String> {
+        let records = self.store.sessions.iter().filter(|(id, s)| {
+            **id != pane_id
+                && ((s.active && self.bindings.contains_key(*id))
+                    || self.pending.contains_key(*id)
+                    || !proven
+                        .iter()
+                        .any(|d| d.session_id == s.session_id && prompted_since(d, start)))
+        });
+        records
+            .map(|(_, s)| s.session_id.clone())
+            .chain(
+                self.pending
+                    .iter()
+                    .filter(|(id, _)| **id != pane_id)
+                    .map(|(_, p)| p.session_id.clone()),
+            )
+            .collect()
+    }
+
+    /// `others`, naming the conversation each of ymux's own panes is bound to.
+    /// Another pane's process that is already tied to a conversation is not a
+    /// candidate author of this one's.
+    fn known_others(&self, pane_id: Uuid, others: &[OtherAgent]) -> Vec<OtherAgent> {
+        others
+            .iter()
+            .map(|o| {
+                let mut o = o.clone();
+                let key = ProcessKey {
+                    pid: o.pid,
+                    start_secs: o.start_secs,
+                };
+                if let Some((p, b)) = self
+                    .bindings
+                    .iter()
+                    .find(|(p, b)| **p != pane_id && b.process == key)
+                {
+                    // A pane that moved off argv's id no longer holds it.
+                    if o.known_id.is_none() || self.codex_panes.get(p).is_some_and(|c| c.moved) {
+                        o.known_id = b.session_id.clone();
+                    }
+                }
+                o
+            })
+            .collect()
+    }
+
+    /// Look again at which rollout a bound Codex process is in; `true` when
+    /// the pane moved or was dropped. A binding from argv only ever moves.
+    fn recheck_codex(
+        &mut self,
+        obs: &PaneObservation,
+        process: &PaneProcess,
+        others: &[OtherAgent],
+        bound: &str,
+        found: &[crate::agent_scan_disk::DiskSession],
+        now: u64,
+    ) -> bool {
+        let pane = obs.pane_id;
+        let start = process.start_secs;
+        // Only argv gives a Codex record an exact source.
+        let from_argv = self
+            .store
+            .get(pane)
+            .is_some_and(|s| s.source == IdSource::Process);
+        let proven = self.codex_proven(pane, found);
+        let claimed = self.codex_claimed(pane, &proven, start);
+        let others = self.known_others(pane, others);
+        let held = |id: &str| {
+            claimed.contains(id)
+                || others
+                    .iter()
+                    .any(|o| !process.subtree.contains(&o.pid) && o.known_id.as_deref() == Some(id))
+        };
+        // Raw: whoever prompted the bound conversation, it was used then.
+        let bound_prompted = found
+            .iter()
+            .find(|d| d.session_id == bound)
+            .and_then(|d| d.prompted);
+        match pick_codex_session(&proven, start, held) {
+            CodexPick::None => false,
+            CodexPick::One(d) if d.session_id == bound => false,
+            // Another rollout: follow it only on a prompt typed here, and
+            // never when a rival could have written it.
+            CodexPick::One(d) if !self.codex_rivals.contains(&pane) => {
+                if !prompted_since(d, start) || d.prompted <= bound_prompted {
+                    return false;
+                }
+                // `put` keeps an exact record over a guess.
+                self.dirty |= self.store.deactivate(pane);
+                if from_argv {
+                    self.codex_panes.entry(pane).or_default().moved = true;
+                }
+                self.bind_guess(AgentKind::Codex, obs, d.clone(), now);
+                true
+            }
+            CodexPick::One(_) | CodexPick::Ambiguous if from_argv => false,
+            CodexPick::One(_) | CodexPick::Ambiguous => {
+                self.codex_panes.entry(pane).or_default().dropped = true;
+                self.dirty |= self.store.deactivate(pane);
+                self.declined.insert(pane);
+                if let Some(b) = self.bindings.get_mut(&pane) {
+                    b.session_id = None;
+                }
+                true
+            }
+        }
     }
 
     pub fn wants_disk_scan(&self, pane_id: Uuid, now: u64) -> bool {
@@ -1111,8 +1280,13 @@ impl SessionTracker {
     ///   would steer runs with `--dangerously-skip-permissions`.
     /// * Otherwise transcripts are read, through `lookup`, only while the
     ///   process is unbound, and a guess is made only when it is unambiguous
-    ///   ([`crate::agent_binding::guess_transcript`]). Once made it is never
-    ///   changed while that process lives.
+    ///   ([`crate::agent_binding::guess_transcript`]). Once made it is not
+    ///   changed while that process lives, except that a Codex guess is
+    ///   re-checked: it follows the conversation prompted last, and is dropped
+    ///   when that cannot be told
+    ///   ([`crate::agent_binding::pick_codex_session`]). Only a prompt typed
+    ///   in this pane counts ([`crate::agent_binding::proven_prompts`]). A
+    ///   Codex bound from argv is re-checked too, but only ever moves.
     ///
     /// `others` is every other agent process on the machine; the tracker adds
     /// the ids it has already bound other panes' processes to.
@@ -1144,6 +1318,22 @@ impl SessionTracker {
             .as_ref()
             .map(PaneProcess::key)
             .or_else(|| self.bindings.get(&pane).map(|b| b.process));
+        // Every sighting of a Codex counts, scan throttle or not: the rival
+        // may be gone by the next look, and only the last submit is sampled.
+        if let (AgentKind::Codex, Some(p)) = (agent, &obs.process) {
+            if codex_rival(obs, p, others) {
+                self.codex_rivals.insert(pane);
+            }
+            if let Some(at) = obs.last_submit_secs.filter(|&s| s > p.start_secs) {
+                let ring = &mut self.codex_panes.entry(pane).or_default().submits;
+                if ring.last() != Some(&at) {
+                    if ring.len() == CODEX_SUBMITS {
+                        ring.remove(0);
+                    }
+                    ring.push(at);
+                }
+            }
+        }
 
         // At most one transcript read per observation, shared by the hook
         // check below and the guess further down.
@@ -1188,9 +1378,28 @@ impl SessionTracker {
                     .as_ref()
                     .and_then(|p| argv_session_id(agent, &p.argv))
                     .filter(|id| !bound.is_some_and(|b| b != id))
+                    // argv is only where a Codex starts.
+                    .filter(|_| !self.codex_panes.get(&pane).is_some_and(|c| c.moved))
                     .map(|s| (s, IdSource::Process))
             });
         if let Some((id, source)) = exact {
+            // A Codex bound from argv may since have `/resume`d or `/new`ed.
+            let bound = self
+                .bindings
+                .get(&pane)
+                .is_some_and(|b| b.session_id.as_deref() == Some(id.as_str()));
+            if agent == AgentKind::Codex && bound && self.wants_revalidation(pane, now) {
+                if let (Some(process), Some(cwd)) = (
+                    obs.process.as_ref(),
+                    obs.cwd.as_deref().filter(|c| !c.is_empty()),
+                ) {
+                    self.last_disk_scan.insert(pane, now);
+                    let found = lookup.take().map(|f| f(agent, cwd)).unwrap_or_default();
+                    if self.recheck_codex(obs, process, others, &id, &found, now) {
+                        return;
+                    }
+                }
+            }
             let existing = self.store.get(pane);
             // Keep a cwd the record already had for this very conversation
             // (a transcript's own spelling beats the shell's), else the
@@ -1202,9 +1411,8 @@ impl SessionTracker {
                 .or_else(|| existing.map(|s| s.cwd.clone()))
                 .unwrap_or_default();
             self.record(agent, obs, &id, cwd, source, now);
-            // Only an exact id confirms a resume (the resumed transcript
-            // began before the process did, so a guess never could), and
-            // only once the process has outlived a resume that fails fast.
+            // An exact id confirms a resume (as a proven Codex prompt does,
+            // see `bind_guess`), and here only once the process has outlived a resume that fails fast.
             let settled =
                 key.is_some_and(|k| now.saturating_sub(k.start_secs) >= RESUME_CONFIRM_MIN_UPTIME);
             if settled && self.pending.get(&pane).is_some_and(|p| p.session_id == id) {
@@ -1239,8 +1447,9 @@ impl SessionTracker {
                 // for that id, never reviving one that was declined.
                 let id = id.clone();
                 // A Codex conversation that was only guessed is re-checked
-                // now and then: once a second rollout of this folder could be
-                // this process's too, the guess is dropped, never switched.
+                // now and then: it follows the rollout prompted last
+                // (`/resume`, `/new`), and is dropped when whose it is is
+                // unclear.
                 if agent == AgentKind::Codex && self.wants_revalidation(pane, now) {
                     if let Some(cwd) = obs.cwd.as_deref().filter(|c| !c.is_empty()) {
                         self.last_disk_scan.insert(pane, now);
@@ -1248,19 +1457,7 @@ impl SessionTracker {
                             Some(c) => c,
                             None => lookup.take().map(|f| f(agent, cwd)).unwrap_or_default(),
                         };
-                        let claimed = self.claimed_elsewhere(pane);
-                        let possible = found
-                            .iter()
-                            .filter(|d| d.created.is_some_and(|c| c >= process.start_secs))
-                            .filter(|d| !claimed.contains(&d.session_id))
-                            .count();
-                        if possible >= 2 {
-                            self.codex_rivals.insert(pane);
-                            self.dirty |= self.store.deactivate(pane);
-                            self.declined.insert(pane);
-                            if let Some(b) = self.bindings.get_mut(&pane) {
-                                b.session_id = None;
-                            }
+                        if self.recheck_codex(obs, process, others, &id, &found, now) {
                             return;
                         }
                     }
@@ -1294,29 +1491,11 @@ impl SessionTracker {
                 // conversation any more. Cleared when an agent is tied to a
                 // conversation (`record`).
                 self.declined.insert(pane);
-                self.codex_rivals.remove(&pane);
                 self.agy_rivals.remove(&pane);
                 self.agy_first_input.remove(&pane);
             }
         }
 
-        // Every sighting counts, scan throttle or not: the rival may be gone
-        // by the time the pane's own rollout is looked for.
-        if agent == AgentKind::Codex {
-            let pane_cwd = obs.cwd.as_deref().filter(|c| !c.is_empty());
-            let rival = others.iter().any(|o| {
-                o.kind == AgentKind::Codex
-                    && !process.subtree.contains(&o.pid)
-                    && match (o.cwd.as_deref(), pane_cwd) {
-                        (Some(a), Some(b)) => ypath::same_path(a, b),
-                        // Cannot tell where it is: it could be here.
-                        _ => true,
-                    }
-            });
-            if rival {
-                self.codex_rivals.insert(pane);
-            }
-        }
         // agy: any other interactive agy on the machine, wherever it runs.
         if agent == AgentKind::Agy
             && others
@@ -1363,33 +1542,16 @@ impl SessionTracker {
         {
             return;
         }
-        let claimed = self.claimed_elsewhere(pane);
-        // Another pane's process that is already tied to a conversation is
-        // not a candidate author of this one's.
-        let others: Vec<OtherAgent> = others
-            .iter()
-            .map(|o| {
-                let mut o = o.clone();
-                if o.known_id.is_none() {
-                    o.known_id = self
-                        .bindings
-                        .iter()
-                        .find(|(p, b)| {
-                            **p != pane
-                                && b.process
-                                    == ProcessKey {
-                                        pid: o.pid,
-                                        start_secs: o.start_secs,
-                                    }
-                        })
-                        .and_then(|(_, b)| b.session_id.clone());
-                }
-                o
-            })
-            .collect();
-        let candidates = match looked {
+        let others = self.known_others(pane, others);
+        let mut candidates = match looked {
             Some(c) => c,
             None => lookup.take().map(|f| f(agent, cwd)).unwrap_or_default(),
+        };
+        let claimed = if agent == AgentKind::Codex {
+            candidates = self.codex_proven(pane, &candidates);
+            self.codex_claimed(pane, &candidates, process.start_secs)
+        } else {
+            self.claimed_elsewhere(pane)
         };
         let first_input = self.agy_first_input.get(&pane).copied();
         let Some(found) = guess_transcript(
@@ -1403,6 +1565,43 @@ impl SessionTracker {
         ) else {
             return;
         };
+        if self.codex_panes.get(&pane).is_some_and(|c| c.dropped)
+            && !prompted_since(&found, process.start_secs)
+        {
+            return;
+        }
+        self.bind_guess(agent, obs, found, now);
+    }
+
+    /// Record a disk guess and tie the pane's process to it, unless the store
+    /// refused it. A Codex one still carrying a prompt time is proven: it
+    /// takes the id from the records that did not claim it and settles a
+    /// pending resume.
+    fn bind_guess(
+        &mut self,
+        agent: AgentKind,
+        obs: &PaneObservation,
+        found: crate::agent_scan_disk::DiskSession,
+        now: u64,
+    ) {
+        let pane = obs.pane_id;
+        let proven = obs
+            .process
+            .as_ref()
+            .is_some_and(|p| prompted_since(&found, p.start_secs));
+        if proven {
+            // `codex_claimed` let through only holders that may lose it.
+            let holders: Vec<Uuid> = self
+                .store
+                .sessions
+                .iter()
+                .filter(|(id, s)| **id != pane && s.session_id == found.session_id)
+                .map(|(id, _)| *id)
+                .collect();
+            for id in holders {
+                self.dirty |= self.store.remove(id);
+            }
+        }
         self.record(
             agent,
             obs,
@@ -1418,6 +1617,9 @@ impl SessionTracker {
         {
             if let Some(b) = self.bindings.get_mut(&pane) {
                 b.session_id = Some(found.session_id);
+            }
+            if proven && self.pending.remove(&pane).is_some() {
+                self.confirmed.push(pane);
             }
         }
     }
@@ -1496,6 +1698,7 @@ impl SessionTracker {
         self.bindings.remove(&pane_id);
         self.last_disk_scan.remove(&pane_id);
         self.codex_rivals.remove(&pane_id);
+        self.codex_panes.remove(&pane_id);
         self.agy_rivals.remove(&pane_id);
         self.agy_first_input.remove(&pane_id);
         self.dirty |= self.store.deactivate(pane_id);
@@ -1583,7 +1786,8 @@ impl SessionTracker {
 
     /// The frontend is about to type the resume command for `session_id`
     /// into `pane_id`. Until a running agent confirms it (by an exact id —
-    /// its argv, pid file or hook), the pane's old scrollback is kept.
+    /// its argv, pid file or hook — or a proven Codex prompt), the pane's old
+    /// scrollback is kept.
     pub fn begin_resume(&mut self, pane_id: Uuid, session_id: &str, now: u64) {
         self.pending.insert(
             pane_id,
@@ -1609,6 +1813,16 @@ impl SessionTracker {
             self.failed.insert(pane);
             self.declined.insert(pane);
             self.dirty |= self.store.deactivate(pane);
+            // A Codex guess made meanwhile must not stay tied to the pane.
+            if self
+                .store
+                .get(pane)
+                .is_some_and(|s| s.agent == AgentKind::Codex)
+            {
+                if let Some(b) = self.bindings.get_mut(&pane) {
+                    b.session_id = None;
+                }
+            }
         }
     }
 
@@ -1638,6 +1852,7 @@ impl SessionTracker {
         self.last_hook_check.remove(&pane_id);
         self.bindings.remove(&pane_id);
         self.codex_rivals.remove(&pane_id);
+        self.codex_panes.remove(&pane_id);
         self.agy_rivals.remove(&pane_id);
         self.agy_first_input.remove(&pane_id);
         self.pending.remove(&pane_id);
@@ -2808,6 +3023,8 @@ mod tests {
             cwd: cwd.to_string(),
             modified: SystemTime::UNIX_EPOCH,
             created: Some(created),
+            prompted: None,
+            recent_prompts: Vec::new(),
         }
     }
 
@@ -3287,6 +3504,365 @@ mod tests {
         // And it does not bind to the other one later either.
         t.observe(&a_obs, 2_040, &[], |_, _| vec![disk_at(ID_C, CWD, 2_015)]);
         assert_eq!(codex_active(&t, a), None);
+    }
+
+    fn prompted(id: &str, created: u64, at: u64) -> crate::agent_scan_disk::DiskSession {
+        let mut d = disk_at(id, CWD, created);
+        d.prompted = Some(at);
+        d
+    }
+
+    #[test]
+    fn an_old_codex_rollout_binds_only_when_prompted_after_the_process_started() {
+        let run = |disk: crate::agent_scan_disk::DiskSession, others: &[OtherAgent]| {
+            let (a, mut t) = (Uuid::from_u128(1), SessionTracker::default());
+            let a_obs = codex_typed(a, disk.prompted);
+            t.observe(&a_obs, 2_000, others, |_, _| vec![disk]);
+            codex_active(&t, a)
+        };
+        assert_eq!(run(prompted(ID_A, 10, 1_001), &[]).as_deref(), Some(ID_A));
+        assert_eq!(run(prompted(ID_A, 10, 900), &[]), None);
+        assert_eq!(run(prompted(ID_A, 10, 1_000), &[]), None);
+        assert_eq!(run(disk_at(ID_A, CWD, 10), &[]), None);
+        let rival = [codex_other(200, 900, CWD)];
+        assert_eq!(run(prompted(ID_A, 10, 1_001), &rival), None);
+        // With an unknown process start a prompt time says nothing.
+        let (a, mut t) = (Uuid::from_u128(1), SessionTracker::default());
+        t.observe(&codex_obs(a, 100, 0, &["codex"]), 2_000, &[], |_, _| {
+            vec![prompted(ID_A, 10, 1_001), disk_at(ID_B, CWD, 5)]
+        });
+        assert_eq!(codex_active(&t, a), None);
+        t.observe(&codex_obs(a, 101, 0, &["codex"]), 2_000, &[], |_, _| {
+            vec![disk_at(ID_B, CWD, 5)]
+        });
+        assert_eq!(codex_active(&t, a), None, "a lone one neither");
+    }
+
+    #[test]
+    fn a_disk_guessed_codex_follows_the_latest_prompt() {
+        let (a, mut t) = (Uuid::from_u128(1), SessionTracker::default());
+        let a_obs = codex_typed(a, Some(1_500));
+        t.observe(&a_obs, 2_000, &[], |_, _| vec![prompted(ID_A, 10, 1_500)]);
+        assert_eq!(codex_active(&t, a).as_deref(), Some(ID_A));
+        // `/resume` another old one, back again, then `/new`.
+        for (now, disk, want) in [
+            (
+                2_010,
+                vec![prompted(ID_A, 10, 1_500), prompted(ID_B, 20, 2_005)],
+                ID_B,
+            ),
+            (
+                2_020,
+                vec![prompted(ID_A, 10, 2_015), prompted(ID_B, 20, 2_005)],
+                ID_A,
+            ),
+            (
+                2_040,
+                vec![prompted(ID_A, 10, 2_015), prompted(ID_C, 2_030, 2_035)],
+                ID_C,
+            ),
+        ] {
+            let typed = disk.iter().filter_map(|d| d.prompted).max();
+            t.observe(&codex_typed(a, typed), now, &[], |_, _| disk);
+            assert_eq!(codex_active(&t, a).as_deref(), Some(want), "at {now}");
+            assert_eq!(t.get(a).map(|s| s.source), Some(IdSource::Disk));
+        }
+    }
+
+    #[test]
+    fn a_codex_rival_seen_between_rescans_drops_the_pane_instead_of_following() {
+        let (a, mut t) = (Uuid::from_u128(1), SessionTracker::default());
+        let a_obs = codex_typed(a, Some(1_500));
+        t.observe(&a_obs, 2_000, &[], |_, _| vec![prompted(ID_A, 10, 1_500)]);
+        t.observe(&a_obs, 2_002, &[codex_other(200, 2_001, CWD)], |_, _| {
+            panic!("throttled")
+        });
+        // The rival alone does not drop the binding.
+        t.observe(&a_obs, 2_010, &[], |_, _| vec![prompted(ID_A, 10, 1_500)]);
+        assert_eq!(codex_active(&t, a).as_deref(), Some(ID_A));
+        // Another prompted rollout: it may be the rival's or this pane's.
+        t.observe(&codex_typed(a, Some(2_015)), 2_020, &[], |_, _| {
+            vec![prompted(ID_A, 10, 1_500), prompted(ID_B, 20, 2_015)]
+        });
+        assert_eq!(codex_active(&t, a), None);
+    }
+
+    #[test]
+    fn a_prompt_tie_or_a_newer_unprompted_rollout_drops_the_codex_binding() {
+        for other in [prompted(ID_B, 20, 1_500), disk_at(ID_B, CWD, 2_005)] {
+            let (a, mut t) = (Uuid::from_u128(1), SessionTracker::default());
+            let a_obs = codex_typed(a, Some(1_500));
+            t.observe(&a_obs, 2_000, &[], |_, _| vec![prompted(ID_A, 10, 1_500)]);
+            assert_eq!(codex_active(&t, a).as_deref(), Some(ID_A));
+            t.observe(&a_obs, 2_010, &[], |_, _| {
+                vec![prompted(ID_A, 10, 1_500), other]
+            });
+            assert_eq!(codex_active(&t, a), None);
+        }
+    }
+
+    /// A Codex started at 1000 whose pane last saw a submit at `at`.
+    fn codex_typed(pane: Uuid, at: Option<u64>) -> PaneObservation {
+        let mut o = codex_obs(pane, 100, 1_000, &["codex"]);
+        o.last_submit_secs = at;
+        o
+    }
+
+    /// A Codex pane ymux (or the user) started as `codex resume ID_A`.
+    fn codex_resumed(pane: Uuid, at: Option<u64>) -> PaneObservation {
+        let mut o = codex_obs(pane, 100, 1_000, &["codex", "resume", ID_A]);
+        o.last_submit_secs = at;
+        o
+    }
+
+    #[test]
+    fn a_codex_in_another_folder_never_moves_a_pane_onto_its_prompt() {
+        let far = codex_other(200, 900, "D:\\Work\\elsewhere");
+        let mut known = far.clone();
+        known.known_id = Some(ID_B.to_string());
+        // Unnamed: only the pane's own submits prove a prompt. Named: its id
+        // is held even when a submit here happens to coincide.
+        for (other, typed) in [(far, None), (known, Some(2_005))] {
+            let (a, mut t) = (Uuid::from_u128(1), SessionTracker::default());
+            let others = [other];
+            t.observe(&codex_typed(a, typed), 2_008, &others, |_, _| {
+                vec![prompted(ID_B, 20, 2_005)]
+            });
+            assert_eq!(codex_active(&t, a), None, "idle pane");
+            let (a, mut t) = (Uuid::from_u128(1), SessionTracker::default());
+            t.observe(&codex_typed(a, Some(1_500)), 2_000, &others, |_, _| {
+                vec![prompted(ID_A, 10, 1_500)]
+            });
+            let typed = typed.or(Some(1_500));
+            t.observe(&codex_typed(a, typed), 2_010, &others, |_, _| {
+                vec![prompted(ID_A, 10, 1_500), prompted(ID_B, 20, 2_005)]
+            });
+            assert_eq!(codex_active(&t, a).as_deref(), Some(ID_A), "bound pane");
+        }
+    }
+
+    #[test]
+    fn a_fork_drops_the_codex_binding_only_until_it_is_prompted() {
+        let (a, mut t) = (Uuid::from_u128(1), SessionTracker::default());
+        t.observe(&codex_typed(a, Some(1_500)), 2_000, &[], |_, _| {
+            vec![prompted(ID_A, 10, 1_500)]
+        });
+        t.observe(&codex_typed(a, Some(1_500)), 2_010, &[], |_, _| {
+            vec![prompted(ID_A, 10, 1_500), disk_at(ID_C, CWD, 2_005)]
+        });
+        assert_eq!(codex_active(&t, a), None);
+        t.observe(&codex_typed(a, Some(2_015)), 2_020, &[], |_, _| {
+            vec![prompted(ID_A, 10, 1_500), prompted(ID_C, 2_005, 2_016)]
+        });
+        assert_eq!(codex_active(&t, a).as_deref(), Some(ID_C));
+    }
+
+    fn inactive_codex_record(pane: Uuid, id: &str) -> SessionTracker {
+        let mut record = session(pane, id, IdSource::Disk);
+        record.agent = AgentKind::Codex;
+        record.active = false;
+        let mut store = AgentSessionStore::default();
+        store.put(record);
+        SessionTracker::from_store(store)
+    }
+
+    #[test]
+    fn an_inactive_record_gives_way_to_a_proven_prompt_only() {
+        let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let mut t = inactive_codex_record(b, ID_A);
+        t.observe(&codex_typed(a, None), 2_000, &[], |_, _| {
+            vec![disk_at(ID_A, CWD, 1_500)]
+        });
+        assert_eq!(codex_active(&t, a), None, "by creation alone");
+        t.observe(&codex_typed(a, Some(2_005)), 2_010, &[], |_, _| {
+            vec![prompted(ID_A, 10, 2_005)]
+        });
+        assert_eq!(codex_active(&t, a).as_deref(), Some(ID_A));
+        assert!(t.get(b).is_none());
+
+        let mut t = inactive_codex_record(b, ID_A);
+        t.begin_resume(b, ID_A, 1_990);
+        t.observe(&codex_typed(a, Some(2_005)), 2_010, &[], |_, _| {
+            vec![prompted(ID_A, 10, 2_005)]
+        });
+        assert_eq!(codex_active(&t, a), None, "its resume is pending");
+        assert!(t.get(b).is_some());
+    }
+
+    /// A rollout with every time Codex's history has for it.
+    fn history(id: &str, created: u64, times: &[u64]) -> crate::agent_scan_disk::DiskSession {
+        let mut d = prompted(id, created, *times.last().expect("a time"));
+        d.recent_prompts = times.to_vec();
+        d
+    }
+
+    /// Codex started at 1000, a prompt in C, `/new`, a prompt in A.
+    fn codex_after_new(pane: Uuid) -> SessionTracker {
+        let mut t = SessionTracker::default();
+        t.observe(&codex_typed(pane, Some(1_500)), 2_000, &[], |_, _| {
+            vec![history(ID_C, 1_400, &[1_500])]
+        });
+        t.observe(&codex_typed(pane, Some(2_005)), 2_010, &[], |_, _| {
+            vec![
+                history(ID_C, 1_400, &[1_500]),
+                history(ID_A, 2_000, &[2_005]),
+            ]
+        });
+        assert_eq!(codex_active(&t, pane).as_deref(), Some(ID_A));
+        t
+    }
+
+    #[test]
+    fn a_later_unproven_line_does_not_hide_a_proven_prompt() {
+        let a = Uuid::from_u128(1);
+        let mut t = codex_after_new(a);
+        // A queued message, or a draft cleared with Ctrl+C.
+        t.observe(&codex_typed(a, Some(2_005)), 2_110, &[], |_, _| {
+            vec![
+                history(ID_C, 1_400, &[1_500]),
+                history(ID_A, 2_000, &[2_005, 2_100]),
+            ]
+        });
+        assert_eq!(codex_active(&t, a).as_deref(), Some(ID_A));
+    }
+
+    #[test]
+    fn enters_after_the_last_prompt_do_not_undo_its_proof() {
+        for rival in [false, true] {
+            let a = Uuid::from_u128(1);
+            let mut t = codex_after_new(a);
+            let others = if rival {
+                vec![codex_other(200, 900, CWD)]
+            } else {
+                Vec::new()
+            };
+            // Approvals in one long turn: more than the pane keeps.
+            for at in 0..40 {
+                t.observe(
+                    &codex_typed(a, Some(2_100 + at * 10)),
+                    2_011,
+                    &others,
+                    |_, _| panic!("throttled"),
+                );
+            }
+            t.observe(&codex_typed(a, Some(2_490)), 2_600, &others, |_, _| {
+                vec![
+                    history(ID_C, 1_400, &[1_500]),
+                    history(ID_A, 2_000, &[2_005]),
+                ]
+            });
+            assert_eq!(codex_active(&t, a).as_deref(), Some(ID_A), "{rival}");
+        }
+    }
+
+    #[test]
+    fn a_record_of_a_pane_with_no_process_gives_way_to_a_proven_prompt_only() {
+        let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        // After a restart: B's workspace is not opened yet, its record active.
+        let idle = || {
+            let mut record = session(b, ID_A, IdSource::Disk);
+            record.agent = AgentKind::Codex;
+            let mut store = AgentSessionStore::default();
+            store.put(record);
+            SessionTracker::from_store(store)
+        };
+        let mut t = idle();
+        t.observe(&codex_typed(a, None), 2_000, &[], |_, _| {
+            vec![disk_at(ID_A, CWD, 1_500)]
+        });
+        assert_eq!(codex_active(&t, a), None, "by creation alone");
+        assert!(t.get(b).is_some());
+        t.observe(&codex_typed(a, Some(2_005)), 2_010, &[], |_, _| {
+            vec![prompted(ID_A, 10, 2_005)]
+        });
+        assert_eq!(codex_active(&t, a).as_deref(), Some(ID_A));
+        assert!(t.get(b).is_none());
+        // With a live agent in B it stays B's.
+        let mut t = idle();
+        let live = codex_obs(b, 200, 900, &["codex", "resume", ID_A]);
+        t.observe(&live, 1_900, &[], |_, _| Vec::new());
+        t.observe(&codex_typed(a, Some(2_005)), 2_010, &[], |_, _| {
+            vec![prompted(ID_A, 10, 2_005)]
+        });
+        assert_eq!(codex_active(&t, a), None);
+        assert_eq!(codex_active(&t, b).as_deref(), Some(ID_A));
+    }
+
+    #[test]
+    fn a_proven_codex_bind_settles_a_pending_resume() {
+        let (a, mut t) = (Uuid::from_u128(1), SessionTracker::default());
+        t.begin_resume(a, ID_A, 1_990);
+        t.observe(&codex_typed(a, Some(2_005)), 2_010, &[], |_, _| {
+            vec![prompted(ID_B, 10, 2_005)]
+        });
+        assert_eq!(t.take_confirmed(), vec![a]);
+        t.expire_pending(1_990 + RESUME_CONFIRM_WINDOW + 1);
+        assert_eq!(codex_active(&t, a).as_deref(), Some(ID_B));
+    }
+
+    #[test]
+    fn an_expired_resume_does_not_leave_a_codex_guess_stuck() {
+        let (a, mut t) = (Uuid::from_u128(1), SessionTracker::default());
+        t.begin_resume(a, ID_A, 1_990);
+        t.observe(&codex_typed(a, None), 2_000, &[], |_, _| {
+            vec![disk_at(ID_C, CWD, 1_500)]
+        });
+        t.expire_pending(1_990 + RESUME_CONFIRM_WINDOW + 1);
+        assert_eq!(codex_active(&t, a), None);
+        t.observe(&codex_typed(a, Some(2_100)), 2_110, &[], |_, _| {
+            vec![prompted(ID_C, 1_500, 2_100)]
+        });
+        assert_eq!(codex_active(&t, a).as_deref(), Some(ID_C));
+    }
+
+    #[test]
+    fn a_resumed_codex_follows_a_proven_prompt_and_argv_does_not_take_it_back() {
+        let (a, mut t) = (Uuid::from_u128(1), SessionTracker::default());
+        t.observe(&codex_resumed(a, None), 1_100, &[], |_, _| Vec::new());
+        assert_eq!(codex_active(&t, a).as_deref(), Some(ID_A));
+        let key = process(100, 1_000, &["codex", "resume", ID_A]).key();
+        assert!(t.may_disk_scan(a, key, 2_010));
+        t.observe(&codex_resumed(a, Some(2_005)), 2_010, &[], |_, _| {
+            vec![prompted(ID_B, 20, 2_005)]
+        });
+        assert_eq!(codex_active(&t, a).as_deref(), Some(ID_B));
+        assert_eq!(t.get(a).map(|s| s.source), Some(IdSource::Disk));
+        t.observe(&codex_resumed(a, Some(2_005)), 2_012, &[], |_, _| panic!());
+        assert_eq!(codex_active(&t, a).as_deref(), Some(ID_B));
+        // Dropped later (a newer unprompted rollout): still not argv's.
+        for now in [2_020, 2_030] {
+            t.observe(&codex_resumed(a, Some(2_005)), now, &[], |_, _| {
+                vec![prompted(ID_B, 20, 2_005), disk_at(ID_C, CWD, 2_015)]
+            });
+            assert_eq!(codex_active(&t, a), None, "at {now}");
+        }
+    }
+
+    #[test]
+    fn a_resumed_codex_stays_on_argvs_id_without_proof() {
+        let rival = codex_other(200, 900, CWD);
+        for (others, typed, disk) in [
+            (vec![rival], Some(2_005), vec![prompted(ID_B, 20, 2_005)]),
+            // Not typed in this pane.
+            (vec![], None, vec![prompted(ID_B, 20, 2_005)]),
+            // Its own conversation was prompted later than that.
+            (
+                vec![],
+                Some(2_005),
+                vec![prompted(ID_A, 10, 2_010), prompted(ID_B, 20, 2_005)],
+            ),
+            // Ambiguous: an argv binding is never dropped.
+            (
+                vec![],
+                Some(2_005),
+                vec![disk_at(ID_B, CWD, 2_001), disk_at(ID_C, CWD, 2_002)],
+            ),
+        ] {
+            let (a, mut t) = (Uuid::from_u128(1), SessionTracker::default());
+            t.observe(&codex_resumed(a, None), 1_100, &others, |_, _| Vec::new());
+            t.observe(&codex_resumed(a, typed), 2_015, &others, |_, _| disk);
+            assert_eq!(codex_active(&t, a).as_deref(), Some(ID_A));
+        }
     }
 
     #[test]

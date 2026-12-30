@@ -38,6 +38,10 @@ export interface ComposerOptions {
   root: HTMLElement;
   /// Opens the model popover; false when there is none.
   openModels: () => boolean;
+  /// Opens a command's card; false when it cannot show.
+  openCard: (which: "resume" | "autocompact") => boolean;
+  /// A dialog waits for an answer: no card may cover it.
+  dialogPending: () => boolean;
 }
 
 export class Composer {
@@ -261,13 +265,49 @@ export class Composer {
     const text = sent.trim();
     const attachments = [...this.draft.attachments];
     if (this.sending || !this.enabled || (text === "" && attachments.length === 0)) return;
-    const route = this.commands.route(text);
+    let route = this.commands.route(text);
+    if (route === "resume" || route === "autocompact") {
+      if (this.opts.dialogPending()) {
+        this.showNote("blocked");
+        return;
+      }
+      this.setText("");
+      this.commands.update();
+      if (this.opts.openCard(route)) return;
+      this.setText(sent);
+      route = "screen";
+    }
     if (route === "models") {
       this.setText("");
       this.commands.update();
       return;
     }
     this.commands.hold();
+    const outcome = await this.deliver(text, attachments);
+    if (outcome === "sent" || outcome === "queued" || outcome === "typed") {
+      // Keep what was typed while it was on its way.
+      const now = this.input.value;
+      this.setText(now === sent ? "" : now.startsWith(sent) ? now.slice(sent.length).trimStart() : now);
+      this.draft.attachments = this.draft.attachments.filter((p) => !attachments.includes(p));
+      this.paintFiles();
+      this.commands.update();
+    }
+    this.sentAs(outcome, route === "screen");
+  }
+
+  /// A command chosen on a card: the draft and its attachments stay. One that
+  /// did not go out is put into the empty box. `screen`: then the terminal.
+  async command(text: string, screen = false): Promise<void> {
+    if (this.sending || !this.enabled) {
+      this.restore(text);
+      return;
+    }
+    const outcome = await this.deliver(text, []);
+    if (outcome !== "sent" && outcome !== "queued" && outcome !== "typed" && outcome !== "stopped") this.restore(text);
+    this.sentAs(outcome, screen);
+  }
+
+  private async deliver(text: string, attachments: readonly string[]): Promise<SendOutcome> {
     this.sending = true;
     this.note.hidden = true;
     this.paintSend();
@@ -278,16 +318,12 @@ export class Composer {
       outcome = "failed";
     }
     this.sending = false;
-    if (outcome === "sent" || outcome === "queued" || outcome === "typed") {
-      // Keep what was typed while it was on its way.
-      const now = this.input.value;
-      this.setText(now === sent ? "" : now.startsWith(sent) ? now.slice(sent.length).trimStart() : now);
-      this.draft.attachments = this.draft.attachments.filter((p) => !attachments.includes(p));
-      this.paintFiles();
-      this.commands.update();
-    }
+    return outcome;
+  }
+
+  private sentAs(outcome: SendOutcome, screen: boolean): void {
     // Only the terminal shows what the command prints; a queued one runs there.
-    if (route === "screen" && (outcome === "sent" || outcome === "queued")) this.opts.host.showTerminal();
+    if (screen && (outcome === "sent" || outcome === "queued")) this.opts.host.showTerminal();
     this.showNote(outcome);
     this.paintSend();
     this.paintQueue();

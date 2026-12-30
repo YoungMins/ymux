@@ -22,6 +22,7 @@ ymux/
 │       ├── agent_chat_commands.rs # Guarded commands of the chat view's model list, slash commands and subagents (desktop)
 │       ├── agent_commands.rs   # Slash-command suggestions: the user's own commands/skills read from disk (names + descriptions; links followed only in the user's own folders, local targets only) (pure)
 │       ├── agent_models.rs     # Model/effort choices per CLI, read from the CLIs' own files (`agy models` for agy), with a built-in Claude version table (pure + one bounded child process)
+│       ├── agent_resume_list.rs # Conversations the chat view's `/resume` card lists: a folder's interactive Claude/Codex ones, newest 30, titled, no freshness window, bounded reads (pure)
 │       ├── agent_binding.rs    # Which conversation a pane's agent process runs: hook / sessions pid file / argv / transcript sources, most exact first; agy: Go-style argv (`--conversation <id>`, `-flag`/`--flag`/`=value`), `is_background_agy` / `is_agy_updater` / `agy_continues`, and the machine-wide disk guess (pure)
 │       ├── agent_launch.rs     # Top-bar "+" launcher: agent CLI table (incl. the `agy` row, Antigravity CLI), permission-bypass flags, login-shell PATH detection (detect_agents)
 │       ├── agents.rs           # Agent tree registry state machine (pure, not desktop-gated)
@@ -85,7 +86,7 @@ ymux/
 │   ├── fanout/             # Fan-out dialog + compare overlay (FanoutDialog, FanoutCompare, lanes, plan, layout, readyGate, blockingScreen)
 │   ├── workspace/          # WorkspaceManager + WorkspaceBar ("+" launcher: opens newPanel.ts) + newPanelModel.ts (pure: the one New panel list, agents / terminals / panel kinds, shared by the "+", the canvas context menu and the palette) + newPanel.ts (menu + palette commands, agent scan) + WorkspacePanel + agentTree (workspace panel tree) + inbox.ts (attention inbox model); agentTiming (stuck rule, `AgentClocks`, `turnTransitions`); agentLaunch (launcher command line), chatMode (pure, rule 22: effective view, ready latch, send outcome), interrupted (pure: a Claude turn stopped with Escape fires no hook, so the screen settles it to idle), activePane, fontSize, reorder, sections (favourites/categories/archive order, `moveToSectionEnd`, pure; INVARIANT: `config.workspaces` is in display order, archived last, the active workspace is never archived), hiddenBuilds (workspaces the manager hydrated without showing; `HiddenBuilds`), autoResume (`launchPlan`: a hidden hydrate neither resumes agents nor runs saved startup commands; per-workspace "Resume agents on open" switch, default on, off when archived), viewerTab (reused viewer panel per anchor pane), workspaceLabel 
 │   ├── terminal/           # TerminalPane + HotKeyBar + bottomAnchor (bottom-anchored prompt), menuDetect (menu detection for remote answer/peek and the dialog check), pathLinks (clickable paths: pathRow -> pathMatch -> pathProbe -> pathOpen); paste, ime, dropPaths, shellQuote, paneStatus, tabLabel, resumePlan (resume vs replay on spawn), restoreGuard/scrollbackPersist, viewportSync, pinnedGrid (the FitAddon's inverse: the grid a box holds, for the canvas zoom pin)
-│   ├── chat/               # Chat view of an agent panel (experimental, rule 22): ChatView, chatModel (pure), transcript, host.ts (the contract with WorkspaceManager), composer, menuBar, modelBar (model + effort), subagentPanel, commandHint/commandMatch/commandTable (slash-command hints), toolCard, toolLabel, highlight, diffView, markdownView, fileLink, popover; fakeHost + demo.html/demo.ts are for tests and local preview only. Strings in `i18n/chatStrings.ts` and `chatSettingsStrings.ts`
+│   ├── chat/               # Chat view of an agent panel (experimental, rule 22): ChatView, chatModel (pure), transcript, host.ts (the contract with WorkspaceManager), composer, menuBar, modelBar (model + effort), subagentPanel, commandHint/commandMatch/commandTable (slash-command hints), commandCard (the chat's own cards for bare `/resume` and `/autocompact`), toolCard, toolLabel, highlight, diffView, markdownView, fileLink, popover; fakeHost + demo.html/demo.ts are for tests and local preview only. Strings in `i18n/chatStrings.ts` and `chatSettingsStrings.ts`
 │   ├── browser/            # BrowserPane (iframe) + EmbeddedBrowserPane (child webview)
 │   ├── layout/             # LayoutTree (legacy `root` tree: read by canvas migration and written once for a new workspace's `root`) + Pane interface
 │   ├── canvas/             # Canvas workspaces: geometry (pure: transforms, zoom, placement, card threshold, visibility, `snapMove`/`snapResize`: edge/centre-line then 8 px grid snap, `Alt` bypasses; known limit: a resized terminal panel rounds to whole cells, so an edge snap can leave up to one cell of gap), minimapModel (pure) + Minimap (DOM; `canvas_minimap` in `config/model.rs`, hidden while a panel is fullscreen), panels (pure: panel list ops, `workspaceIdOfPanel`, links dropped with their panel), migrate (root tree → panels, once, area size), panelMenu (context-menu extension registry), splitTree (split layout mode, pure: tile tree parse/reconcile/split/remove/ratio/layout + dividers, first tree from canvas rects; per-workspace `layout_mode`/`split_layout` (JSON string) + global `default_layout_mode`, copied in `merge_layouts_from`; the tree only arranges `panels`, whose rects split mode never writes; `WorkspaceCanvas` split mode: tiles at zoom 1, 4 px dividers, `splitInsert` from `insertPanel`, pan/zoom/move/resize/band/align/minimap/arrows off), zoomApply (applies the canvas zoom once per change, at wheel end; skips hidden/card panels), surface (canvas background/dots/shadow from the theme + the `canvas_bg`/`canvas_grid`/`canvas_grid_color`/`canvas_shadow` settings, pure; applied live by `WorkspaceCanvas.refreshSurface`), WorkspaceCanvas (DOM: frames inside a `.canvas__world` layer at world*zoom, a pan only translates that layer and the `.canvas__grid` layer by `layerOffset` (rounded pan; identity in fullscreen/split), so `panelRect`/`drawn` are layer coords and screen = those + `worldOffset()`; a panel move drag only translates the frame and writes left/top on release; pan/zoom, cards, fullscreen, SVG overlay, `onDispose`), agent links: events (pane event bus: turn ended, user input, tagged prompt delivered), linkProtocol (delivery wrapper + `[ymux-reply: yes|no]` parser with `to="A, B"`, the `[ymux-send to="Name"]` tag (inside a chain = `yes`; outside, the only tag that counts), a `[ymux-` / `[/ymux-` inside a peer's body is rewritten to `(` so it cannot forge the wrapper, peer labels, the setup text and the per-link instruction line, pure), linkTeach (sends the setup by itself: owner-drawn/widened/re-enabled link or a new agent run in a linked pane, and again to a pane told about a peer whose link was deleted or disabled, or whose panel was closed; never for a restored/resumed agent; a manager or recipe link is remembered as quiet only until restart (memory only, no config field: after a restart a new agent in its panes is taught like any other); once per run and peer set, a setup the full queue refused is retried; names told earlier in a run stay known; pure), linkLabels (peer labels; `componentLabels` = the one numbering, used by setup, user-started chains and sends, pure), linkModel (add/remove/patch/refusals, instruction up to 500 chars, `max_rounds` 1..1 000 000 with 0 = unlimited (badge `n/∞`, the router never caps it; the manager's `link_create` is 1..=99 and refuses 0, a recipe's 0 means "default" and is clamped to 99 (rule 21)), `startBlocker` = why the panel menu's start item is disabled, pure), linkRouter (chains, rounds, states, the `unknown-recipient` stop; `open` = an agent-opened chain that keeps the links' rounds (only human input, a start or reset refreshes them), held in memory while either end is busy (`flushHeld`; so also a send tag from a member that owes no answer), dropped by Stop, a closed pane or a disabled link; a disabled or deleted link also drops its queued hops and undoes their rounds (`dropLink`), also mid-delivery; also held while the target pane has no agent; a recipient name that means a pane this one is not linked to is `unknown-recipient` (with one link only a name that means no pane at all is ignored); typing takes a pane out of an agent-opened chain only while it owes an answer (user-started chains: typing always does); in an agent-opened chain a `no`/missing/malformed/unknown answer ends only that branch, and a chain nobody can finish (a peer left) ends at once; pure), linkLog (conversation timeline ring buffer, 300 per workspace, memory only, pure) + LinkTimeline (DOM), codexTurns (`CodexTurnGate`: exact Codex turn end from `codex-turn-ended` vs the quiet-decay fallback, pure) + turnEnd + linkWiring (router <-> pane events <-> prompt queue, `canvas_last_answer` poll with a 3 s deadline; outside a chain it reads each turn of a linked pane for a send tag, silent without one; every read answer is consumed once (`at_ms` + `id`), and the setup's acknowledgement is consumed without acting; a read is never older than the pane's last submit (`user-input` with `submit`; keys and pastes without Enter move nothing) outside a turn or delivered link/setup message; in an agent-opened chain an unreadable answer starts a 60 s grace (`ANSWER_GRACE_MS`, re-armed while working or waiting), then one last read and the branch is given up (the same grace starts when an owing pane in such a chain loses its agent); a hop still queued to a pane with no agent for that long goes back to a held send with its round undone (`LinkRouter.park`); a delivered hop adds the names it showed to the reader's taught names, newest winning; `WorkspaceManager.pumpQueue` holds a link or setup message behind an unsent draft the screen shows, and while the shell is at its prompt (`TerminalPane.atShellPrompt`: an OSC 7 report, no line submitted since, and the screen ends within 4 rows of it and, as output is parsed, never ran further down (or full screen) since that report; a report between the paste and the Enter withholds the Enter), so an agent in the background cannot get it run as commands. Not covered: shells with no per-prompt report (fish, WSL, Nushell, most ssh), another command in the foreground, output below the prompt, Ctrl+L), linkGeometry (arrow anchors/path/badge, pure), LinkLayer (DOM: arrows in the overlay, four connector handles, one per edge, popover, stop-all button), arrange (keyboard arrange mode, pure: keyToAction Arrows move / Shift+Arrows resize / Ctrl-or-Cmd larger step / Enter / Escape / L, `stepRect` on `resizeRect`'s minimums, `endReason`, link-list cursor) + arrangeMode (DOM controller: entered ONLY from the palette or the panel menu, no global shortcut; a capturing window keydown exists only while the mode is on; WorkspaceCanvas.arrangeBegin/Set/End hold the frame and the terminal's box observer, one persist on commit and one refit; Escape, blur, workspace switch, fullscreen, split or a closed panel restore the original rect; hint bar + `src/a11y/announcer`)
@@ -627,16 +628,46 @@ send data to hosts the user names. The rules:
   is `source == "cli"` or `originator == "codex-tui"` with `source` `"cli"` or
   `"vscode"` (codex-cli 0.160.1+ writes `"vscode"` there); exec, Desktop, the
   Claude Code plugin, `codex_vscode` and sub-agents (object `source`) never are.
-  Codex writes its rollout late, so its disk guess fails closed: only when
-  exactly one unclaimed rollout of the cwd began after the process started
-  (`guess_transcript`), never for a process that has seen another interactive
-  Codex in its folder at any time (`SessionTracker::codex_rivals`, fed from
-  `others` on every scan tick, memory only), never for a background subcommand,
-  and a Disk-guessed binding is dropped (not switched) when a second candidate
-  appears (`wants_revalidation`). `codex resume <id>` in argv still binds
-  exactly. `/new` or `/fork` inside a Codex bound by a disk guess makes a
-  second candidate and so unbinds the pane until the app or the Codex process
-  restarts (by design: fail closed). A guessed Codex session IS auto-resumed
+  Codex writes its rollout late, so its disk guess fails closed
+  (`agent_binding::pick_codex_session`): an unclaimed rollout of the cwd is
+  eligible when it began after the process started, or was prompted after it
+  (strictly later; `/resume`); of several, only the one prompted last, and
+  only if no other began later than that prompt; nothing for a process whose
+  start time is unknown. Prompt times come from the TUI's
+  `<CODEX_HOME>/history.jsonl` (last 1 MiB; only `session_id` and `ts` are
+  read), which names every Codex on the machine, so one counts only when it
+  is **proven**: within 3 s of an Enter seen in THIS pane during this process
+  (`proven_prompts`; the last 32 sampled `last_submit_secs`, checked against
+  the newest 32 history times of each conversation; a proof, once seen, is
+  remembered for the process; memory only). A move compares with the bound
+  conversation's latest history time, proven or not. Ids
+  another running agent process is known to hold are never picked. A record
+  of another pane claims its id; against a proven pick only if it is active
+  and its pane has a process bound this run (otherwise it is removed, e.g. a
+  workspace not opened since a restart), and always with a resume pending. A rollout named
+  by a prompt in the last 24 h is dated by the file itself (Windows keeps the
+  directory entry's time stale while Codex holds it open). Never guess for a
+  process that has seen another interactive Codex in its folder at any time
+  (`SessionTracker::codex_rivals`, fed from `others` on every observation,
+  memory only), nor for a background subcommand.
+  A Disk-guessed binding is re-checked (`wants_revalidation`): it moves to a
+  proven rollout prompted later than the bound one (so it follows `/resume`,
+  `/new`, `/fork` once the user has prompted there). It is dropped when the
+  choice is ambiguous (a prompt tie, a newer unprompted rollout) or is another
+  rollout while the pane has a rival (a rival alone drops nothing). With a
+  rival that is for the rest of the process; without one the pane binds again,
+  but only to a proven pick. `codex resume <id>` in argv still binds exactly,
+  but is only the starting binding: under the same proof and with no rival the
+  pane moves on (it is never dropped from argv's id), and argv's id is ignored
+  for the rest of that process, also after a later drop. A proven bind or
+  move settles a pending resume of the pane; an expired one clears the
+  binding. Limits, by design: nothing is followed before the first prompt in
+  the new conversation, nor ever in a pane that has seen a rival; a prompt not
+  typed through the pane proves nothing; a message Codex sends from its own
+  queue is stamped when sent, so it proves nothing by itself; two Enters within
+  3 s (this pane, and a Codex in another folder that resumed this folder's
+  conversation) can move the pane until its next prompt.
+  A guessed Codex session IS auto-resumed
   with the pane's startup flags (`outcome_for`; pre-existing policy,
   unchanged). **The tail runs whether or not the activity log is on**:
   `activity::runtime::codex_tick` tails every tracker-bound Codex session
@@ -1634,6 +1665,11 @@ With `Config.chat_ui` off (the default) the app behaves as before and saved
 - **Local only.** `rich` transcript content (diffs, tool output) never goes to
   the phone or the manager. The phone gets a plan's text and the to-dos through
   its own redacted path (rule 19).
+- **Command, command-output and compaction items are rich-only** (roles
+  `command` / `output` / `compact`, ids `<offset>.60+`, `rich::notes`): the
+  plain readers (phone, manager, canvas) never show those lines. `agent_chat_sessions`
+  (`agent_resume_list`) lists the pane's folder's conversations; their titles
+  are the user's text and are never logged.
 - **The phone shares the model, subagent and command code** of
   `WorkspaceManager`; a change there changes both.
 - **A dialog is shown only when it is pending** (`remote/dialogState.ts`): the
@@ -1681,18 +1717,18 @@ pnpm test              # Full suite: fmt + tsc + clippy + tests
 bash scripts/test.sh
 ```
 
-### Test count (Rust 1870 on Windows + frontend 2537)
+### Test count (Rust 1903 on Windows + frontend 2574)
 
-Measured 2026-12-28 on Windows with `cargo test --no-default-features --lib -p ymux`
-(1870 passed, 0 failed, 15 ignored), `cargo test -p ytheme -p ypath` and
+Measured 2026-12-30 on Windows with `cargo test --no-default-features --lib -p ymux`
+(1903 passed, 0 failed, 15 ignored), `cargo test -p ytheme -p ypath` and
 `npx vitest run`.
 
 | Crate | Tests | What they cover |
 |-------|-------|-----------------|
-| ymux_lib | 1870 pass + 15 ignored on Windows (without `desktop`) | Remote server link (`remote/`: frames and signed strings, P-256 keys + pairing proof, ECDH/HKDF link key and sealing, session authorisation, clip/redact, audit log, engine, conversation pictures (`image` op, `chat/pics.rs`), phone picture uploads (`upload` op, `upload.rs`, `upload_check.rs`), vectors copied from yMux-Server's `fixtures/`), Config model + TOML round-trip, PTY, OSC 7 (incl. `CwdChange` respelling dedupe), shell detect, macOS shell integration, updater, sysmonitor, git log/branch/worktree porcelain (non-ASCII + cross-source path comparison, real-git round-trip), filesystem + text-file commands (`fsx`, `fsops`, `textfile`: EOL/BOM round-trip), command guards (`ipc_guard`), resumable agent sessions (`agent_sessions.rs`, `agent_scan_disk.rs`: resume-argv building, selector stripping, transcript disk scan), agent registry (`agents.rs`), process-tree agent scan (`agent_scan.rs`), Claude Code http-hook settings merge + `y` migration (`agent_hooks.rs`), hook receiver auth/parsing/port choice + live listener (`hook_http.rs`) |
+| ymux_lib | 1903 pass + 15 ignored on Windows (without `desktop`) | Remote server link (`remote/`: frames and signed strings, P-256 keys + pairing proof, ECDH/HKDF link key and sealing, session authorisation, clip/redact, audit log, engine, conversation pictures (`image` op, `chat/pics.rs`), phone picture uploads (`upload` op, `upload.rs`, `upload_check.rs`), vectors copied from yMux-Server's `fixtures/`), Config model + TOML round-trip, PTY, OSC 7 (incl. `CwdChange` respelling dedupe), shell detect, macOS shell integration, updater, sysmonitor, git log/branch/worktree porcelain (non-ASCII + cross-source path comparison, real-git round-trip), filesystem + text-file commands (`fsx`, `fsops`, `textfile`: EOL/BOM round-trip), command guards (`ipc_guard`), resumable agent sessions (`agent_sessions.rs`, `agent_scan_disk.rs`: resume-argv building, selector stripping, transcript disk scan), agent registry (`agents.rs`), process-tree agent scan (`agent_scan.rs`), Claude Code http-hook settings merge + `y` migration (`agent_hooks.rs`), hook receiver auth/parsing/port choice + live listener (`hook_http.rs`) |
 | ytheme | 7 | Theme TOML round-trip, hex parsing, defaults |
 | ypath | 9 | NFC folding, drive/UNC/verbatim/WSL case rules, POSIX case sensitivity, backslash as a POSIX filename character |
-| _frontend_ | 2537 (188 files) | vitest: remote server page side (`src/remote/`, `RemoteSection`, `logicalLines`), layout tree, pane tabs, agent tree model, file dock (`cwdFollow`, `dockModel`), files pane models, editor models (EOL, close guard, drafts, keymap, headless CM6), git pane models (graph lanes, keys), bottom-anchored prompt, IME, pane status, workspace reorder, drop paths, viewport sync, scrollback, platform shortcut mapping, Settings shortcut list vs. main.ts's keydown handler (`shortcutList.test.ts`) |
+| _frontend_ | 2574 (189 files) | vitest: remote server page side (`src/remote/`, `RemoteSection`, `logicalLines`), layout tree, pane tabs, agent tree model, file dock (`cwdFollow`, `dockModel`), files pane models, editor models (EOL, close guard, drafts, keymap, headless CM6), git pane models (graph lanes, keys), bottom-anchored prompt, IME, pane status, workspace reorder, drop paths, viewport sync, scrollback, platform shortcut mapping, Settings shortcut list vs. main.ts's keydown handler (`shortcutList.test.ts`) |
 
 The 8 Windows-only `pty::osc7::tests` failures noted in earlier versions of
 this section no longer occur: the Windows run is clean.

@@ -15,6 +15,9 @@ import {
   applyPage,
   buildRows,
   duration,
+  isCommand,
+  isCompact,
+  tokenCount,
   latestTodos,
   lastAnswer,
   reconcile,
@@ -27,6 +30,7 @@ import {
 } from "./chatModel";
 import { commandList, find } from "./commandMatch";
 import { COMMANDS } from "./commandTable";
+import { CommandCard } from "./commandCard";
 import { Composer } from "./composer";
 import { codePath, fileLink } from "./fileLink";
 import { MenuBar } from "./menuBar";
@@ -52,6 +56,9 @@ const UNBOUND_DROP = 3;
 const GONE_BANNER_MS = 7000;
 /// Changed files of a turn listed before "show all".
 const FILES_SHOWN = 6;
+/// What of a command's output shows before "show all".
+const OUTPUT_SHOWN = 8;
+const OUTPUT_CHARS = 1200;
 
 const AGENT_NAMES: Record<string, string> = { claude: "Claude Code", codex: "Codex", agy: "Antigravity" };
 
@@ -82,6 +89,7 @@ class ChatView implements ChatViewHandle {
   private banner = h("div", "chat-banner");
   private composer: Composer;
   private models: ModelBar;
+  private card: CommandCard;
   private subs: SubagentPanel;
   /// Above the transcript: an open subagent's header, the subagents' button.
   private strip = h("div", "chat-strip");
@@ -159,6 +167,15 @@ class ChatView implements ChatViewHandle {
       stop: () => void this.stop(),
       root: this.element,
       openModels: () => this.opened_ === null && this.models.reveal(),
+      openCard: (which) => this.opened_ === null && this.openCard(which),
+      dialogPending: () => this.dialogPending(),
+    });
+    this.card = new CommandCard({
+      host,
+      root: this.element,
+      anchor: this.composer.element,
+      send: (text, screen) => void this.composer.command(text, screen),
+      focus: () => this.composer.focus(),
     });
 
     this.buildSearch();
@@ -206,6 +223,7 @@ class ChatView implements ChatViewHandle {
       this.subs.popover.element,
       this.models.popover,
       this.composer.commands.popup,
+      this.card.element,
     );
     this.dock.addEventListener("scroll", () => this.placePopups());
     this.element.addEventListener("click", (e) => this.linkClick(e));
@@ -263,6 +281,7 @@ class ChatView implements ChatViewHandle {
       this.tick();
     } else {
       this.composer.commands.close();
+      this.card.close();
       this.stopTimers();
     }
   }
@@ -278,6 +297,19 @@ class ChatView implements ChatViewHandle {
   private placePopups(): void {
     this.models.position();
     this.composer.commands.position();
+    this.card.position();
+  }
+
+  /// The menu, or the banner that sends the reader to the terminal for one.
+  private dialogPending(): boolean {
+    return !this.menu.element.hidden || (!this.banner.hidden && this.banner.dataset.key === "chat.needsTerminal");
+  }
+
+  private openCard(which: "resume" | "autocompact"): boolean {
+    this.models.close();
+    this.composer.commands.close();
+    this.card.open(which);
+    return true;
   }
 
   attach(paths: readonly string[]): void {
@@ -318,6 +350,7 @@ class ChatView implements ChatViewHandle {
     if (this.cur !== this.main) this.cur.pictures.clear();
     this.main.pictures.clear();
     this.composer.commands.dispose();
+    this.card.dispose();
     this.models.dispose();
     this.subs.dispose();
     this.element.remove();
@@ -407,7 +440,7 @@ class ChatView implements ChatViewHandle {
     this.olderButton.textContent = tr("chat.older");
     this.olderNote.textContent = tr("chat.olderLimit");
     this.pill.replaceChildren(icon("down"), h("span", undefined, tr("chat.newMessages")));
-    this.statusText.textContent = tr("chat.working");
+    this.paintStatusText();
     this.relabelScreenToggle();
     this.searchInput.placeholder = tr("chat.search");
     this.searchInput.setAttribute("aria-label", tr("chat.search"));
@@ -415,6 +448,7 @@ class ChatView implements ChatViewHandle {
     setLabel(this.searchNext, tr("chat.search.next"));
     setLabel(this.searchClose, tr("chat.close"));
     this.composer.relabel();
+    this.card.relabel();
     this.models.relabel();
     this.subs.relabel();
     this.paintBack();
@@ -428,6 +462,18 @@ class ChatView implements ChatViewHandle {
       t.views.clear();
     }
     this.render();
+  }
+
+  private paintStatusText(): void {
+    const items = this.main.conv.items;
+    const last = items[items.length - 1];
+    // Sent and not yet recorded, or recorded before it is done (no divider). A
+    // message sent since means a stopped one.
+    const recorded = last?.role === "command" && isCompact(last.text) && items[items.length - 2]?.role !== "compact" &&
+      !this.pending.some((p) => p.idle && !isCommand(p.text));
+    const compacting = this.phase === "working" && (recorded || this.pending.some((p) => isCompact(p.text)));
+    const text = tr(compacting ? "chat.compact.running" : "chat.working");
+    if (this.statusText.textContent !== text) this.statusText.textContent = text;
   }
 
   private relabelScreenToggle(): void {
@@ -497,6 +543,9 @@ class ChatView implements ChatViewHandle {
     this.delivered(agent);
     // Also without a read that succeeds, a bubble nothing answers goes away.
     const waiting = this.pending.length;
+    // `/compact` stays as long as the turn that runs it, and ends with it.
+    if (busy) this.pending = this.pending.map((p) => (p.idle && isCompact(p.text) ? { ...p, running: true } : p));
+    else this.pending = this.pending.filter((p) => !p.running);
     this.pending = reconcile(this.pending, this.main.conv.items, Date.now(), this.busyAt);
     if (this.pending.length !== waiting) this.render();
 
@@ -504,9 +553,11 @@ class ChatView implements ChatViewHandle {
     this.menu.update(agent === null ? { ...peek, menu: [] } : peek);
 
     this.paintBanner(agent, peek);
+    if (this.dialogPending()) this.card.close();
     // A card or the banner waits for the user: nothing says it is working.
     this.status.hidden = phase !== "working" || this.opened_ !== null || !this.menu.element.hidden || !this.banner.hidden;
     if (phase === "working") {
+      this.paintStatusText();
       this.statusTime.textContent = duration(Date.now() - Math.max(this.host.workingSince?.() ?? this.workingSince, this.userAt));
       if (!this.screen.hidden) {
         const text = peek.lines.slice(-SCREEN_LINES).join("\n");
@@ -517,6 +568,7 @@ class ChatView implements ChatViewHandle {
     const stoppable = phase === "working" || (phase === "waiting" && this.composer.busy);
     this.composer.setState(name ?? "", agent !== null, stoppable);
     this.models.context(agent, this.main.conv.conv, phase);
+    this.card.context(agent, this.main.conv.conv);
     this.subs.context(agent, this.main.conv.conv, phase);
     if (changed || renamed) this.render();
   }
@@ -726,6 +778,7 @@ class ChatView implements ChatViewHandle {
     this.watched = this.main.conv.end;
     this.models.close();
     this.composer.commands.close();
+    this.card.close();
     this.show(this.transcript(info.id));
     this.subBack.focus({ preventScroll: true });
     this.tick();
@@ -820,9 +873,8 @@ class ChatView implements ChatViewHandle {
       after: this.main.conv.items[this.main.conv.items.length - 1]?.id ?? "",
       idle: this.phase !== "working" && this.phase !== "waiting",
     };
-    // Before the await: the transcript can get there first. A slash or shell
-    // command is never written to it as a message.
-    if (!/^[/!]/.test(text)) this.pending.push(bubble);
+    // Before the await: the transcript can get there first.
+    if (this.recorded(text)) this.pending.push(bubble);
     this.notSent = false;
     this.main.stick = true;
     this.render();
@@ -851,7 +903,7 @@ class ChatView implements ChatViewHandle {
     this.deliveredN = last?.n ?? 0;
     if (before === null || !last || last.n <= before || agent === null) return;
     if (this.clears(last.text)) return this.clearChat();
-    if (last.text.startsWith("/")) return;
+    if (!this.recorded(last.text)) return;
     const bubble: Pending = { id: ++this.pendingSeq, text: last.text, attachments: 0, at: Date.now(), after, idle: true };
     this.pending = reconcile([...this.pending, bubble], this.main.conv.items, Date.now(), this.busyAt);
     this.render();
@@ -861,7 +913,13 @@ class ChatView implements ChatViewHandle {
   /// the message box, or is marked as not sent when something else is there.
   private async stop(): Promise<void> {
     const conv = this.main.conv.conv;
+    const compacts = new Set(this.pending.filter((p) => isCompact(p.text)).map((p) => p.id));
     const reply = await this.host.interrupt();
+    // Stopped before it was done: it will never be recorded.
+    if (compacts.size && !this.disposed) {
+      this.pending = this.pending.filter((p) => !compacts.has(p.id));
+      this.render();
+    }
     const restored = reply?.restored;
     if (!restored || this.disposed || (conv !== "" && this.main.conv.conv !== conv)) return;
     const norm = (s: string): string => s.replace(/\s+/g, " ").trim();
@@ -871,15 +929,33 @@ class ChatView implements ChatViewHandle {
     this.render();
   }
 
+  /// Whether the transcript will show `text` once sent: a message, a command
+  /// Claude records, a compaction.
+  private recorded(text: string): boolean {
+    if (text.startsWith("!")) return false;
+    if (!text.startsWith("/")) return true;
+    const agent = this.host.agent();
+    if (isCompact(text)) return agent === "claude" || agent === "codex";
+    if (agent !== "claude" || this.clears(text)) return false;
+    const [word, ...args] = text.trim().split(/\s+/);
+    const known = find(commandList(COMMANDS.claude, []), word);
+    if (known?.name === "/resume") return false;
+    return !known || !known.screen || (known.screen === "bare" && args.length > 0);
+  }
+
   /// The command that starts a new conversation, with or without a name.
   private clears(text: string): boolean {
     const agent = this.host.agent();
     if (agent !== "claude" && agent !== "codex" && agent !== "agy") return false;
-    const found = find(commandList(COMMANDS[agent], []), text.trim().split(/\s+/)[0]);
+    const [word, ...args] = text.trim().split(/\s+/);
+    const found = find(commandList(COMMANDS[agent], []), word);
+    // Codex names the conversation it resumed only after the next message.
+    if (agent === "codex" && found?.name === "/resume") return args.length > 0;
     return found?.name === "/clear" || found?.name === "/new";
   }
 
   private clearChat(): void {
+    this.card.close();
     if (this.main.conv.conv === "") return;
     this.cleared = { conv: this.main.conv.conv, at: Date.now() };
     this.reset();
@@ -1011,6 +1087,12 @@ class ChatView implements ChatViewHandle {
         return `${row.stale}|${row.pending.text}`;
       case "notSent":
         return tr("chat.notSent");
+      case "command":
+        return JSON.stringify([this.cur.conv.conv, row.item.id, row.item.text, row.outputs.map((o) => [o.id, o.text, o.more])]);
+      case "output":
+        return JSON.stringify([this.cur.conv.conv, row.item.id, row.item.text, row.item.more]);
+      case "compact":
+        return JSON.stringify([row.item.id, row.item.compact, tr("chat.compact.done")]);
     }
   }
 
@@ -1034,6 +1116,22 @@ class ChatView implements ChatViewHandle {
         el.replaceChildren(bubble, ...(row.stale ? [] : [h("div", "chat-msg__meta", tr("chat.sending"))]));
         return;
       }
+      case "command": {
+        el.className = "chat-command";
+        el.dataset.item = row.item.id;
+        const line = h("div", "chat-command__line", row.item.text);
+        line.dir = "auto";
+        el.replaceChildren(line, ...row.outputs.map((o) => this.outputBlock(o)));
+        return;
+      }
+      case "output":
+        el.className = "chat-command";
+        el.dataset.item = row.item.id;
+        el.replaceChildren(this.outputBlock(row.item));
+        return;
+      case "compact":
+        this.fillDivider(el, row.item);
+        return;
       case "notSent":
         el.className = "chat-stopped";
         el.textContent = tr("chat.notSent");
@@ -1051,6 +1149,57 @@ class ChatView implements ChatViewHandle {
         el.replaceChildren(...parts);
       }
     }
+  }
+
+  private fillDivider(el: HTMLElement, item: ChatItem): void {
+    el.className = "chat-compact";
+    el.dataset.item = item.id;
+    el.setAttribute("role", "separator");
+    const label = h("span", "chat-compact__text", tr("chat.compact.done"));
+    const { before = 0, after = 0 } = item.compact ?? {};
+    if (before > 0 && after > 0) {
+      const figures = h("bdi", undefined, `${tokenCount(before)} → ${tokenCount(after)}`);
+      figures.dir = "ltr";
+      label.append(" · ", figures);
+    }
+    // A separator's children are not read out.
+    el.setAttribute("aria-label", label.textContent!);
+    el.replaceChildren(label);
+  }
+
+  /// What a command printed: plain text, long output folded.
+  private outputBlock(item: ChatItem): HTMLElement {
+    const t = this.cur;
+    const box = h("div", "chat-command__result");
+    const pre = h("pre", "chat-command__out");
+    pre.dir = "auto";
+    pre.tabIndex = 0;
+    pre.setAttribute("role", "group");
+    pre.setAttribute("aria-label", tr("chat.command.output"));
+    const whole = t.full.get(item.id) ?? item.text;
+    const short = whole.split("\n").slice(0, OUTPUT_SHOWN).join("\n").slice(0, OUTPUT_CHARS);
+    const open = t.unfolded.has(item.id);
+    pre.textContent = open ? whole : short;
+    box.appendChild(pre);
+    if (open || (short === whole && !item.more)) return box;
+    const more = button(tr("chat.showAll"), "chat-btn chat-btn--quiet");
+    more.dataset.action = "more";
+    more.addEventListener("click", () => {
+      more.disabled = true;
+      void (item.more ? this.wholeText(item) : Promise.resolve(whole)).then((text) => {
+        if (this.disposed) return;
+        if (text === null) {
+          more.textContent = tr("chat.gone");
+          return;
+        }
+        t.unfolded.add(item.id);
+        pre.textContent = text;
+        more.remove();
+        this.opened();
+      });
+    });
+    box.appendChild(more);
+    return box;
   }
 
   private fileList(files: readonly ChangedFile[], all: boolean): HTMLElement {
@@ -1275,6 +1424,12 @@ class ChatView implements ChatViewHandle {
           for (const c of view.group.searchable()) if (c.text.includes(query)) this.cur.hits.push(c.element);
         } else if (row.type === "user" || row.type === "assistant") {
           const text = view.el.querySelector(".chat-bubble, .chat-body")?.textContent ?? "";
+          if (text.toLowerCase().includes(query)) this.cur.hits.push(view.el);
+        } else if (row.type === "command" || row.type === "output") {
+          // The items' own text: what is folded away too, no button labels.
+          const line = view.el.querySelector(".chat-command__line")?.textContent ?? "";
+          const out = row.type === "command" ? row.outputs : [row.item];
+          const text = [line, ...out.map((o) => this.cur.full.get(o.id) ?? o.text)].join("\n");
           if (text.toLowerCase().includes(query)) this.cur.hits.push(view.el);
         }
       }
