@@ -27,6 +27,11 @@ import type {
   ManagerRequest,
   RemoteRequest,
   LastAnswerReply,
+  HotKeyText,
+  LibraryItem,
+  LibraryPut,
+  LibrarySnapshot,
+  SyncStatus,
   RemoteStatus,
   ResolvedPath,
   ShellProfile,
@@ -848,6 +853,32 @@ export const canvasApi = {
 };
 
 /// Remote server (src-tauri remote module). The setup token is write-only.
+/// Library sync between PCs (src-tauri/src/sync/runtime.rs). A refusal rejects
+/// with a short code as its message.
+export const syncApi = {
+  status: (): Promise<SyncStatus> => callKind("sync_status"),
+  start: (): Promise<SyncStatus> => callKind("sync_start"),
+  join: (code: string): Promise<SyncStatus> => callKind("sync_join", { code }),
+  joinConfirm: (): Promise<SyncStatus> => callKind("sync_join_confirm"),
+  joinCancel: (): Promise<SyncStatus> => callKind("sync_join_cancel"),
+  /// The only call that returns the sync code.
+  showCode: (): Promise<string> => callKind("sync_show_code"),
+  stop: (): Promise<SyncStatus> => callKind("sync_stop"),
+  replace: (): Promise<SyncStatus> => callKind("sync_replace"),
+  /// Report display settings; the answer is what is still to be applied.
+  settingsReport: (values: Record<string, unknown>): Promise<Record<string, unknown>> =>
+    callKind("sync_settings_report", { values }),
+  settingsEnable: (on: boolean): Promise<SyncStatus> => callKind("sync_settings_enable", { on }),
+};
+
+export function onSyncStatus(handler: (s: SyncStatus) => void): Promise<UnlistenFn> {
+  return safeListen<SyncStatus>("sync://changed", handler);
+}
+
+export function onSyncSettings(handler: (e: { values: Record<string, unknown> }) => void) {
+  return safeListen<{ values: Record<string, unknown> }>("sync://settings", handler);
+}
+
 export const remoteApi = {
   status: (): Promise<RemoteStatus> => call("remote_status"),
   /// Rejects with a message on a bad address.
@@ -925,4 +956,25 @@ export function onRemotePairConflict(handler: () => void): Promise<UnlistenFn> {
 /// No payload: re-read `remoteApi.status()`.
 export function onRemoteStatus(handler: () => void): Promise<UnlistenFn> {
   return safeListen<unknown>("remote://status", () => handler());
+}
+
+/// App-wide hotkeys and memos (src-tauri/src/library.rs). Every change answers
+/// with the whole list and is also announced as `library://changed`.
+export const libraryApi = {
+  list: (): Promise<LibrarySnapshot> => call("library_list"),
+  /// Adds `item`, or replaces the one with its id (keeping its place). A new
+  /// hotkey goes last, a new memo first.
+  put: (item: LibraryPut): Promise<LibrarySnapshot> => call("library_put", { item }),
+  remove: (id: Uuid): Promise<LibrarySnapshot> => call("library_remove", { id }),
+  /// The hotkeys' new order: all of their ids.
+  reorder: (kind: LibraryItem["kind"], ids: Uuid[]): Promise<LibrarySnapshot> =>
+    call("library_reorder", { kind, ids }),
+  /// The owner's answers to a phone's hotkey; nothing happens unless it still
+  /// reads as `seen`.
+  accept: (id: Uuid, seen: HotKeyText): Promise<LibrarySnapshot> => call("library_accept", { id, seen }),
+  reject: (id: Uuid, seen: HotKeyText): Promise<LibrarySnapshot> => call("library_reject", { id, seen }),
+};
+
+export function onLibraryChanged(handler: (snap: LibrarySnapshot) => void): Promise<UnlistenFn> {
+  return safeListen<LibrarySnapshot>("library://changed", handler);
 }

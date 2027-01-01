@@ -27,7 +27,7 @@ import { defaultActivity, defaultSummarizer } from "../settings/activityModel";
 import { listen as tauriListen } from "@tauri-apps/api/event";
 import { api, canvasApi, chatApi, describeError, fsApi, gitApi } from "../ipc/bridge";
 import { reportWriteFailure } from "../ipc/ipcFallback";
-import type { ChatCommand, ChatHost, ChatSubagent, ModelChange, ModelOutcome, ModelState } from "../chat/host";
+import type { ChatCommand, ChatHost, ChatSubagent, ModelChange, ModelOutcome, ModelState, SendOutcome } from "../chat/host";
 import { mayBeInterrupted, screenInterrupted, screenRunning, settleInterrupted } from "./interrupted";
 import { MAX_PEEK_LINES, answer, fill as fillForm, formStep, interrupt, peek, prompt } from "../remote/remoteOps";
 import {
@@ -47,6 +47,9 @@ import {
   splitAttachments,
   toggledViewMode,
 } from "./chatMode";
+import { dropTargetId } from "../terminal/dropTarget";
+import { sharedAsDef } from "../library/hotkeys";
+import { sharedHotkeys } from "../library/store";
 import { TerminalPane, type PendingPromptState } from "../terminal/TerminalPane";
 import { clampFontSize, DEFAULT_FONT_SIZE } from "./fontSize";
 import { BrowserPane } from "../browser/BrowserPane";
@@ -395,6 +398,7 @@ export class WorkspaceManager {
   private inflightSave: Promise<boolean> | null = null;
   /// A save failed and the user was told; cleared by the next successful save.
   private saveFailureShown = false;
+  private savedListener: () => void = () => {};
   private noticeEl: HTMLElement | null = null;
   private noticeTimer: number | null = null;
   /// Cache of workspace containers that have already had their panes spawned
@@ -1489,6 +1493,11 @@ export class WorkspaceManager {
         this.updatePaneSpec(spec.id, (p) => {
           p.hotkeys = hotkeys;
         });
+      },
+      sendHotKeyPrompt: (text) => this.sendHotKeyPrompt(spec.id, text),
+      onBarResized: () => {
+        const ws = this.workspaceOfPane(spec.id);
+        if (ws !== null) this.canvases.get(ws)?.reboxPanel(spec.id);
       },
       onBgColorChange: (color) => {
         this.updatePaneSpec(spec.id, (p) => {
@@ -3526,6 +3535,22 @@ export class WorkspaceManager {
     }
   }
 
+  /// A shared hotkey, sent the way the chat sends a message. Null = no agent.
+  private sendHotKeyPrompt(paneId: Uuid, text: string): Promise<SendOutcome> | null {
+    const host = this.chatHostFor(paneId);
+    if (host.agent() === null) return null;
+    return host.send(text, []).then((r) => {
+      const p = this.findPaneById(paneId);
+      // `chatUnsent` is only cleared by the chat view; without one, watch the
+      // box instead, or the pane's prompts would stay blocked.
+      if (r === "typed" && !(p instanceof TerminalPane && p.chatOn)) {
+        this.chatUnsent.delete(paneId);
+        this.modelUnsent.set(paneId, Date.now());
+      }
+      return r;
+    });
+  }
+
   /// What the chat view of `paneId` may use: the phone's own operations on the
   /// one shared host, and the desktop's reader of the pane's transcript.
   chatHostFor(paneId: Uuid): ChatHost {
@@ -3542,6 +3567,8 @@ export class WorkspaceManager {
         return r === "confirm" ? "blocked" : r;
       },
       commands: () => this.commandsFor(paneId),
+      hotkeys: () => ({ shared: sharedHotkeys().map(sharedAsDef), own: this.getPaneSpec(paneId)?.hotkeys ?? [] }),
+      manageHotkeys: () => pane()?.openHotKeys(),
       read: (pos, sub) => chatApi.read(paneId, pos, sub),
       detail: (conv, id, sub) => chatApi.detail(paneId, conv, id, sub),
       picture: (conv, id, sub) => chatApi.image(paneId, conv, id, sub),
@@ -5981,8 +6008,7 @@ export class WorkspaceManager {
   /// the pane the user aimed at rather than the focused one. Non-terminal
   /// panes (browser) and points outside any pane are ignored.
   dropPathsAt(clientX: number, clientY: number, paths: readonly string[]): void {
-    const hit = document.elementFromPoint(clientX, clientY);
-    const paneId = hit?.closest<HTMLElement>("[data-pane-id]")?.dataset.paneId;
+    const paneId = dropTargetId(document.elementFromPoint(clientX, clientY));
     if (!paneId) return;
     const pane = this.paneCaches.get(this.activeId)?.get(paneId);
     if (!(pane instanceof TerminalPane)) return;
@@ -6066,6 +6092,11 @@ export class WorkspaceManager {
     else await this.flush();
   }
 
+  /// Called after every successful save (settings sync).
+  onSaved(listener: () => void): void {
+    this.savedListener = listener;
+  }
+
   /// Flush pending save immediately. Used on window close. Saves are
   /// serialised: a new one waits for the one in flight, so two writes can
   /// never land out of order, and it serialises `this.config` only once it
@@ -6081,6 +6112,7 @@ export class WorkspaceManager {
       try {
         await api.saveConfig(this.configForSave());
         this.saveFailureShown = false;
+        this.savedListener();
         return true;
       } catch (e) {
         console.error("saveConfig failed", e);

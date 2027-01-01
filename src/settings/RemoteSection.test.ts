@@ -14,6 +14,11 @@ let status: RemoteStatus;
 vi.mock("../ipc/bridge", () => ({
   describeError: (e: unknown) => String(e),
   onRemoteStatus: () => Promise.resolve(() => {}),
+  onSyncStatus: () => Promise.resolve(() => {}),
+  syncApi: {
+    status: () =>
+      Promise.resolve({ phase: "off", state: "off", code: null, waiting: 0, unverifiable: 0, pcs: [], preview: null }),
+  },
   remoteApi: {
     status: () => Promise.resolve(status),
     configure: (c: {

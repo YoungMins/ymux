@@ -83,20 +83,13 @@ yMux has no accounts, no analytics and no telemetry. Your layouts, scrollback an
 yMux is free and open source: https://github.com/YoungMins/ymux
 
 ### What's new in this version (≤1,500)
-What's new in 2.9.5
-- A chat message sent while the agent is working now goes straight to it instead of waiting in yMux.
-- The chat view shows which account a panel uses, as the terminal does.
-- The manager says when it is waiting for your answer, and recipe roles get their instructions automatically.
-- AI token usage now includes Antigravity, and each account shows only the tools signed in to it.
-- Linked agents can now message each other on their own. Draw a link between two agent panels and yMux teaches both how; the link's round limit still applies.
-- Start a chat from any terminal: right-click > Show as chat, then pick Claude, GPT (Codex) or Antigravity. Turn the chat view on in Settings > Chat view (experimental).
-- Choose the model and drag a slider for reasoning effort, right in the chat. The current model is always shown.
-- See an agent's subagents and open their conversations.
-- Type / for command hints; /resume and /autocompact open a card to choose from.
-- New look: text, commands, tables and changed files are easy to tell apart, with adjustable colors and a softer light theme.
-- The phone app (with your own yMux-Server) now has each account's usage limits, the model list, subagents, command hints and plans too.
-- Fixed: some questions and plan approvals did not show their choices in the chat, and some Codex chats stayed empty.
-- Security updates, and safer delivery of messages between linked agents.
+What's new in 2.10.0
+- Hotkeys and memos for the whole app: save a prompt or command once and use it in every panel, and keep memos that are not tied to a workspace. Panel hotkeys and workspace memos stay as they are.
+- Sync: the same hotkeys, memos and display settings on all your PCs, and hotkeys and memos on your phone. It uses your own yMux-Server (0.22.0 or later), and the server cannot read the contents.
+- A hotkey changed on a phone does not run until you accept it on a PC.
+- The phone shows your PC's CPU, memory, GPU, disks and network speed.
+- The status bar now shows real GPU usage, for each graphics card.
+- Fixed: files dropped from another window could go to the first panel instead of the one you dropped them on.
 
 ### Product features (≤20개, 각 ≤200자)
 1. Split terminals horizontally and vertically into layouts that are saved automatically
@@ -175,20 +168,13 @@ yMux에는 계정, 분석 도구, 텔레메트리가 없습니다. 레이아웃,
 yMux는 무료 오픈 소스입니다: https://github.com/YoungMins/ymux
 
 ### 이 버전의 새로운 기능
-2.9.5의 새로운 기능
-- 에이전트가 일하는 중에 채팅에서 보낸 메시지가 yMux에서 기다리지 않고 바로 전달됩니다.
-- 채팅 화면에도 터미널처럼 패널이 사용하는 계정이 표시됩니다.
-- 매니저가 답을 기다릴 때 알려 주고, 레시피의 역할별 지시가 자동으로 전달됩니다.
-- AI 토큰 사용량에 Antigravity가 추가되었고, 계정마다 로그인된 도구만 표시됩니다.
-- 연결된 에이전트끼리 스스로 메시지를 주고받을 수 있습니다. 두 에이전트 패널을 연결하면 yMux가 양쪽에 방법을 알려 주며, 링크의 왕복 제한은 그대로 적용됩니다.
-- 어느 터미널에서나 오른쪽 클릭 > 채팅으로 보기에서 Claude, GPT(Codex), Antigravity를 골라 채팅을 시작할 수 있습니다. 채팅 화면(실험 기능)은 설정 > 채팅 화면에서 켭니다.
-- 채팅에서 바로 모델을 고르고 슬라이더로 추론 강도를 바꿀 수 있습니다. 현재 모델이 항상 표시됩니다.
-- 에이전트의 서브에이전트 목록을 보고 그 대화를 열 수 있습니다.
-- /를 입력하면 명령어 힌트가 나오고, /resume과 /autocompact는 고를 수 있는 카드를 엽니다.
-- 새 디자인: 글, 명령어, 표, 변경된 파일이 쉽게 구분되고, 색을 조정할 수 있으며, 라이트 테마가 더 편안해졌습니다.
-- 폰 앱(직접 운영하는 yMux-Server 필요)에서도 계정별 사용 한도, 모델 선택, 서브에이전트, 명령어 힌트, 계획을 볼 수 있습니다.
-- 일부 질문과 계획 승인에서 선택지가 나오지 않거나 Codex 채팅이 비어 있던 문제를 고쳤습니다.
-- 보안 업데이트를 적용하고, 연결된 에이전트 사이의 메시지 전달을 더 안전하게 했습니다.
+2.10.0의 새로운 기능
+- 앱 전체에서 쓰는 핫키와 메모: 프롬프트나 명령을 한 번 저장해 모든 패널에서 쓰고, 워크스페이스와 상관없는 메모도 남길 수 있습니다. 기존 패널 핫키와 워크스페이스 메모는 그대로입니다.
+- 동기화: 여러 PC에서 같은 핫키, 메모, 화면 설정을 쓰고, 폰에서도 핫키와 메모를 보고 고칠 수 있습니다. 직접 운영하는 yMux-Server(0.22.0 이상)를 거치며, 서버는 내용을 읽을 수 없습니다.
+- 폰에서 바꾼 핫키는 PC에서 승인하기 전까지 실행되지 않습니다.
+- 폰에서 PC의 CPU, 메모리, GPU, 디스크, 네트워크 속도를 볼 수 있습니다.
+- 하단 상태 표시줄에 그래픽카드별 실제 GPU 사용률이 나옵니다.
+- 다른 창에서 끌어온 파일이 놓은 패널이 아니라 첫 번째 패널에 들어갈 수 있던 문제를 고쳤습니다.
 
 ### 제품 기능
 1. 터미널을 가로·세로로 나누고 레이아웃을 자동 저장

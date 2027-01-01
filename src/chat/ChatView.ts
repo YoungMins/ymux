@@ -223,6 +223,7 @@ class ChatView implements ChatViewHandle {
       this.subs.popover.element,
       this.models.popover,
       this.composer.commands.popup,
+      this.composer.hotkeys.element,
       this.card.element,
     );
     this.dock.addEventListener("scroll", () => this.placePopups());
@@ -281,6 +282,7 @@ class ChatView implements ChatViewHandle {
       this.tick();
     } else {
       this.composer.commands.close();
+      this.composer.hotkeys.close();
       this.card.close();
       this.stopTimers();
     }
@@ -297,6 +299,7 @@ class ChatView implements ChatViewHandle {
   private placePopups(): void {
     this.models.position();
     this.composer.commands.position();
+    this.composer.hotkeys.position();
     this.card.position();
   }
 
@@ -350,6 +353,7 @@ class ChatView implements ChatViewHandle {
     if (this.cur !== this.main) this.cur.pictures.clear();
     this.main.pictures.clear();
     this.composer.commands.dispose();
+    this.composer.hotkeys.close();
     this.card.dispose();
     this.models.dispose();
     this.subs.dispose();
@@ -778,6 +782,7 @@ class ChatView implements ChatViewHandle {
     this.watched = this.main.conv.end;
     this.models.close();
     this.composer.commands.close();
+    this.composer.hotkeys.close();
     this.card.close();
     this.show(this.transcript(info.id));
     this.subBack.focus({ preventScroll: true });

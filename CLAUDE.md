@@ -47,9 +47,12 @@ ymux/
 │       ├── clipboard_image.rs  # Read a pasted image (or, for macOS right-click Paste, text) off the OS clipboard directly (desktop)
 │       ├── manager/            # Manager agent (rule 21): mod (paths under `~/.ymux/manager`, token env/header, deadlines, caps), mcp_http (loopback MCP server: `authorize`, JSON-RPC, `McpServer`/`StopFlag`), tools (the 23-tool catalog + argument validation), dispatch (call pipeline rate -> validate -> self -> `precheck` -> route; `Waits`, `Pipeline`, `Host` trait), fs_tools (work-root checks, `project_create`, recipe TOML parse/list/get/save, `ensure_manager_dir`), reply (page replies rebuilt field by field, `ActionLog`), launch (`mcp_config_json`, per-agent argv, `state.json`), runtime (commands `manager_start`/`manager_stop`/`manager_reply`/`manager_set_root`/`manager_get_root`/`manager_chat` + the `Host` over `manager://request`; desktop), instructions.md (written as the manager's CLAUDE.md/AGENTS.md), example_recipe.toml (pure std except runtime.rs)
 │       ├── paste_images.rs     # Save + time-prune pasted clipboard images (pure)
+│       ├── library.rs          # App-wide hotkeys and memos: `<config>/library.json`, backend-owned (NOT in `Config`, so a page save never overwrites it), per-item put/remove/reorder with tombstones, unknown fields kept, an unreadable or newer file = read-only and never replaced (pure)
+│       ├── library_commands.rs # Its guarded `library_*` commands + the `library://changed` event (desktop)
 │       ├── links.rs            # Agent links, backend half: `canvas_last_answer` command (guarded; a pane's last agent answer for the canvas via `remote::chat::last`, independent of `share_chat`) (desktop)
 │       ├── pty/                # PTY session management
 │       ├── quit_gate.rs        # Close-to-tray / real-quit handshake state machine (pure)
+│       ├── sync/           # Hotkeys + memos shared between the owner's PCs (rule 23): keys (space key, sync code), envelope, merge, engine (state machine, `engine/hands.rs`: the `space` record and phone traffic), phones (grants, proposals, removal ledger `sync-phones.json`), settings (display settings: `sync-settings.json`, report/merge), control (key lifecycle, commands' decisions, `sync.json`; all pure); runtime.rs = `sync_*` commands + `sync://changed` / `sync://settings` (desktop)
 │       ├── remote/             # Remote server link (rule 19): proto (frames, signed strings), keys (P-256, pairing proof), session (the §5.1 authorisation), pairing, clip (redact + clip outgoing text), chat (the `chat` op: transcript reader + locate, answered without the page; `chat/last.rs` also reads agy's `transcript_full.jsonl` for the canvas; `chat/rich.rs`: the local chat view's richer items (diffs, tool output, a plan's text; rule 22, never sent to a device), `chat/model.rs` (current model/effort from the transcript), `chat/subagents.rs` (subagent list + their conversations, bounded reads, cached per session); `chat/json.rs` borrowing parser, `chat/pics.rs` pictures for the `image` op), panes (notify transitions, send throttle), engine (protocol state machine), backoff, audit (JSONL), fixtures/ (copied from yMux-Server) (all pure); runtime.rs = socket thread + commands (desktop); locate.rs = which transcript a pane's agent owns, shared by `chat`/`image` and the canvas (desktop)
 │       ├── secrets.rs          # Backend-owned secret store (webhook URL / HMAC secret / LLM API key): DPAPI on Windows, 0600 elsewhere; write-only over IPC
 │       ├── scrollback.rs       # Persist/restore per-pane terminal scrollback (pure)
@@ -58,7 +61,8 @@ ymux/
 │       ├── textfile.rs         # EOL/BOM/encoding-safe text read/write (pure)
 │       ├── token_usage/        # Usage view backend: Claude/Codex/Antigravity (provider `agy`: only each `brain/<id>/.system_generated/logs/transcript_full.jsonl`, deduped by conversation+step like Claude; project from `cache/conversation_metadata.json`, healed later; limits and login from `agy usage --json`, run in the background by agy_quota.rs; login.rs: a card is logged in only with a real token or key) session-log parse, persistent per-file index (index.rs: summaries keyed by path+len+mtime, appended files read from a saved offset, sharded JSON under <config>/ymux/token-index, budgeted newest-first first indexing, no file cap (a 1M-file safety valve only, reported as file_limit_hit)). A file leaves the figures ONLY by RETIREMENT, and only when THAT file is confirmed gone (disk::presence: NotFound while its root is reachable; a truncated/failed listing, an unavailable root, an unusable store all just keep the entry and retry); retired.rs folds it into <config>/ymux/token-index/retired.json (user data, format 2: per-Claude-or-agy-key record of what was folded and under which account/model/project, so a later LARGER copy upgrades it in place and a retiring loser never depends on a live winner; Codex per-session max cumulative; atomic, previous kept as retired.json.bak; shards of retired files are deleted two refreshes later, only after the store was read back, covers them and .bak was refreshed; an unreadable or newer-format store is NEVER replaced: it turns the store read-only and sets snapshot.retired_unavailable; Index::reset_retired is the only wipe and is unwired). INDEX_VERSION bumps need a migrate_shard arm + fixture, RETIRED_FORMAT bumps a migrate_retired arm + fixture (harden2_tests fails otherwise); a complete summary is never overwritten by an unfinished re-parse. real_tests.rs holds the three #[ignore]d gates for the real deletion (build_real_index_in_place, verify_real_index_covers, simulate_real_deletion)) + collect, aggregate (cross-file dedup: Claude by message id, agy by conversation+step, Codex per-session cumulative; rows, hourly heatmap; retired rows map to a card via the account, its `also`, else the default account); quota fetch + cache (desktop)
 │       ├── tray.rs             # Tray icon, hide-to-tray, quit handshake commands, and `tauri-plugin-window-state` (main window only: size, position, maximized; saved on tray-hide and quit) (desktop)
-│       ├── sysmonitor.rs       # System monitor (desktop)
+│       ├── sysmonitor.rs       # System monitor (desktop); GPU load on Windows only: PDH `GPU Engine` counters, names and LUIDs from DXGI
+│       ├── gpu_usage.rs        # Those counters added up per adapter and engine (pure)
 │       ├── updater.rs          # Update checker (desktop; not started in the packaged Store build)
 │       ├── webhooks/           # Webhook destinations: payload builders (json/slack/discord/teams), HMAC, backoff, retry queue, delivery worker (runtime.rs is desktop)
 │       ├── webview.rs          # Native browser (desktop, experimental)
@@ -74,7 +78,7 @@ ymux/
 │   ├── i18n/               # 13-language translations: i18n.ts (t(), `keysWithPrefix`), iaStrings.ts (New panel, menu groups, Link to, status health, Security & automation, search; glossary: a canvas item is a "panel" in every language, `i18n.test.ts` fails on the old words), activityStrings.ts (Activity & notifications), tokenStrings.ts (Usage view), appearanceStrings.ts (Appearance row), onboardStrings.ts (first-run card, empty canvas) as per-language row tables
 │   ├── onboarding/         # First-run card + empty canvas: onboardModel (pure: `firstRunDue` (flag + at most one workspace and panel), `firstRunSteps` ticked from real state, `emptyStateVisible`, `emptyActions` = up to 2 agents, default terminal, Files), FirstRunCard (non-modal card, three optional steps, nothing starts or installs without that step's click; `showFirstRun()` for the palette and Settings -> About), EmptyState (overlay per canvas via `onCanvasCreated`, hidden in the Manager workspace, reuses `newPanel.ts` items), onboarding.css; strings in `i18n/onboardStrings.ts`; `Config::first_run_dismissed`: serde default TRUE (a config file from before the field is an existing user), `Config::default()` false (no file = new profile, `store.rs` `fresh_at`), recovered/fallback defaults true, copied in `merge_layouts_from`, no CONFIG_VERSION bump
 │   ├── ipc/bridge.ts       # Tauri IPC wrappers
-│   ├── sidepanel/          # Right-side panel with a Files/Usage view switcher (SidePanel)
+│   ├── sidepanel/          # Right-side panel with a Files/Memos/Usage/Manager view switcher (SidePanel)
 │   ├── filedock/           # Side-panel state + cwd follow (dockModel, cwdFollow)
 │   ├── tokenmonitor/       # AI token usage view (TokenMonitor, model: grouping, totals, heatmap)
 │   ├── files/              # Files pane (fileOpenTarget: image/html/default routing table (pure), FilesPane, fileModel, preview, clipboard: app-wide files clipboard, keys: pure keymap, navState: requested vs listed folder, followGate: holds cwd-follow while typing)
@@ -93,9 +97,10 @@ ymux/
 │   ├── palette/            # Command Palette (Ctrl+Shift+P)
 │   ├── menu/               # Terminal right-click context menu (ContextMenu.ts; an entry may carry `submenu`, which replaces the menu beside its row)
 │   ├── manager/            # Manager agent, page side (rule 21): managerOps (runs the backend's `manager://request` tools against workspaces/panels/links; page-side caps and rails), managerWiring (Start/Stop flow, `planStart`, `quoteArgv` per shell family, request listener), chatModel (transcript + action log merged by time), ManagerView (side-panel "Manager" view: chat, input, Start/Stop/Stop everything/Show terminal, work folder), recipeLayout (pure: recipe roles -> panel rects), manager.css
+│   ├── library/            # App-wide library, page side: store (the page's copy, newest `rev` wins), hotkeys (which buttons a panel shows; a panel hotkey identical to a shared one is drawn once, as shared), hotkeyDiff (the dialog saves only what it changed), askDialog (the question about a hotkey a phone wrote, rule 23), MemosView (side panel "Memos" view; rows patched, never rebuilt). A shared hotkey goes to a running agent as a message (the chat's send path), else raw like a panel's own
 │   ├── note/               # Memo panels (`pane_kind: "note"`): NotePane (plain-text sticky, 500 ms debounced save into the spec's `note_text`/`note_color`), noteModel (colours, clip, title), legacyNotes (one-time import of the old localStorage notes overlay, keys removed only after a successful save)
 │   ├── remote/             # Remote server page side (rule 19): remoteModel (status/devices), remoteOps (executes the phone's list/peek/answer/interrupt/prompt against the panes), remotePublisher (pane snapshots + notify transitions to the backend), remoteWiring, pairDialog (check-number entry) + qr, menuId (menu id minting), inputGen (PTY write generation)
-│   ├── settings/           # Settings panel (⚙): general, accounts, Security & automation (SecuritySection.ts: the agent-tracking switch + self-test, and cards that describe and link to the remote / activity / bypass / auto-continue switches; no default or stored value moved), canvas, activity & notifications (ActivitySection.ts is a thin orchestrator over ActivityLogBlock, SummarizerBlock, WebhookBlock, webhookView, with shared DOM helpers in activityDom), remote, syntax colors, shortcuts (shortcutList.ts), config files, About (AboutSection.ts: version, update waiting, support/GitHub/star). settingsSearch.ts (pure): the search box filters sections and rows by label in the current language; `openSettingsSection(id)` (SettingsOverlay) opens a section from elsewhere (status bar health items)
+│   ├── settings/           # Settings panel (⚙): general, accounts, Security & automation (SecuritySection.ts: the agent-tracking switch + self-test, and cards that describe and link to the remote / activity / bypass / auto-continue switches; no default or stored value moved), canvas, activity & notifications (ActivitySection.ts is a thin orchestrator over ActivityLogBlock, SummarizerBlock, WebhookBlock, webhookView, with shared DOM helpers in activityDom), remote (with `SyncBlock.ts`, rule 23; `syncSettings.ts` reports and applies the synced display settings; strings `i18n/syncStrings.ts`), syntax colors, shortcuts (shortcutList.ts), config files, About (AboutSection.ts: version, update waiting, support/GitHub/star). settingsSearch.ts (pure): the search box filters sections and rows by label in the current language; `openSettingsSection(id)` (SettingsOverlay) opens a section from elsewhere (status bar health items)
 │   ├── hotkey/             # HotKeyManager modal (⚙)
 │   ├── appearance/         # Light/dark/system chrome: appearance.ts (`applyAppearance` sets `<html data-theme>` from `Config::appearance`, mirrors it in localStorage, follows the OS while `system`; `onAppearanceChange`), palette.ts (pure: the xterm light preset applies ONLY to a pane with no `bg_color`; light syntax colours replace a field only where it still equals ytheme's default; theme.toml is never read or rewritten; user colours always win). `public/appearance-boot.js` is the blocking pre-paint script (appearanceBoot.test.ts keeps it in step). style.css's `:root[data-theme="light"]` block restates every colour token: add a colour token to `:root` and you MUST restate it there (tokens.test.ts checks completeness and washes, contrast.test.ts 4.5:1 text and 3:1 indicators in both sets). `settings/appearanceRow.ts` is the Settings row
 │   ├── statusbar/          # System monitor status bar + health items (healthModel.ts, pure: agent tracking / remote link / update waiting; a click opens the matching Settings section)
@@ -139,8 +144,8 @@ npx tsc --noEmit             # TypeScript type check
 The `ymux` crate uses `#[cfg(feature = "desktop")]` for Tauri-dependent modules:
 - `commands.rs`, `updater.rs`, `sysmonitor.rs`,
   `fsops.rs`, `clipboard_image.rs`, `embedded_browser.rs`, `settings.rs`,
-  `tray.rs`, `links.rs`, `agent_chat.rs`, `remote/locate.rs`,
-  `manager/runtime.rs`
+  `tray.rs`, `links.rs`, `library_commands.rs`, `agent_chat.rs`, `remote/locate.rs`,
+  `manager/runtime.rs`, `sync/runtime.rs`
 
 `hook_http.rs` is deliberately *not* gated: it is pure `std`, so its auth
 decision and a real-socket round trip run on Linux CI.
@@ -818,7 +823,7 @@ and files", any file or video (`file`), and start (capability `prompt`)
 or stop (capability `respond`) a conversation between linked agents (`link`),
 and, if the owner switched it on, start the manager agent (`manager`, rule 21).
 It can also list the pane's models, subagents and slash commands (`models`,
-`subagents`, `commands`), read each account's usage limits (`usage`), change the model or effort (`set_model`) and, if the
+`subagents`, `commands`), read each account's usage limits (`usage`) and the computer's load (`system`), change the model or effort (`set_model`) and, if the
 owner switched it on, start an agent in a bare terminal (`start_agent`).
 That is all: there is no op for raw keys, new or closed panes (the one
 exception is `manager`, which makes and closes the manager's own pane), creating,
@@ -945,6 +950,10 @@ conversation names, see the Pictures bullet), and an unknown op is
   wins over an abandoned one). After 3 s it answers the last data, stale by its
   age, or `ready:false`; a failed read marks it all stale. No limits = never
   stale.
+- **`system` is answered by the desktop, never the page** (`view`, no fields, in
+  the `models` read budget, holds no waiting place): `sysmonitor`'s latest
+  reading, `ready:false` if none in the last 10 s, rebuilt in `clip::system`
+  (no host, user, process or address).
 - **`set_model` types the CLI's own `/model` or `/effort`, nothing else.**
   Capability `prompt`; `agent`, `what`, `id`, `effort`. The page takes only values
   from the list it LAST SERVED for that pane (`stale` otherwise; it never fetches
@@ -1707,6 +1716,81 @@ With `Config.chat_ui` off (the default) the app behaves as before and saved
   gave it. A size the user set, split, fullscreen, fan-out and recipes keep theirs.
 - Colours are the four `chat_color_*` settings, copied in `merge_layouts_from`.
 
+### 23. Library sync between PCs: the code is the key
+
+Hotkeys and memos (`library.json`) shared through the yMux-Server relay
+(`yMux-Server/PROTOCOL.md` section 9), on the remote link's connection.
+
+- **Trust.** The space key (16 random bytes, spelled as the 28-character sync
+  code) is known to the owner's PCs only. The server stores sealed, signed
+  records; it can withhold or roll them back but not read or forge them. PC and
+  server names are other people's text (`textContent`). A record that is
+  missing or does not verify is never a deletion. Each record carries its ancestry (`past`, short hashes of the
+  versions it replaced, PROTOCOL.md 9.2), which is how a merge tells an edit
+  made on top of ours from one made without knowing it: never drop it.
+  When in doubt `merge.rs` keeps both texts: after a lost answer that can leave
+  a copy nobody needed, or bring a deleted memo back. That is accepted; a lost
+  text is not.
+- **Who owns what.** `remote/` only passes through (`Host::sync_ready` /
+  `sync_text` / `sync_step` / `sync_down`; sync frames go after the link's
+  own, never under its engine lock). `sync/control.rs` decides everything and
+  is pure; `sync/runtime.rs` is the only desktop-gated file of `sync/`. The key
+  is `SecretStore` id `sync`, field `secret`, on the remote link's store.
+- **Locks.** The sync runtime's mutex first, then the library or the secret
+  store, each for one call. `library_commands` only sets a flag
+  (`SyncRuntime::library_changed`), so the window thread never waits on sync.
+- **Do not break.** An unreadable store is paused (`secret_store`): never a
+  new key, never written over. A read-only library pauses sync and must never
+  look empty. The key is stored only once a start reached the server (before
+  the first upload is sent) or a join was confirmed and merged (after
+  `library.before-sync.json` is written; if that fails nothing is merged).
+  "Remove other PCs" writes the old space id to `<config>/sync.json` first and
+  swaps the key only after the server ended that space; the id is what makes a
+  restart finish it and never end the new space. A join cancel never ends a
+  space (the code may be the owner's recovery after a server wipe).
+- The code and key never reach a log, `Debug`, an event, `sync.json` or
+  `config.toml`; `sync_show_code` is the one way the code leaves the backend.
+- It connects only where the remote link does (rule 19).
+- **Display settings** (PROTOCOL.md 9.2, record `settings`, epoch 0; the 13
+  keys are `sync::settings::KEYS`, spelled once more in
+  `src/settings/syncSettings.ts`, which owns their validation). The page owns
+  `Config`; the backend NEVER writes it. `<config>/sync-settings.json` holds the
+  switch, each `{v, ms, applied}`, and the server hash; unreadable or newer =
+  left alone and settings do not sync (hotkeys and memos do). A value from the
+  server waits as `applied:false` until the page reports it back, which it does
+  only after `save_config` succeeded; a report that differs from a pending value
+  is ignored. A new or re-enabled PC is `fresh`: the space's values win. The
+  page reports after every successful save (`WorkspaceManager.onSaved`), in one
+  promise chain. A failure with the record parks settings alone, never the
+  engine's back-off. Nothing is reported or stored while sync is off. A new
+  synced setting goes in both lists and in `merge_layouts_from`.
+- **Phones** (PROTOCOL.md 9.5; `sync/phones.rs` pure, `engine/hands.rs` the
+  traffic). A device paired with THIS PC with capability `prompt` gets a grant
+  (the read keys, newest 180 epochs, sealed with its link key). `remote/` only
+  sets a flag (`SyncRuntime::devices_stale`), never calls sync under
+  `devset.mutate`. A failed phone or `space` request parks itself and never
+  stops PC sync.
+- **Removal.** `<config>/sync-phones.json` notes a grant (pairing = id +
+  `added_ms`) BEFORE it leaves. A noted pairing that is no longer a `prompt`
+  device is revoked: every item is sealed under a higher epoch from then on,
+  also offline and after a restart, and the entry goes only once the `space`
+  record holds that epoch and the ungrant is done. An unreadable file assumes
+  a removal. Never write the ledger lazily.
+- **Proposals** are only ever applied by `phones::apply`: signature, device and
+  capability checked when handled, never passed to `merge::merge`, refused
+  (not clipped) when too long, and the `eid` is committed in `library.json` in
+  the same write as the change, before `take`.
+- **Stop.** "Stop on this PC" first ungrants this PC's grants while connected
+  (`LEAVE_WAIT` 3 s at most): afterwards it has no key to enter the space with,
+  so offline it cannot, and the confirm text says so.
+- **`ask`.** A hotkey a phone added or changed carries `ask`, `prev` (what a PC
+  last accepted) and `ask_from` in the record. It must not run or be sent:
+  `sharedAsDef` returns no command for it, so keep every shared-hotkey caller
+  on that. `library_accept` / `library_reject` take what the owner was shown
+  (`library/askDialog.ts`) and do nothing if it has changed.
+- `remote/runtime/sync_live.rs` is the `#[ignore]`d two-desktop check against a
+  real server.
+
 ## TDD / Testing
 
 ### Quick run
@@ -1717,18 +1801,18 @@ pnpm test              # Full suite: fmt + tsc + clippy + tests
 bash scripts/test.sh
 ```
 
-### Test count (Rust 1903 on Windows + frontend 2574)
+### Test count (Rust 1981 on Windows + frontend 2626)
 
-Measured 2026-12-30 on Windows with `cargo test --no-default-features --lib -p ymux`
-(1903 passed, 0 failed, 15 ignored), `cargo test -p ytheme -p ypath` and
+Measured 2027-01-02 on Windows with `cargo test --no-default-features --lib -p ymux`
+(1981 passed, 0 failed, 15 ignored), `cargo test -p ytheme -p ypath` and
 `npx vitest run`.
 
 | Crate | Tests | What they cover |
 |-------|-------|-----------------|
-| ymux_lib | 1903 pass + 15 ignored on Windows (without `desktop`) | Remote server link (`remote/`: frames and signed strings, P-256 keys + pairing proof, ECDH/HKDF link key and sealing, session authorisation, clip/redact, audit log, engine, conversation pictures (`image` op, `chat/pics.rs`), phone picture uploads (`upload` op, `upload.rs`, `upload_check.rs`), vectors copied from yMux-Server's `fixtures/`), Config model + TOML round-trip, PTY, OSC 7 (incl. `CwdChange` respelling dedupe), shell detect, macOS shell integration, updater, sysmonitor, git log/branch/worktree porcelain (non-ASCII + cross-source path comparison, real-git round-trip), filesystem + text-file commands (`fsx`, `fsops`, `textfile`: EOL/BOM round-trip), command guards (`ipc_guard`), resumable agent sessions (`agent_sessions.rs`, `agent_scan_disk.rs`: resume-argv building, selector stripping, transcript disk scan), agent registry (`agents.rs`), process-tree agent scan (`agent_scan.rs`), Claude Code http-hook settings merge + `y` migration (`agent_hooks.rs`), hook receiver auth/parsing/port choice + live listener (`hook_http.rs`) |
+| ymux_lib | 1981 pass + 15 ignored on Windows (without `desktop`) | Remote server link (`remote/`: frames and signed strings, P-256 keys + pairing proof, ECDH/HKDF link key and sealing, session authorisation, clip/redact, audit log, engine, conversation pictures (`image` op, `chat/pics.rs`), phone picture uploads (`upload` op, `upload.rs`, `upload_check.rs`), vectors copied from yMux-Server's `fixtures/`), Config model + TOML round-trip, PTY, OSC 7 (incl. `CwdChange` respelling dedupe), shell detect, macOS shell integration, updater, sysmonitor, git log/branch/worktree porcelain (non-ASCII + cross-source path comparison, real-git round-trip), filesystem + text-file commands (`fsx`, `fsops`, `textfile`: EOL/BOM round-trip), command guards (`ipc_guard`), resumable agent sessions (`agent_sessions.rs`, `agent_scan_disk.rs`: resume-argv building, selector stripping, transcript disk scan), agent registry (`agents.rs`), process-tree agent scan (`agent_scan.rs`), Claude Code http-hook settings merge + `y` migration (`agent_hooks.rs`), hook receiver auth/parsing/port choice + live listener (`hook_http.rs`) |
 | ytheme | 7 | Theme TOML round-trip, hex parsing, defaults |
 | ypath | 9 | NFC folding, drive/UNC/verbatim/WSL case rules, POSIX case sensitivity, backslash as a POSIX filename character |
-| _frontend_ | 2574 (189 files) | vitest: remote server page side (`src/remote/`, `RemoteSection`, `logicalLines`), layout tree, pane tabs, agent tree model, file dock (`cwdFollow`, `dockModel`), files pane models, editor models (EOL, close guard, drafts, keymap, headless CM6), git pane models (graph lanes, keys), bottom-anchored prompt, IME, pane status, workspace reorder, drop paths, viewport sync, scrollback, platform shortcut mapping, Settings shortcut list vs. main.ts's keydown handler (`shortcutList.test.ts`) |
+| _frontend_ | 2626 (200 files) | vitest: remote server page side (`src/remote/`, `RemoteSection`, `logicalLines`), layout tree, pane tabs, agent tree model, file dock (`cwdFollow`, `dockModel`), files pane models, editor models (EOL, close guard, drafts, keymap, headless CM6), git pane models (graph lanes, keys), bottom-anchored prompt, IME, pane status, workspace reorder, drop paths, viewport sync, scrollback, platform shortcut mapping, Settings shortcut list vs. main.ts's keydown handler (`shortcutList.test.ts`) |
 
 The 8 Windows-only `pty::osc7::tests` failures noted in earlier versions of
 this section no longer occur: the Windows run is clean.

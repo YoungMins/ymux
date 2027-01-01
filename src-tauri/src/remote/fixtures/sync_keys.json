@@ -1,0 +1,12 @@
+{
+  "read_0_hex": "f9747aea0f9e818c29f8fa61c6f51e34db3b05b960899cfde9cd41775cf1f276",
+  "read_1_hex": "7251df95e27ee72ae250a9269115399ba2582b9ccc0d7ad605caab4736cd8123",
+  "sk": "U1NTU1NTU1NTU1NTU1NTUw",
+  "sk_hex": "53535353535353535353535353535353",
+  "space": "43e9212edf885b689ede8d0619e37867",
+  "sync_code": "AD9N-6MTK-AD9N-6MTK-AD9N-6MTK-AFBS",
+  "sync_code_plain": "AD9N6MTKAD9N6MTKAD9N6MTKAFBS",
+  "vk": "BPuwraTf0VTnf7fBUSKwgjzyOCX669u2MtiYOb9qdkQM2a1JSgPFG9LwZ9fy8YlhLMtKoaq98caknx54rVlihKo",
+  "what": "HKDF-SHA256(salt = \"ymux-sync-v1\", ikm = SK, info), 32 bytes",
+  "write_0_hex": "ae1160f175b71cc314ebb31dcb70a235279ade122ce92d20edd5bad2ffd6199c"
+}

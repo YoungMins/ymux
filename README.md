@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-2.9.5-7fdbca?style=flat-square" alt="version 2.9.5" />
+  <img src="https://img.shields.io/badge/version-2.10.0-7fdbca?style=flat-square" alt="version 2.10.0" />
 </p>
 
 <p align="center">
@@ -139,6 +139,7 @@ xattr -dr com.apple.quarantine /Applications/ymux.app
   are typed at the cursor. Nothing runs until you press Enter.
 - **Per-pane settings (⚙)**: set a custom background color and HotKey buttons
   (single- or multi-line commands on labelled buttons above the terminal).
+  Shared hotkeys appear on every panel and, with an agent running, are sent to it as a message.
 - **Chat view (experimental, off by default)**: a panel running Claude Code,
   Codex or Antigravity can be shown as a chat (Settings -> Chat view). The agent
   keeps running in the same terminal; only the view changes. Right-click any
@@ -550,6 +551,14 @@ agents and answer them from your phone. ymux connects out to a relay you run
 yourself, [yMux-Server](https://github.com/YoungMins/yMux-Server); your phone
 opens that server's web app, which you can add to the home screen.
 
+**Sync between PCs.** In the same place, your shared hotkeys and memos can be
+kept the same on all your PCs. The server stores them encrypted and cannot read
+them; another PC joins with the sync code. Phones paired with a PC that may send
+prompts get them too, and a hotkey such a phone adds or changes does not run
+until you accept it on a PC. Display settings (appearance, bell
+notifications, bottom prompt, canvas, default layout, chat colors) follow too,
+unless you switch that off; font size and language stay per PC.
+
 **Set it up**
 
 1. Deploy yMux-Server with Docker (default port 11020, behind your own HTTPS
@@ -569,7 +578,7 @@ busy). It can also start a conversation between linked agents (an opening
 prompt, prompt level) and stop one (answer level); a pane that has links is
 marked in the list. This needs an up-to-date web app (the buttons are hidden
 by an older one). It gets a notification when an agent is waiting or has
-finished.
+finished. It can also show the computer's CPU, RAM, GPU, disk and network load.
 There is no remote command for raw keys, new panes or files; the one thing it
 can open is the manager agent, described next.
 
@@ -646,10 +655,10 @@ Two limits: the server serves the phone's web app, so host it yourself, on a
 machine you trust, and keep it updated; and scan a pairing QR only from your
 own screen, never one you received in a message or on a web page.
 
-### Side panel: Files and Usage
+### Side panel: Files, Memos, Usage and Manager
 
 One panel on the right, shared by all workspaces. Icons at the top switch
-between two views, and each keeps its state while hidden. The open state, view
+between four views, and each keeps its state while hidden. The open state, view
 and width persist; drag the left edge to resize.
 
 - **Files**: toggle with `Ctrl+Shift+E`. Follows the active pane's working
@@ -663,6 +672,9 @@ and width persist; drag the left edge to resize.
   file's folder (so relative CSS, scripts and images work), and saving the
   source reloads the page. The page cannot call ymux's own commands, and the
   server refuses a drive root or your home folder itself.
+- **Memos**: sticky notes shared by every workspace, saved as you type; a
+  deleted one can be undone from the notice. Open it from its tab or the command
+  palette.
 - **Usage**: switch to it with the panel's usage icon (the toolbar's side-panel
   button reopens the last view) or open it from the command palette. It shows:
   - local token counts for Claude Code, Codex and Antigravity, read from their session logs,

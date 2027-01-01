@@ -22,6 +22,7 @@ import {
 } from "../remote/remoteModel";
 import type { RemoteDevice, RemoteStatus } from "../types";
 import { askConfirm } from "../ui/Dialog";
+import { renderSyncBlock } from "./SyncBlock";
 
 const STATUS_POLL_MS = 5000;
 
@@ -121,6 +122,7 @@ export function renderRemoteSection(host: HTMLElement): () => void {
   conn.appendChild(versionEl);
   conn.appendChild(noticeEl);
   host.appendChild(conn);
+  const disposeSync = renderSyncBlock(host);
 
   // ── Notifications ───────────────────────────────────────────────────
   const notifyBlock = el("div", "act-block");
@@ -471,5 +473,6 @@ export function renderRemoteSection(host: HTMLElement): () => void {
     window.clearInterval(timer);
     stopClock();
     unlisten?.();
+    disposeSync();
   };
 }

@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 use tauri::ipc::Request;
 use tauri::{AppHandle, Emitter, Manager, State, Webview};
 use tungstenite::stream::MaybeTlsStream;
@@ -123,6 +123,9 @@ trait Host: Send + Sync {
         sub: Option<&str>,
         big: bool,
     ) -> Option<Value>;
+    /// The `system` reply data: the computer's latest load reading, or
+    /// `{"ready":false}` when there is no recent one.
+    fn system(&self) -> Value;
     /// Drop every decoded picture kept for `image` (sharing was switched off).
     fn forget_pictures(&self) {}
     /// The `image` reply data: one part of one picture of the pane's current
@@ -139,6 +142,18 @@ trait Host: Send + Sync {
     fn take_work(&self) -> u64 {
         0
     }
+    // Library sync (rule 23) rides the same connection; the link only passes
+    // it through, with no lock of its own held.
+    /// The server said `ready`.
+    fn sync_ready(&self, _link: crate::sync::control::Link) {}
+    /// Any text frame that followed; `sync/` takes its own.
+    fn sync_text(&self, _text: &str) {}
+    /// Frames to send, after the link's own.
+    fn sync_step(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// The connection ended.
+    fn sync_down(&self) {}
     /// How long a saved picture is kept (the app's paste-image retention).
     fn paste_retention(&self) -> Duration {
         Duration::from_secs(24 * 3600)
@@ -213,6 +228,10 @@ impl Host for TauriHost {
     }
 
     fn drop_devices(&self, ids: &[String]) {
+        // Only a flag: the caller holds the device-set lock.
+        if let Some(sync) = self.app.try_state::<crate::sync::runtime::SyncRuntime>() {
+            sync.devices_stale();
+        }
         let state = self.app.state::<AppState>();
         state
             .config
@@ -223,6 +242,10 @@ impl Host for TauriHost {
     }
 
     fn reset_identity(&self, new_desktop_id: &str) -> bool {
+        // Only a flag: the caller holds the device-set lock.
+        if let Some(sync) = self.app.try_state::<crate::sync::runtime::SyncRuntime>() {
+            sync.devices_stale();
+        }
         let state = self.app.state::<AppState>();
         state.config.update(|c| {
             c.remote.desktop_id = new_desktop_id.to_string();
@@ -238,6 +261,31 @@ impl Host for TauriHost {
             .config
             .update(|c| c.remote.desktop_id = id.to_string());
         let _ = state.config.flush();
+    }
+
+    fn system(&self) -> Value {
+        let Some((s, at_ms)) = crate::sysmonitor::latest() else {
+            return json!({"ready": false});
+        };
+        let gpus: Vec<Value> = s
+            .gpus
+            .iter()
+            .map(|g| json!({"name": g.name, "used": g.usage}))
+            .collect();
+        let disks: Vec<Value> = s
+            .disks
+            .iter()
+            .map(|d| json!({"name": d.name, "used_gb": d.used_gb, "total_gb": d.total_gb}))
+            .collect();
+        json!({
+            "ready": true,
+            "at_ms": at_ms,
+            "cpu": s.cpu_usage,
+            "ram": {"used_mb": s.ram_used_mb, "total_mb": s.ram_total_mb},
+            "gpus": gpus,
+            "disks": disks,
+            "net": {"up": s.net.upload_bytes_sec, "down": s.net.download_bytes_sec},
+        })
     }
 
     fn forget_pictures(&self) {
@@ -284,6 +332,31 @@ impl Host for TauriHost {
         self.work.fetch_add(work, Ordering::Relaxed);
         self.keep_path(l, cached);
         out
+    }
+
+    fn sync_ready(&self, link: crate::sync::control::Link) {
+        if let Some(sync) = self.app.try_state::<crate::sync::runtime::SyncRuntime>() {
+            sync.connected(link);
+        }
+    }
+
+    fn sync_text(&self, text: &str) {
+        if let Some(sync) = self.app.try_state::<crate::sync::runtime::SyncRuntime>() {
+            sync.frame(text);
+        }
+    }
+
+    fn sync_step(&self) -> Vec<String> {
+        self.app
+            .try_state::<crate::sync::runtime::SyncRuntime>()
+            .map(|sync| sync.poll())
+            .unwrap_or_default()
+    }
+
+    fn sync_down(&self) {
+        if let Some(sync) = self.app.try_state::<crate::sync::runtime::SyncRuntime>() {
+            sync.disconnected();
+        }
     }
 
     fn take_work(&self) -> u64 {
@@ -526,6 +599,11 @@ impl Shared {
                         Some(data) => self.with_engine(|e| e.chat_reply(id, &data, now_ms())),
                         None => self.with_engine(|e| e.chat_failed(id, now_ms())),
                     };
+                    answered = true;
+                }
+                Out::System { id } => {
+                    let data = self.host.system();
+                    self.with_engine(|e| e.system_reply(id, &data, now_ms()));
                     answered = true;
                 }
                 Out::Image {
@@ -981,6 +1059,9 @@ impl Shared {
                 Ok(Message::Text(t)) => {
                     last_rx = now_ms();
                     self.with_engine(|e| e.on_text(t.as_str(), now_ms()));
+                    if end.was_ready {
+                        self.host.sync_text(t.as_str());
+                    }
                 }
                 Ok(Message::Ping(_) | Message::Pong(_)) => last_rx = now_ms(),
                 Ok(Message::Close(_)) => {
@@ -1012,10 +1093,24 @@ impl Shared {
                     if ready {
                         end.was_ready = true;
                         self.set_link("online", "");
+                        if let Some(link) = self.with_engine(|e| e.sync_link()).flatten() {
+                            self.host.sync_ready(link);
+                        }
                     }
                 }
                 Err(code) => {
                     end.code = code;
+                    break;
+                }
+            }
+            if end.was_ready {
+                if let Err(e) = self
+                    .host
+                    .sync_step()
+                    .into_iter()
+                    .try_for_each(|f| ws.send(Message::text(f)))
+                {
+                    end.code = ws_error_code(&e).into();
                     break;
                 }
             }
@@ -1028,6 +1123,7 @@ impl Shared {
         let _ = ws.flush();
         self.with_engine(|e| e.on_disconnect(now_ms()));
         self.pump();
+        self.host.sync_down();
         end
     }
 }
@@ -1138,6 +1234,8 @@ pub fn start(app: &AppHandle, standdown: bool) {
         .unwrap_or_else(|| Arc::new(SecretStore::new(&dir)));
     let dev = std::env::var(DEV_ENV).ok();
     let allowed = connection_allowed(cfg!(debug_assertions), dev.as_deref(), standdown);
+    // Before the worker: it hands sync the connection, on the same store.
+    crate::sync::runtime::start(app, secrets.clone(), allowed);
     let shared = Shared::new(
         Arc::new(TauriHost {
             app: app.clone(),
@@ -1401,6 +1499,9 @@ pub fn remote_configure(
     if server_changed && !server_url.trim().is_empty() {
         sh.set_link("connecting", "server_changed");
     }
+    if server_changed {
+        devices_changed(&webview);
+    }
     sh.changed();
     Ok(status_of(sh))
 }
@@ -1557,6 +1658,7 @@ pub fn remote_pair_decide(
             .pair_decide(&device_id, approve, &cap, &check, now_ms(), &mut persist)
             .map_err(|code| cfg_err(format!("pairing: {code}")))
     })?;
+    devices_changed(&webview);
     sh.changed();
     let (result, tries_left) = match outcome {
         PairOutcome::Approved(_) => {
@@ -1600,6 +1702,7 @@ pub fn remote_device_set_cap(
         });
         Ok(())
     })?;
+    devices_changed(&webview);
     sh.changed();
     Ok(status_of(sh))
 }
@@ -1629,8 +1732,17 @@ pub fn remote_device_remove(
         });
         Ok(())
     })?;
+    devices_changed(&webview);
     sh.changed();
     Ok(status_of(sh))
+}
+
+/// Library sync gives phones that may send prompts its read keys, and takes
+/// them away: tell it. Call after the device set's lock is released.
+fn devices_changed(webview: &Webview) {
+    if let Some(sync) = webview.try_state::<crate::sync::runtime::SyncRuntime>() {
+        sync.devices_changed();
+    }
 }
 
 /// The page's answer to a `remote://request`. `data` is the protocol's reply
@@ -1670,6 +1782,8 @@ pub fn remote_publish_panes(
 
 #[cfg(test)]
 mod e2e;
+#[cfg(test)]
+mod sync_live;
 
 #[cfg(test)]
 mod tests {

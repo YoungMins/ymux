@@ -507,175 +507,85 @@ AGENT QUẢN LÝ Hãy để một agent AI vận hành yMux thay bạn. Khởi �
 ĐIỀU KHIỂN TỪ XA Máy chủ từ xa (mặc định tắt): xem và điều khiển các agent từ điện thoại qua relay yMux-Server do chính bạn đặt trên tên miền HTTPS của mình. Từ trình duyệt trên điện thoại (có thể cài như ứng dụng web), bạn xem được mọi agent và trạng thái của chúng, đọc màn hình của một agent, trả lời menu và câu hỏi cấp quyền, dừng agent và gửi prompt. Với Claude Code, Codex và Antigravity CLI, điện thoại hiển thị cuộc trò chuyện dạng chat, có bảng và khối mã được định dạng; một công tắc đưa về chế độ xem màn hình cũ, và có thể tắt trong Cài đặt. Hình ảnh trong cuộc trò chuyện cũng có thể hiện trên điện thoại (mặc định tắt, bật trong Cài đặt), và điện thoại liệt kê các ngăn theo nhóm không gian làm việc. Mỗi điện thoại có một trong ba mức truy cập: chỉ xem, xem và trả lời, hoặc xem, trả lời và gửi prompt. Chỉ máy tính này mới cho phép từng lệnh. Nội dung giữa điện thoại và máy tính được mã hóa đầu cuối, nên relay không đọc được.
 
 yMux miễn phí và mã nguồn mở: https://github.com/YoungMins/ymux"
-ReleaseNotes,3,Text,,"What's new in 2.9.5
-• A chat message sent while the agent is working now goes straight to it instead of waiting in yMux.
-• The chat view shows which account a panel uses, as the terminal does.
-• The manager says when it is waiting for your answer, and recipe roles get their instructions automatically.
-• AI token usage now includes Antigravity, and each account shows only the tools signed in to it.
-• Linked agents can now message each other on their own. Draw a link between two agent panels and yMux teaches both how; the link's round limit still applies.
-• Start a chat from any terminal: right-click > Show as chat, then pick Claude, GPT (Codex) or Antigravity. Turn the chat view on in Settings > Chat view (experimental).
-• Choose the model and drag a slider for reasoning effort, right in the chat. The current model is always shown.
-• See an agent's subagents and open their conversations.
-• Type / for command hints; /resume and /autocompact open a card to choose from.
-• New look: text, commands, tables and changed files are easy to tell apart, with adjustable colors and a softer light theme.
-• The phone app (with your own yMux-Server) now has each account's usage limits, the model list, subagents, command hints and plans too.
-• Fixed: some questions and plan approvals did not show their choices in the chat, and some Codex chats stayed empty.
-• Security updates, and safer delivery of messages between linked agents.","2.9.5의 새로운 기능
-• 에이전트가 일하는 중에 채팅에서 보낸 메시지가 yMux에서 기다리지 않고 바로 전달됩니다.
-• 채팅 화면에도 터미널처럼 패널이 사용하는 계정이 표시됩니다.
-• 매니저가 답을 기다릴 때 알려 주고, 레시피의 역할별 지시가 자동으로 전달됩니다.
-• AI 토큰 사용량에 Antigravity가 추가되었고, 계정마다 로그인된 도구만 표시됩니다.
-• 연결된 에이전트끼리 스스로 메시지를 주고받을 수 있습니다. 두 에이전트 패널을 연결하면 yMux가 양쪽에 방법을 알려 주며, 링크의 왕복 제한은 그대로 적용됩니다.
-• 어느 터미널에서나 오른쪽 클릭 > 채팅으로 보기에서 Claude, GPT(Codex), Antigravity를 골라 채팅을 시작할 수 있습니다. 채팅 화면(실험 기능)은 설정 > 채팅 화면에서 켭니다.
-• 채팅에서 바로 모델을 고르고 슬라이더로 추론 강도를 바꿀 수 있습니다. 현재 모델이 항상 표시됩니다.
-• 에이전트의 서브에이전트 목록을 보고 그 대화를 열 수 있습니다.
-• /를 입력하면 명령어 힌트가 나오고, /resume과 /autocompact는 고를 수 있는 카드를 엽니다.
-• 새 디자인: 글, 명령어, 표, 변경된 파일이 쉽게 구분되고, 색을 조정할 수 있으며, 라이트 테마가 더 편안해졌습니다.
-• 폰 앱(직접 운영하는 yMux-Server 필요)에서도 계정별 사용 한도, 모델 선택, 서브에이전트, 명령어 힌트, 계획을 볼 수 있습니다.
-• 일부 질문과 계획 승인에서 선택지가 나오지 않거나 Codex 채팅이 비어 있던 문제를 고쳤습니다.
-• 보안 업데이트를 적용하고, 연결된 에이전트 사이의 메시지 전달을 더 안전하게 했습니다.","2.9.5 の新機能
-• エージェントの作業中にチャットで送ったメッセージが、yMux で待たずにすぐ届くようになりました。
-• チャット画面でも、ターミナルと同じようにパネルが使うアカウントを表示します。
-• マネージャーが回答を待っているときに知らせ、レシピの役割ごとの指示を自動で送ります。
-• AIトークン使用量に Antigravity を追加し、アカウントごとにサインイン済みのツールだけを表示します。
-• リンクしたエージェント同士が自分からメッセージを送り合えるようになりました。2つのエージェントパネルをつなぐと yMux が両方に方法を伝えます。リンクの往復回数の上限はそのまま適用されます。
-• どのターミナルからでも、右クリック > チャットで表示 で Claude、GPT（Codex）、Antigravity を選んでチャットを始められます。チャット表示（試験的）は設定 > チャット表示でオンにします。
-• チャット内でモデルを選び、スライダーで推論の強さを変えられます。現在のモデルは常に表示されます。
-• エージェントのサブエージェントを一覧し、その会話を開けます。
-• / を入力するとコマンドのヒントが表示され、/resume と /autocompact は選択用のカードを開きます。
-• 新しいデザイン: 文章、コマンド、表、変更ファイルが見分けやすくなり、色の調整と、より目にやさしいライトテーマに対応しました。
-• スマートフォンアプリ（自分の yMux-Server が必要）でも、アカウントごとの使用上限、モデルの選択、サブエージェント、コマンドのヒント、計画を利用できます。
-• 一部の質問や計画の承認で選択肢が表示されない問題と、一部の Codex チャットが空のままになる問題を修正しました。
-• セキュリティ更新を適用し、リンクしたエージェント間のメッセージ配信をより安全にしました。","2.9.5 新增内容
-• 智能体工作时发送的聊天消息现在会直接送达，不再在 yMux 中等待。
-• 聊天视图现在也像终端一样显示面板所用的账号。
-• 管理器等待你回答时会提示，配方中各角色的指示会自动发送。
-• AI 令牌用量现已包含 Antigravity，每个账号只显示已登录的工具。
-• 已链接的智能体现在可以自行互发消息。在两个智能体面板之间连线后，yMux 会告诉双方如何使用；链接的轮次上限仍然有效。
-• 在任意终端中右键 > 以聊天方式显示，选择 Claude、GPT（Codex）或 Antigravity 即可开始聊天。聊天视图（实验性）在“设置 > 聊天视图”中开启。
-• 直接在聊天中选择模型，并用滑块调整推理强度。当前模型始终显示。
-• 查看智能体的子智能体，并打开它们的对话。
-• 输入 / 时会显示命令提示；/resume 和 /autocompact 会打开可供选择的卡片。
-• 全新外观：文字、命令、表格和已更改的文件更易区分，颜色可调整，浅色主题更柔和。
-• 手机应用（需要自己的 yMux-Server）现在也支持各账号的用量限额、模型列表、子智能体、命令提示和计划。
-• 修复了部分提问和计划批准在聊天中不显示选项、部分 Codex 聊天一直为空的问题。
-• 安全更新，并让已链接智能体之间的消息传递更安全。","2.9.5 में नया क्या है
-• एजेंट के काम करते समय भेजा गया चैट संदेश अब yMux में रुके बिना सीधे उसे मिलता है।
-• चैट दृश्य में भी टर्मिनल की तरह पैनल का खाता दिखता है।
-• मैनेजर आपके उत्तर की प्रतीक्षा में हो तो बताता है, और रेसिपी की भूमिकाओं को उनके निर्देश अपने आप मिलते हैं।
-• AI टोकन उपयोग में अब Antigravity भी है, और हर खाते में केवल साइन इन किए गए टूल दिखते हैं।
-• जुड़े हुए एजेंट अब खुद एक-दूसरे को संदेश भेज सकते हैं। दो एजेंट पैनल जोड़ें और yMux दोनों को तरीका बता देता है; लिंक की राउंड सीमा लागू रहती है।
-• किसी भी टर्मिनल से चैट शुरू करें: राइट-क्लिक > चैट के रूप में दिखाएँ, फिर Claude, GPT (Codex) या Antigravity चुनें। चैट दृश्य (प्रायोगिक) को सेटिंग्स > चैट दृश्य में चालू करें।
-• चैट में ही मॉडल चुनें और स्लाइडर से तर्क का स्तर बदलें। मौजूदा मॉडल हमेशा दिखता है।
-• एजेंट के सब-एजेंट देखें और उनकी बातचीत खोलें।
-• / टाइप करने पर कमांड के संकेत दिखते हैं; /resume और /autocompact चुनने के लिए कार्ड खोलते हैं।
-• नया रूप: टेक्स्ट, कमांड, टेबल और बदली गई फ़ाइलें आसानी से अलग दिखती हैं, रंग बदले जा सकते हैं और लाइट थीम ज़्यादा आरामदायक है।
-• फ़ोन ऐप (आपके अपने yMux-Server के साथ) में भी अब हर खाते की उपयोग सीमा, मॉडल सूची, सब-एजेंट, कमांड के संकेत और योजनाएँ हैं।
-• ठीक किया गया: कुछ सवालों और योजना की मंज़ूरी के विकल्प चैट में नहीं दिखते थे, और कुछ Codex चैट खाली रहती थीं।
-• सुरक्षा अपडेट, और जुड़े हुए एजेंटों के बीच संदेश पहुँचाना अधिक सुरक्षित।","Novedades de la 2.9.5
-• Los mensajes del chat llegan al agente al momento, aunque esté trabajando.
-• La vista de chat muestra la cuenta que usa el panel, igual que el terminal.
-• El gestor avisa cuando espera tu respuesta y envía sus instrucciones a los roles de una receta.
-• El uso de tokens de IA ahora incluye Antigravity, y cada cuenta muestra solo las herramientas con sesión iniciada.
-• Los agentes enlazados ya pueden enviarse mensajes por su cuenta. Une dos paneles de agentes y yMux explica a ambos cómo hacerlo; el límite de rondas del enlace sigue vigente.
-• Inicia un chat desde cualquier terminal: clic derecho > Ver como chat y elige Claude, GPT (Codex) o Antigravity. Activa la vista de chat (experimental) en Ajustes > Vista de chat.
-• Elige el modelo y ajusta el esfuerzo de razonamiento con un deslizador en el chat. El modelo actual siempre está visible.
-• Consulta los subagentes de un agente y abre sus conversaciones.
-• Al escribir / hay sugerencias; /resume y /autocompact abren una tarjeta.
-• Nuevo aspecto: texto, comandos, tablas y archivos modificados se distinguen mejor, con colores ajustables y un tema claro más suave.
-• La app del teléfono (con tu propio yMux-Server) también tiene límites por cuenta, lista de modelos, subagentes, sugerencias de comandos y planes.
-• Corregido: faltaban opciones en algunas preguntas y planes, y algunos chats de Codex quedaban vacíos.
-• Actualizaciones de seguridad y entrega más segura de mensajes entre agentes enlazados.","Nouveautés de la version 2.9.5
-• Vos messages de chat partent aussitôt, même si l'agent travaille.
-• Le gestionnaire signale quand il attend votre réponse, et chaque rôle d'une recette reçoit ses instructions.
-• L'utilisation des jetons IA inclut maintenant Antigravity, et chaque compte n'affiche que les outils connectés.
-• Les agents liés peuvent maintenant s'écrire d'eux-mêmes. Reliez deux panneaux d'agents et yMux explique aux deux comment faire ; la limite de tours du lien s'applique toujours.
-• Lancez une discussion depuis n'importe quel terminal : clic droit > Afficher en discussion, puis choisissez Claude, GPT (Codex) ou Antigravity. La vue discussion (expérimentale) s'active dans Paramètres > Vue discussion.
-• Choisissez le modèle et l'effort de raisonnement dans la discussion. Le modèle actuel reste affiché.
-• Consultez les sous-agents d'un agent et ouvrez leurs conversations.
-• Tapez / pour des suggestions ; /resume et /autocompact ouvrent une carte.
-• Nouvelle apparence : texte, commandes, tableaux et fichiers modifiés se distinguent facilement, avec des couleurs réglables et un thème clair plus doux.
-• L'application téléphone (avec votre propre yMux-Server) propose aussi limites par compte, liste des modèles, sous-agents, suggestions de commandes et plans.
-• Corrigé : choix absents pour certaines questions et plans, discussions Codex restées vides.
-• Mises à jour de sécurité et envoi plus sûr des messages entre agents liés.","الجديد في الإصدار 2.9.5
-• تصل رسائل الدردشة إلى الوكيل مباشرة حتى أثناء عمله، دون انتظار في yMux.
-• يعرض عرض الدردشة الحساب الذي تستخدمه اللوحة، كما في الطرفية.
-• ينبّهك المدير عندما ينتظر إجابتك، وتتلقى أدوار الوصفة تعليماتها تلقائيًا.
-• يشمل استخدام رموز الذكاء الاصطناعي الآن Antigravity، ويعرض كل حساب الأدوات المسجّل دخولها فقط.
-• يمكن للوكلاء المرتبطين الآن تبادل الرسائل من تلقاء أنفسهم. اربط لوحتي وكيلين وسيشرح yMux الطريقة لكليهما، ويبقى حد جولات الرابط ساريًا.
-• ابدأ محادثة من أي طرفية: انقر بالزر الأيمن > عرض كمحادثة، ثم اختر Claude أو GPT (Codex) أو Antigravity. فعّل عرض المحادثة (تجريبي) من الإعدادات > عرض المحادثة.
-• اختر النموذج واضبط جهد الاستدلال بشريط تمرير داخل المحادثة. يظهر النموذج الحالي دائمًا.
-• اعرض الوكلاء الفرعيين للوكيل وافتح محادثاتهم.
-• تظهر تلميحات الأوامر عند كتابة /، ويفتح ‎/resume و‎/autocompact بطاقة للاختيار.
-• مظهر جديد: يسهل التمييز بين النص والأوامر والجداول والملفات المتغيرة، مع ألوان قابلة للتعديل وسمة فاتحة أكثر راحة.
-• يتضمن تطبيق الهاتف (مع خادم yMux-Server الخاص بك) الآن أيضًا حدود استخدام كل حساب وقائمة النماذج والوكلاء الفرعيين وتلميحات الأوامر والخطط.
-• تم الإصلاح: كانت خيارات بعض الأسئلة والموافقة على الخطط لا تظهر في المحادثة، وكانت بعض محادثات Codex تبقى فارغة.
-• تحديثات أمنية وتسليم أكثر أمانًا للرسائل بين الوكلاء المرتبطين.","Novidades da versão 2.9.5
-• As mensagens do chat chegam ao agente na hora, mesmo enquanto ele trabalha.
-• A visualização de chat mostra a conta usada pelo painel, como no terminal.
-• O gerente avisa quando espera sua resposta, e os papéis de uma receita recebem suas instruções.
-• O uso de tokens de IA agora inclui o Antigravity, e cada conta mostra só as ferramentas com login feito.
-• Agentes vinculados agora podem trocar mensagens por conta própria. Ligue dois painéis de agentes e o yMux ensina os dois; o limite de rodadas do link continua valendo.
-• Inicie um chat em qualquer terminal: clique com o botão direito > Mostrar como chat e escolha Claude, GPT (Codex) ou Antigravity. Ative a visualização de chat (experimental) em Configurações > Visualização de chat.
-• Escolha o modelo e ajuste o esforço de raciocínio com um controle deslizante no chat. O modelo atual fica sempre visível.
-• Veja os subagentes de um agente e abra as conversas deles.
-• Digite / para ver dicas; /resume e /autocompact abrem um cartão.
-• Novo visual: texto, comandos, tabelas e arquivos alterados ficam fáceis de distinguir, com cores ajustáveis e um tema claro mais suave.
-• O app do telefone (com seu próprio yMux-Server) também tem limites por conta, lista de modelos, subagentes, dicas de comandos e planos.
-• Corrigido: faltavam opções em algumas perguntas e planos, e alguns chats do Codex ficavam vazios.
-• Atualizações de segurança e entrega mais segura de mensagens entre agentes vinculados.","Что нового в версии 2.9.5
-• Сообщения из чата сразу передаются агенту, даже если он работает.
-• В режиме чата, как и в терминале, показан аккаунт панели.
-• Менеджер сообщает, когда ждёт вашего ответа, а роли рецепта получают инструкции автоматически.
-• В расходе токенов ИИ теперь есть Antigravity, а для каждого аккаунта показаны только инструменты с выполненным входом.
-• Связанные агенты теперь могут сами писать друг другу. Соедините две панели с агентами, и yMux объяснит обоим, как это делать; лимит раундов связи по-прежнему действует.
-• Начните чат из любого терминала: правый щелчок > «Показать как чат», затем выберите Claude, GPT (Codex) или Antigravity. Вид чата (экспериментальный) включается в разделе «Настройки > Вид чата».
-• Выбирайте модель и меняйте глубину рассуждений ползунком прямо в чате. Текущая модель всегда видна.
-• Просматривайте субагентов агента и открывайте их диалоги.
-• При вводе / появляются подсказки; /resume и /autocompact открывают карточку выбора.
-• Новый вид: текст, команды, таблицы и изменённые файлы легко различить, цвета можно настроить, а светлая тема стала мягче.
-• В приложении для телефона (с вашим yMux-Server) теперь тоже есть лимиты по аккаунтам, список моделей, субагенты, подсказки команд и планы.
-• Исправлено: в чате не показывались варианты для некоторых вопросов и планов, а некоторые чаты Codex оставались пустыми.
-• Обновления безопасности и более надёжная доставка сообщений между связанными агентами.","2.9.5 sürümündeki yenilikler
-• Sohbet mesajları, aracı çalışırken bile beklemeden ona iletilir.
-• Sohbet görünümü, terminaldeki gibi panelin kullandığı hesabı gösterir.
-• Yönetici yanıtınızı beklediğinde haber verir ve tarifteki roller talimatlarını otomatik alır.
-• Yapay zekâ token kullanımı artık Antigravity'yi de içeriyor ve her hesapta yalnızca oturum açılmış araçlar görünüyor.
-• Bağlı ajanlar artık kendiliğinden birbirine mesaj gönderebilir. İki ajan panelini bağlayın, yMux ikisine de nasıl yapılacağını öğretir; bağlantının tur sınırı geçerliliğini korur.
-• Herhangi bir terminalden sohbet başlatın: sağ tıklayın > Sohbet olarak göster, ardından Claude, GPT (Codex) veya Antigravity seçin. Sohbet görünümünü (deneysel) Ayarlar > Sohbet görünümü bölümünden açın.
-• Modeli seçin ve akıl yürütme düzeyini doğrudan sohbette kaydırıcıyla ayarlayın. Geçerli model her zaman görünür.
-• Bir ajanın alt ajanlarını görün ve konuşmalarını açın.
-• / yazınca ipuçları görünür; /resume ve /autocompact seçim kartı açar.
-• Yeni görünüm: metin, komutlar, tablolar ve değişen dosyalar kolayca ayırt edilir; renkler ayarlanabilir, açık tema daha yumuşaktır.
-• Telefon uygulamasında da (kendi yMux-Server'ınızla) artık hesap başına kullanım limitleri, model listesi, alt ajanlar, komut ipuçları ve planlar var.
-• Düzeltildi: bazı soru ve planların seçenekleri görünmüyordu, bazı Codex sohbetleri boş kalıyordu.
-• Güvenlik güncellemeleri ve bağlı ajanlar arasında daha güvenli mesaj iletimi.","Neu in Version 2.9.5
-• Chatnachrichten erreichen den Agenten sofort.
-• Die Chatansicht zeigt wie das Terminal, welches Konto ein Panel verwendet.
-• Der Manager meldet, wenn er auf Ihre Antwort wartet, und Rollen eines Rezepts erhalten ihre Anweisungen.
-• Die KI-Token-Nutzung umfasst jetzt auch Antigravity, und jedes Konto zeigt nur die angemeldeten Tools.
-• Verknüpfte Agenten können sich jetzt selbstständig Nachrichten schicken. Verbinde zwei Agenten-Panels, und yMux erklärt beiden, wie es geht; das Rundenlimit der Verknüpfung gilt weiterhin.
-• Starten Sie einen Chat aus jedem Terminal: Rechtsklick > Als Chat anzeigen, dann Claude, GPT (Codex) oder Antigravity wählen. Die Chat-Ansicht (experimentell) aktivieren Sie unter Einstellungen > Chat-Ansicht.
-• Wählen Sie das Modell und stellen Sie den Denkaufwand im Chat ein. Das aktuelle Modell ist immer sichtbar.
-• Sehen Sie die Subagenten eines Agenten und öffnen Sie deren Unterhaltungen.
-• / zeigt Befehlshinweise; /resume und /autocompact öffnen eine Karte.
-• Neues Aussehen: Text, Befehle, Tabellen und geänderte Dateien sind leicht zu unterscheiden, mit anpassbaren Farben und einem sanfteren hellen Design.
-• Die Telefon-App (mit Ihrem eigenen yMux-Server) bietet auch Kontolimits, Modellliste, Subagenten, Befehlshinweise und Pläne.
-• Behoben: Bei einigen Fragen und Plänen fehlte die Auswahl, manche Codex-Chats blieben leer.
-• Sicherheitsupdates und sicherere Zustellung von Nachrichten zwischen verknüpften Agenten.","Có gì mới trong 2.9.5
-• Tin nhắn trong chat được gửi thẳng tới tác nhân, kể cả khi nó đang làm việc.
-• Chế độ xem trò chuyện hiển thị tài khoản mà bảng đang dùng, giống như terminal.
-• Trình quản lý báo khi đang chờ bạn trả lời, và các vai trò trong công thức tự động nhận chỉ dẫn.
-• Mức dùng token AI nay có cả Antigravity, và mỗi tài khoản chỉ hiển thị các công cụ đã đăng nhập.
-• Các tác nhân được liên kết giờ có thể tự nhắn tin cho nhau. Nối hai bảng tác nhân và yMux sẽ hướng dẫn cả hai; giới hạn số vòng của liên kết vẫn được áp dụng.
-• Bắt đầu trò chuyện từ bất kỳ terminal nào: nhấp chuột phải > Hiển thị dạng trò chuyện, rồi chọn Claude, GPT (Codex) hoặc Antigravity. Bật chế độ trò chuyện (thử nghiệm) trong Cài đặt > Chế độ trò chuyện.
-• Chọn mô hình và kéo thanh trượt để đổi mức suy luận ngay trong cuộc trò chuyện. Mô hình hiện tại luôn hiển thị.
-• Xem các tác nhân phụ của một tác nhân và mở cuộc trò chuyện của chúng.
-• Gõ / để xem gợi ý lệnh; /resume và /autocompact mở thẻ để chọn.
-• Giao diện mới: văn bản, lệnh, bảng và tệp đã thay đổi dễ phân biệt hơn, có thể chỉnh màu và chủ đề sáng dịu hơn.
-• Ứng dụng điện thoại (với yMux-Server của riêng bạn) nay cũng có hạn mức của từng tài khoản, danh sách mô hình, tác nhân phụ, gợi ý lệnh và kế hoạch.
-• Đã sửa: một số câu hỏi và kế hoạch không hiện lựa chọn, một số chat Codex bị trống.
-• Cập nhật bảo mật và gửi tin nhắn giữa các tác nhân được liên kết an toàn hơn."
+ReleaseNotes,3,Text,,"What's new in 2.10.0
+• Hotkeys and memos for the whole app: save a prompt or command once and use it in every panel, and keep memos that are not tied to a workspace. Panel hotkeys and workspace memos stay as they are.
+• Sync: the same hotkeys, memos and display settings on all your PCs, and hotkeys and memos on your phone. It uses your own yMux-Server (0.22.0 or later), and the server cannot read the contents.
+• A hotkey changed on a phone does not run until you accept it on a PC.
+• The phone shows your PC's CPU, memory, GPU, disks and network speed.
+• The status bar now shows real GPU usage, for each graphics card.
+• Fixed: files dropped from another window could go to the first panel instead of the one you dropped them on.","2.10.0의 새로운 기능
+• 앱 전체에서 쓰는 핫키와 메모: 프롬프트나 명령을 한 번 저장해 모든 패널에서 쓰고, 워크스페이스와 상관없는 메모도 남길 수 있습니다. 기존 패널 핫키와 워크스페이스 메모는 그대로입니다.
+• 동기화: 여러 PC에서 같은 핫키, 메모, 화면 설정을 쓰고, 폰에서도 핫키와 메모를 보고 고칠 수 있습니다. 직접 운영하는 yMux-Server(0.22.0 이상)를 거치며, 서버는 내용을 읽을 수 없습니다.
+• 폰에서 바꾼 핫키는 PC에서 승인하기 전까지 실행되지 않습니다.
+• 폰에서 PC의 CPU, 메모리, GPU, 디스크, 네트워크 속도를 볼 수 있습니다.
+• 하단 상태 표시줄에 그래픽카드별 실제 GPU 사용률이 나옵니다.
+• 다른 창에서 끌어온 파일이 놓은 패널이 아니라 첫 번째 패널에 들어갈 수 있던 문제를 고쳤습니다.","2.10.0 の新機能
+• アプリ全体で使えるホットキーとメモ: プロンプトやコマンドを一度保存すれば、どのパネルでも使えます。ワークスペースに属さないメモも残せます。パネルのホットキーとワークスペースのメモはそのままです。
+• 同期: 複数の PC で同じホットキー、メモ、表示設定を使え、スマートフォンでもホットキーとメモを見て編集できます。自分で運用する yMux-Server (0.22.0 以降) を使い、サーバーは内容を読めません。
+• スマートフォンで変更したホットキーは、PC で承認するまで実行されません。
+• スマートフォンで PC の CPU、メモリ、GPU、ディスク、通信速度を確認できます。
+• ステータスバーに、グラフィックカードごとの実際の GPU 使用率が表示されます。
+• 修正: 別のウィンドウからドロップしたファイルが、ドロップ先ではなく最初のパネルに入ることがある問題。","2.10.0 新功能
+• 全应用通用的快捷命令和备忘录：提示词或命令只需保存一次，即可在所有面板中使用；也可以保存不属于任何工作区的备忘录。原有的面板快捷命令和工作区备忘录保持不变。
+• 同步：在多台电脑上使用相同的快捷命令、备忘录和显示设置，在手机上也能查看和编辑快捷命令与备忘录。通过您自己的 yMux-Server（0.22.0 或更高版本）进行，服务器无法读取内容。
+• 在手机上修改的快捷命令，在电脑上确认之前不会运行。
+• 手机可显示电脑的 CPU、内存、GPU、磁盘和网络速度。
+• 状态栏现在显示每块显卡的实际 GPU 使用率。
+• 修复：从其他窗口拖入的文件可能进入第一个面板，而不是放下文件的面板。","2.10.0 में नया क्या है
+• पूरे ऐप के लिए हॉटकी और मेमो: प्रॉम्प्ट या कमांड एक बार सहेजें और हर पैनल में इस्तेमाल करें; ऐसे मेमो भी रखें जो किसी वर्कस्पेस से नहीं जुड़े। पैनल की हॉटकी और वर्कस्पेस के मेमो पहले जैसे ही रहते हैं।
+• सिंक: आपके सभी PC पर एक जैसी हॉटकी, मेमो और डिस्प्ले सेटिंग, और फ़ोन पर हॉटकी व मेमो। यह आपके अपने yMux-Server (0.22.0 या नया) से चलता है, और सर्वर सामग्री नहीं पढ़ सकता।
+• फ़ोन पर बदली गई हॉटकी तब तक नहीं चलती जब तक आप उसे PC पर स्वीकार न करें।
+• फ़ोन पर PC का CPU, मेमोरी, GPU, डिस्क और नेटवर्क स्पीड दिखती है।
+• स्टेटस बार अब हर ग्राफ़िक्स कार्ड का असली GPU उपयोग दिखाता है।
+• ठीक किया गया: दूसरी विंडो से छोड़ी गई फ़ाइलें सही पैनल के बजाय पहले पैनल में जा सकती थीं।","Novedades de la versión 2.10.0
+• Atajos y notas para toda la aplicación: guarda un prompt o comando una vez y úsalo en todos los paneles, y guarda notas que no dependen de un espacio de trabajo. Los atajos de panel y las notas de cada espacio siguen igual.
+• Sincronización: los mismos atajos, notas y ajustes de pantalla en todos tus PC, y los atajos y notas también en el teléfono. Usa tu propio yMux-Server (0.22.0 o posterior), que no puede leer el contenido.
+• Un atajo cambiado en el teléfono no se ejecuta hasta que lo aceptes en un PC.
+• El teléfono muestra la CPU, la memoria, la GPU, los discos y la velocidad de red del PC.
+• La barra de estado muestra ahora el uso real de la GPU de cada tarjeta gráfica.
+• Corregido: los archivos soltados desde otra ventana podían ir al primer panel en lugar del elegido.","Nouveautés de la version 2.10.0
+• Raccourcis et mémos pour toute l'application : enregistrez une fois un prompt ou une commande et utilisez-le dans tous les panneaux, et gardez des mémos qui ne dépendent d'aucun espace de travail. Les raccourcis de panneau et les mémos d'espace restent inchangés.
+• Synchronisation : les mêmes raccourcis, mémos et réglages d'affichage sur tous vos PC, et les raccourcis et mémos sur le téléphone. Elle passe par votre propre yMux-Server (0.22.0 ou ultérieur), qui ne peut pas lire le contenu.
+• Un raccourci modifié sur un téléphone ne s'exécute pas avant votre accord sur un PC.
+• Le téléphone affiche le processeur, la mémoire, le GPU, les disques et le débit réseau du PC.
+• La barre d'état affiche désormais l'utilisation réelle de chaque carte graphique.
+• Corrigé : des fichiers déposés depuis une autre fenêtre pouvaient aller dans le premier panneau au lieu du panneau visé.","الجديد في الإصدار 2.10.0
+• اختصارات ومذكرات للتطبيق كله: احفظ موجّهًا أو أمرًا مرة واحدة واستخدمه في كل اللوحات، واحتفظ بمذكرات لا ترتبط بمساحة عمل. تبقى اختصارات اللوحات ومذكرات مساحات العمل كما هي.
+• المزامنة: الاختصارات والمذكرات وإعدادات العرض نفسها على كل أجهزتك، والاختصارات والمذكرات على هاتفك أيضًا. تعمل عبر خادم yMux-Server الخاص بك (0.22.0 أو أحدث)، ولا يستطيع الخادم قراءة المحتوى.
+• الاختصار الذي يُغيَّر من الهاتف لا يعمل حتى توافق عليه على الحاسوب.
+• يعرض الهاتف المعالج والذاكرة ومعالج الرسومات والأقراص وسرعة الشبكة في حاسوبك.
+• يعرض شريط الحالة الآن الاستخدام الفعلي لكل بطاقة رسومات.
+• إصلاح: كان يمكن أن تذهب الملفات المُفلتة من نافذة أخرى إلى اللوحة الأولى بدل اللوحة المقصودة.","Novidades da versão 2.10.0
+• Atalhos e notas para todo o aplicativo: salve um prompt ou comando uma vez e use-o em todos os painéis, e guarde notas que não pertencem a um espaço de trabalho. Os atalhos de painel e as notas dos espaços continuam iguais.
+• Sincronização: os mesmos atalhos, notas e ajustes de exibição em todos os seus PCs, e os atalhos e notas também no celular. Ela usa o seu próprio yMux-Server (0.22.0 ou posterior), que não consegue ler o conteúdo.
+• Um atalho alterado no celular só é executado depois que você o aceita em um PC.
+• O celular mostra CPU, memória, GPU, discos e velocidade de rede do PC.
+• A barra de status agora mostra o uso real da GPU de cada placa de vídeo.
+• Corrigido: arquivos soltos de outra janela podiam ir para o primeiro painel em vez do painel escolhido.","Что нового в версии 2.10.0
+• Горячие кнопки и заметки для всего приложения: сохраните промпт или команду один раз и используйте в любой панели, а также ведите заметки, не привязанные к рабочему пространству. Кнопки панелей и заметки пространств остаются как были.
+• Синхронизация: одинаковые кнопки, заметки и настройки отображения на всех ваших ПК, а кнопки и заметки ещё и на телефоне. Она работает через ваш собственный yMux-Server (0.22.0 или новее), который не может прочитать содержимое.
+• Кнопка, изменённая на телефоне, не сработает, пока вы не примете её на ПК.
+• Телефон показывает загрузку процессора, памяти, видеокарты, дисков и скорость сети ПК.
+• Строка состояния теперь показывает реальную загрузку каждой видеокарты.
+• Исправлено: файлы, перетащенные из другого окна, могли попасть в первую панель, а не в выбранную.","2.10.0 sürümündeki yenilikler
+• Tüm uygulama için kısayollar ve notlar: bir istemi veya komutu bir kez kaydedip her panelde kullanın, bir çalışma alanına bağlı olmayan notlar tutun. Panel kısayolları ve çalışma alanı notları olduğu gibi kalır.
+• Eşitleme: tüm bilgisayarlarınızda aynı kısayollar, notlar ve görünüm ayarları; kısayollar ve notlar telefonunuzda da. Kendi yMux-Server'ınızı (0.22.0 veya üstü) kullanır ve sunucu içeriği okuyamaz.
+• Telefonda değiştirilen bir kısayol, siz bilgisayarda onaylayana kadar çalışmaz.
+• Telefon, bilgisayarınızın işlemci, bellek, GPU, disk ve ağ hızını gösterir.
+• Durum çubuğu artık her ekran kartının gerçek GPU kullanımını gösterir.
+• Düzeltildi: başka bir pencereden bırakılan dosyalar, bıraktığınız panel yerine ilk panele gidebiliyordu.","Neu in Version 2.10.0
+• Schnelltasten und Notizen für die ganze App: Speichern Sie einen Prompt oder Befehl einmal und nutzen Sie ihn in jedem Panel, und führen Sie Notizen, die zu keinem Arbeitsbereich gehören. Panel-Schnelltasten und Arbeitsbereichsnotizen bleiben unverändert.
+• Synchronisierung: dieselben Schnelltasten, Notizen und Anzeigeeinstellungen auf allen Ihren PCs, Schnelltasten und Notizen auch auf dem Handy. Sie läuft über Ihren eigenen yMux-Server (ab 0.22.0), der die Inhalte nicht lesen kann.
+• Eine auf dem Handy geänderte Schnelltaste wird erst ausgeführt, wenn Sie sie am PC annehmen.
+• Das Handy zeigt CPU, Arbeitsspeicher, GPU, Laufwerke und Netzwerkgeschwindigkeit des PCs.
+• Die Statusleiste zeigt jetzt die tatsächliche GPU-Auslastung jeder Grafikkarte.
+• Behoben: Aus einem anderen Fenster abgelegte Dateien konnten im ersten statt im gewählten Panel landen.","Có gì mới trong 2.10.0
+• Phím nhanh và ghi chú cho toàn ứng dụng: lưu một prompt hoặc lệnh một lần rồi dùng ở mọi bảng, và giữ những ghi chú không thuộc không gian làm việc nào. Phím nhanh của bảng và ghi chú của không gian làm việc vẫn như cũ.
+• Đồng bộ: cùng phím nhanh, ghi chú và cài đặt hiển thị trên mọi PC của bạn, và phím nhanh cùng ghi chú trên điện thoại. Tính năng này dùng yMux-Server của riêng bạn (0.22.0 trở lên) và máy chủ không đọc được nội dung.
+• Phím nhanh được sửa trên điện thoại sẽ không chạy cho đến khi bạn chấp nhận trên PC.
+• Điện thoại hiển thị CPU, bộ nhớ, GPU, ổ đĩa và tốc độ mạng của PC.
+• Thanh trạng thái nay hiển thị mức dùng GPU thực tế của từng card đồ họa.
+• Đã sửa: tệp thả từ cửa sổ khác có thể vào bảng đầu tiên thay vì bảng bạn đã chọn."
 Title,4,Text,,yMux,yMux,yMux,yMux,yMux,yMux,yMux,yMux,yMux,yMux,yMux,yMux,yMux
 ShortTitle,5,Text,,,,,,,,,,,,,,
 SortTitle,6,Text,,,,,,,,,,,,,,

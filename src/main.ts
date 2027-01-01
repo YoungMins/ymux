@@ -31,10 +31,12 @@ import { isFanoutCompareOpen, mountFanoutCompare } from "./fanout/FanoutCompare"
 import { askText } from "./ui/Dialog";
 import { hasMod, isWorkspaceSwitch } from "./platform";
 import { isModalOverlayOpen } from "./ui/modalOpen";
-import { mountSidePanel, toggleFileDock } from "./sidepanel/SidePanel";
-import { runQuitGuard } from "./tray/quitGuard";
+import { flushMemos, mountSidePanel, toggleFileDock } from "./sidepanel/SidePanel";
+import { startLibrary } from "./library/store";
+import { bounded, runQuitGuard } from "./tray/quitGuard";
 import { flushAllScrollback } from "./terminal/scrollbackRegistry";
 import { applyAppearance } from "./appearance/appearance";
+import { startSettingsSync } from "./settings/syncSettings";
 
 startIpcFallbackWatch();
 
@@ -77,6 +79,10 @@ async function main(): Promise<void> {
   stage.appendChild(host);
   const bannerStack = mountBannerStack(stage);
 
+  // Shared hotkeys and memos, before the panels are built so a bar is at its
+  // height when a terminal is first measured. A slow load does not hold boot.
+  await bounded(startLibrary().catch((e) => console.warn("library load failed:", e)), 1000);
+
   const manager = new WorkspaceManager(host, bootstrap.config, bootstrap.shells);
   if (typeof ResizeObserver !== "undefined") {
     new ResizeObserver(() => manager.setBannerHeight(bannerStack.offsetHeight)).observe(bannerStack);
@@ -90,6 +96,7 @@ async function main(): Promise<void> {
   mountWorkspacePanel(panelEl, manager);
 
   await manager.start();
+  startSettingsSync(manager);
   mountEmptyStates(manager);
   mountFirstRunCard(manager);
   mountSidePanel(body, manager);
@@ -413,7 +420,7 @@ async function main(): Promise<void> {
         flushDrafts: () => manager.flushDrafts(),
         flushLayout: () => {
           manager.flushNotes();
-          return manager.flush().then(() => {});
+          return Promise.all([flushMemos(), manager.flush()]).then(() => {});
         },
         flushScrollback: () => flushAllScrollback(),
       });
@@ -479,6 +486,7 @@ async function main(): Promise<void> {
     // Drafts still in their 2 s debounce go to disk now (fire and forget:
     // an unload cannot wait), so a reload or teardown loses no edit.
     manager.flushNotes();
+    void flushMemos();
     void manager.flushDrafts().catch(() => {});
     void manager.flush();
   });

@@ -30,6 +30,11 @@ export function clipNoteText(text: string): string {
   return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
 }
 
+/** Memo text as the library keeps it (`clean_text` in library.rs). */
+export function cleanMemoText(text: string): string {
+  return clipNoteText(text.replace(/\r\n/g, "\n").replace(/[^\P{Cc}\n\t]/gu, ""));
+}
+
 const TITLE_MAX = 40;
 
 /** The first non-blank line, trimmed and shortened; `fallback` when there is none. */

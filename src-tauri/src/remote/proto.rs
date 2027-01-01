@@ -157,6 +157,8 @@ pub enum Op {
     StartAgent,
     /// Each account's usage limits, answered by the page.
     Usage,
+    /// The computer's load, answered by the desktop.
+    System,
 }
 
 impl Op {
@@ -181,6 +183,7 @@ impl Op {
             "commands" => Some(Op::Commands),
             "start_agent" => Some(Op::StartAgent),
             "usage" => Some(Op::Usage),
+            "system" => Some(Op::System),
             _ => None,
         }
     }
@@ -206,15 +209,21 @@ impl Op {
             Op::Commands => "commands",
             Op::StartAgent => "start_agent",
             Op::Usage => "usage",
+            Op::System => "system",
         }
     }
 
     /// The lowest capability that may run this op.
     pub fn needs(self) -> Cap {
         match self {
-            Op::List | Op::Peek | Op::Chat | Op::Image | Op::Models | Op::Subagents | Op::Usage => {
-                Cap::View
-            }
+            Op::List
+            | Op::Peek
+            | Op::Chat
+            | Op::Image
+            | Op::Models
+            | Op::Subagents
+            | Op::Usage
+            | Op::System => Cap::View,
             Op::Answer | Op::Form | Op::Interrupt | Op::Link | Op::Manager => Cap::Respond,
             Op::Upload
             | Op::File
@@ -289,6 +298,9 @@ pub enum ServerFrame {
         /// for it); only a string passing [`is_version`] is kept.
         #[serde(default)]
         server: Value,
+        /// `1` when the server supports sync (section 9); any JSON accepted.
+        #[serde(default)]
+        sync: Value,
     },
     #[serde(rename = "error")]
     Error {
@@ -474,6 +486,8 @@ pub enum Request {
     },
     /// No pane: it is about the accounts.
     Usage,
+    /// No pane: it is about the computer.
+    System,
 }
 
 /// Which of the two a [`Request::SetModel`] changes.
@@ -603,6 +617,7 @@ impl Request {
             Request::Commands { .. } => Op::Commands,
             Request::StartAgent { .. } => Op::StartAgent,
             Request::Usage => Op::Usage,
+            Request::System => Op::System,
         }
     }
 
@@ -612,7 +627,8 @@ impl Request {
             | Request::Upload { .. }
             | Request::File { .. }
             | Request::Manager { .. }
-            | Request::Usage => "",
+            | Request::Usage
+            | Request::System => "",
             Request::Peek { pane, .. }
             | Request::Chat { pane, .. }
             | Request::Image { pane, .. }
@@ -723,6 +739,8 @@ impl Request {
                 json!({"id": id, "op": "start_agent", "pane": pane, "agent": agent})
             }
             Request::Usage => json!({"id": id, "op": "usage"}),
+            // Never sent to the page (the desktop answers it itself).
+            Request::System => json!({"id": id, "op": "system"}),
         }
     }
 }
@@ -1175,6 +1193,10 @@ pub fn parse_request(cmd: &Value) -> Result<Request, Code> {
         Op::Usage => {
             only(obj, &[])?;
             Ok(Request::Usage)
+        }
+        Op::System => {
+            only(obj, &[])?;
+            Ok(Request::System)
         }
         Op::Commands => {
             only(obj, &["pane", "lang"])?;
@@ -2291,6 +2313,17 @@ mod tests {
         ] {
             bad(&good[5], "sub", sub);
         }
+    }
+
+    #[test]
+    fn system_takes_no_field_not_even_a_pane() {
+        let r = parse_request(&json!({"op":"system"})).unwrap();
+        assert_eq!((r.op(), r.pane(), r.needs()), (Op::System, "", Cap::View));
+        assert_eq!(Op::parse(Op::System.as_str()), Some(Op::System));
+        assert_eq!(
+            parse_request(&json!({"op":"system","pane":"p"})),
+            Err(Code::BadRequest)
+        );
     }
 
     #[test]

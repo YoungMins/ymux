@@ -9,6 +9,11 @@ import { setAutoContinue } from "../autocontinue/control";
 import type { Uuid } from "../types";
 import { resolvedAppearance } from "../appearance/appearance";
 import { defaultTerminalBg } from "../appearance/palette";
+import { describeError } from "../ipc/bridge";
+import { diffHotkeys, type SharedRow } from "../library/hotkeyDiff";
+import { sameHotkey } from "../library/hotkeys";
+import { reviewHotkey } from "../library/askDialog";
+import { libraryReadOnly, putItem, removeItem, reorderHotkeys, sharedHotkeys } from "../library/store";
 
 export function openHotKeyManager(
   initial: HotKeyDef[],
@@ -20,6 +25,14 @@ export function openHotKeyManager(
 ): void {
   let draft: HotKeyDef[] = initial.map((h) => ({ ...h }));
   let closed = false;
+  let saving = false;
+  // The shared list as the dialog opened, kept up to date with what this save
+  // has already written so a retry does not repeat or lose anything.
+  let opened = sharedHotkeys();
+  /// The shared rows that stand for a question still open.
+  const asked = new Set<Uuid>(opened.filter((i) => i.ask).map((i) => i.id));
+  const readOnly = libraryReadOnly();
+  const shared: SharedRow[] = opened.map((i) => ({ id: i.id, label: i.label, command: i.text, batch: i.batch }));
   // The colour a pane has when the user chose none (follows the appearance).
   const defaultBg = defaultTerminalBg(resolvedAppearance());
   pushPopup();
@@ -175,19 +188,52 @@ export function openHotKeyManager(
   list.className = "hotkey-modal__list";
   modal.appendChild(list);
 
-  const footer = document.createElement("div");
-  footer.className = "hotkey-modal__footer";
-  modal.appendChild(footer);
+  function addButton(onClick: () => void): HTMLButtonElement {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "hotkey-modal__btn";
+    b.textContent = t("hotkey.add");
+    b.addEventListener("click", onClick);
+    return b;
+  }
 
-  const addBtn = document.createElement("button");
-  addBtn.type = "button";
-  addBtn.className = "hotkey-modal__btn";
-  addBtn.textContent = t("hotkey.add");
-  addBtn.addEventListener("click", () => {
+  const addBtn = addButton(() => {
     draft.push({ label: "", command: "", batch: false });
     renderList();
   });
-  footer.appendChild(addBtn);
+  addBtn.classList.add("hotkey-modal__add");
+  modal.appendChild(addBtn);
+
+  // ── Shared HotKey Section ──
+  const sharedTitle = document.createElement("h2");
+  sharedTitle.textContent = t("hotkeyLib.shared");
+  modal.appendChild(sharedTitle);
+  if (readOnly) {
+    const note = document.createElement("p");
+    note.className = "hotkey-modal__hint";
+    note.textContent = t("hotkeyLib.readOnly");
+    modal.appendChild(note);
+  }
+  const sharedList = document.createElement("div");
+  sharedList.className = "hotkey-modal__list hotkey-modal__list--shared";
+  modal.appendChild(sharedList);
+  const sharedAdd = addButton(() => {
+    shared.push({ id: crypto.randomUUID(), label: "", command: "", batch: false });
+    renderShared();
+  });
+  sharedAdd.classList.add("hotkey-modal__add");
+  sharedAdd.disabled = readOnly;
+  modal.appendChild(sharedAdd);
+
+  const error = document.createElement("p");
+  error.className = "hotkey-modal__error";
+  error.setAttribute("role", "alert");
+  error.hidden = true;
+  modal.appendChild(error);
+
+  const footer = document.createElement("div");
+  footer.className = "hotkey-modal__footer";
+  modal.appendChild(footer);
 
   const spacer = document.createElement("div");
   spacer.style.flex = "1";
@@ -204,17 +250,7 @@ export function openHotKeyManager(
   saveBtn.type = "button";
   saveBtn.className = "hotkey-modal__btn hotkey-modal__btn--primary";
   saveBtn.textContent = t("hotkey.save");
-  saveBtn.addEventListener("click", () => {
-    const cleaned = draft
-      .map((h) => ({
-        label: h.label.trim(),
-        command: h.command,
-        batch: !!h.batch,
-      }))
-      .filter((h) => h.command.trim().length > 0);
-    onCommit(cleaned);
-    close();
-  });
+  saveBtn.addEventListener("click", () => void save());
   footer.appendChild(saveBtn);
 
   backdrop.appendChild(modal);
@@ -232,8 +268,55 @@ export function openHotKeyManager(
   };
   window.addEventListener("keydown", onKey);
 
+  async function save(): Promise<void> {
+    if (saving) return;
+    const cleaned = draft
+      .map((h) => ({
+        label: h.label.trim(),
+        command: h.command,
+        batch: !!h.batch,
+      }))
+      .filter((h) => h.command.trim().length > 0);
+    reloadAnswered();
+    const ops = readOnly ? { remove: [], put: [], reorder: null } : diffHotkeys(opened, shared);
+    if (ops.remove.length > 0 || ops.put.length > 0 || ops.reorder) {
+      setSaving(true);
+      error.hidden = true;
+      try {
+        // Removals first: they make room under the backend's limit.
+        for (const id of ops.remove) {
+          await removeItem(id);
+          opened = opened.filter((i) => i.id !== id);
+        }
+        for (const item of ops.put) {
+          await putItem(item);
+          const next = { ...item, updated_ms: 0 };
+          opened = opened.some((i) => i.id === item.id)
+            ? opened.map((i) => (i.id === item.id ? next : i))
+            : [...opened, next];
+        }
+        if (ops.reorder) await reorderHotkeys(ops.reorder);
+      } catch (e) {
+        error.textContent = `${t("hotkeyLib.saveFailed")} ${describeError(e)}`;
+        error.hidden = false;
+        setSaving(false);
+        return;
+      }
+      setSaving(false);
+    }
+    // After the shared list: a row moved there must not vanish from both.
+    onCommit(cleaned);
+    close();
+  }
+
+  function setSaving(on: boolean): void {
+    saving = on;
+    saveBtn.disabled = cancelBtn.disabled = on;
+    modal.classList.toggle("hotkey-modal--saving", on);
+  }
+
   function close(): void {
-    if (closed) return;
+    if (closed || saving) return;
     closed = true;
     popPopup();
     window.removeEventListener("keydown", onKey);
@@ -242,20 +325,113 @@ export function openHotKeyManager(
   }
 
   function renderList(): void {
-    while (list.firstChild) list.removeChild(list.firstChild);
-    if (draft.length === 0) {
-      const empty = document.createElement("p");
-      empty.className = "hotkey-modal__empty";
-      empty.textContent = t("hotkey.empty");
-      list.appendChild(empty);
-      return;
-    }
-    draft.forEach((def, idx) => {
-      list.appendChild(renderRow(def, idx));
+    fill(list, draft, renderList, (def) => {
+      if (readOnly) return null;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "hotkey-modal__row-btn hotkey-modal__row-btn--text";
+      b.textContent = b.title = t("hotkeyLib.share");
+      b.addEventListener("click", () => {
+        draft.splice(draft.indexOf(def), 1);
+        // The same hotkey moved from several panels is one shared hotkey.
+        if (!shared.some((s) => !asking(s.id) && sameHotkey(s, def))) {
+          shared.push({ id: crypto.randomUUID(), label: def.label, command: def.command, batch: !!def.batch });
+        }
+        renderList();
+        renderShared();
+      });
+      return b;
     });
   }
 
-  function renderRow(def: HotKeyDef, idx: number): HTMLElement {
+  function asking(id: Uuid): boolean {
+    return sharedHotkeys().some((i) => i.id === id && !!i.ask);
+  }
+
+  /// A hotkey a phone wrote is not edited in a two-line field: it is answered
+  /// in the dialog that shows all of it.
+  function askRow(def: SharedRow): HTMLElement {
+    const row = document.createElement("div");
+    row.className = "hotkey-modal__row hotkey-modal__row--ask";
+    const name = document.createElement("span");
+    name.className = "hotkey-modal__ask-name";
+    name.textContent = `${def.label || def.command.slice(0, 16)} · ${t("hotkeyAsk.waiting")}`;
+    const review = document.createElement("button");
+    review.type = "button";
+    review.className = "hotkey-modal__row-btn hotkey-modal__row-btn--text";
+    review.textContent = t("hotkeyAsk.review");
+    review.addEventListener("click", () => void answer(def.id));
+    const del = rowBtn("close", t("hotkey.delete"), () => {
+      shared.splice(shared.indexOf(def), 1);
+      renderShared();
+    });
+    row.append(name, review, del);
+    return row;
+  }
+
+  async function answer(id: Uuid): Promise<void> {
+    await reviewHotkey(id);
+    if (!closed && !asking(id)) renderShared();
+  }
+
+  /// A row shown as a question holds the phone's text. Once it is answered,
+  /// here or on another PC, it is read again before it can be edited or saved.
+  function reloadAnswered(): void {
+    for (const id of [...asked]) {
+      if (asking(id)) continue;
+      asked.delete(id);
+      const now = sharedHotkeys().find((i) => i.id === id);
+      const at = shared.findIndex((s) => s.id === id);
+      if (now) {
+        opened = opened.map((i) => (i.id === id ? now : i));
+        if (at >= 0) shared[at] = { id, label: now.label, command: now.text, batch: now.batch };
+      } else {
+        opened = opened.filter((i) => i.id !== id);
+        if (at >= 0) shared.splice(at, 1);
+      }
+    }
+  }
+
+  function renderShared(): void {
+    reloadAnswered();
+    fill(sharedList, shared, renderShared);
+    for (const [i, def] of shared.entries()) {
+      if (!asking(def.id)) continue;
+      asked.add(def.id);
+      sharedList.children[i].replaceWith(askRow(def));
+    }
+    if (!readOnly) return;
+    sharedList
+      .querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement>("input, textarea, button")
+      .forEach((el) => (el.disabled = true));
+  }
+
+  function fill<T extends HotKeyDef>(
+    into: HTMLElement,
+    rows: T[],
+    again: () => void,
+    extra?: (def: T) => HTMLButtonElement | null,
+  ): void {
+    while (into.firstChild) into.removeChild(into.firstChild);
+    if (rows.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "hotkey-modal__empty";
+      empty.textContent = t("hotkey.empty");
+      into.appendChild(empty);
+      return;
+    }
+    rows.forEach((def, idx) => {
+      into.appendChild(renderRow(rows, def, idx, again, extra?.(def) ?? null));
+    });
+  }
+
+  function renderRow<T extends HotKeyDef>(
+    rows: T[],
+    def: T,
+    idx: number,
+    again: () => void,
+    extra: HTMLButtonElement | null,
+  ): HTMLElement {
     const row = document.createElement("div");
     row.className = "hotkey-modal__row";
 
@@ -265,7 +441,7 @@ export function openHotKeyManager(
     labelInput.value = def.label;
     labelInput.className = "hotkey-modal__label-input";
     labelInput.addEventListener("input", () => {
-      draft[idx].label = labelInput.value;
+      def.label = labelInput.value;
     });
 
     const cmdInput = document.createElement("textarea");
@@ -274,7 +450,7 @@ export function openHotKeyManager(
     cmdInput.rows = 2;
     cmdInput.className = "hotkey-modal__cmd-input";
     cmdInput.addEventListener("input", () => {
-      draft[idx].command = cmdInput.value;
+      def.command = cmdInput.value;
     });
 
     const batchLabel = document.createElement("label");
@@ -283,7 +459,7 @@ export function openHotKeyManager(
     batchInput.type = "checkbox";
     batchInput.checked = !!def.batch;
     batchInput.addEventListener("change", () => {
-      draft[idx].batch = batchInput.checked;
+      def.batch = batchInput.checked;
     });
     batchLabel.appendChild(batchInput);
     batchLabel.appendChild(document.createTextNode(` ${t("hotkey.batch")}`));
@@ -293,18 +469,19 @@ export function openHotKeyManager(
 
     const upBtn = rowBtn("arrowUp", t("hotkey.moveUp"), () => {
       if (idx === 0) return;
-      [draft[idx - 1], draft[idx]] = [draft[idx], draft[idx - 1]];
-      renderList();
+      [rows[idx - 1], rows[idx]] = [rows[idx], rows[idx - 1]];
+      again();
     });
     const downBtn = rowBtn("arrowDown", t("hotkey.moveDown"), () => {
-      if (idx === draft.length - 1) return;
-      [draft[idx + 1], draft[idx]] = [draft[idx], draft[idx + 1]];
-      renderList();
+      if (idx === rows.length - 1) return;
+      [rows[idx + 1], rows[idx]] = [rows[idx], rows[idx + 1]];
+      again();
     });
     const delBtn = rowBtn("close", t("hotkey.delete"), () => {
-      draft.splice(idx, 1);
-      renderList();
+      rows.splice(idx, 1);
+      again();
     });
+    if (extra) controls.appendChild(extra);
     controls.appendChild(upBtn);
     controls.appendChild(downBtn);
     controls.appendChild(delBtn);
@@ -317,6 +494,7 @@ export function openHotKeyManager(
   }
 
   renderList();
+  renderShared();
 }
 
 function rowBtn(

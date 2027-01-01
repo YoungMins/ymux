@@ -1,0 +1,41 @@
+{
+  "aad": "ymux-sync-v1|item|43e9212edf885b689ede8d0619e37867|4f6b1c2d-9a8e-4b7c-8d5e-1f2a3b4c5d6e|1",
+  "body": "CQkJCQkJCQkJCQkJSl4gFjSOqlJm-J0_KAosZcNA7anYfCfpPk5mlVjuUbv06_cNNV-FKw1MEvPeCl0lyUQq5iF_05Gei20-uN0m5vkA3FnGQh-FuZN-i4F7FyTqwb-AtbXj7E28lYUmEQEIYgjXcakN6k_O8txm69P_xItSkl0IC4SO0WGcISPSHIRnlQ8S2QjRyzO8QBOSfwDdR8FyHhOE2YweyGffTDiD_aqQBoVTW5evnL6pxBZ1_X_j_enJLFuuS7cA0ySzuZY7wXMbKbDyRPYDZj6vzyFNBivBOeXNd4-Iqsf7E3E87j5wayqQzT3QbF0Hhl-cwjWHXAAOqq6V3PdBgkm8ToKT999uhaupskxP9Gnjdd4yeDf2HSKWnDjV3x7EHf2h-28rpxZEIvPFTAQ7f5WWJUXkEh8ecdmyqvm9JF9hbpiab-D8aCUtDXD0XqZgmkWxUiTnYBTU35Nw0g9Oh0xbI-4WYnyknf3GvxtJE9AHwdbL-PsjdUkh9iif1zanbPMXZe_aPlrQtUbujQOktZT_ArefIqwsDSubRoAySAIsZ10qdUll7Og23if-LDibpwl3Rd1bk_o",
+  "content_hash": "IEnaYoEJcYuBrPoOC4wURA",
+  "content_hash_input_hex": "040000006d656d6f06000000eba994ebaaa820000000ecb2ab20eca4842022ec9db8ec9aa9220aeb9198eca7b820eca48420f09f8e8901000000300600000079656c6c6f770100000030",
+  "e": 1,
+  "hash": "-JKPfzAWhFmW2vjMilTNHg",
+  "id": "4f6b1c2d-9a8e-4b7c-8d5e-1f2a3b4c5d6e",
+  "nonce_hex": "090909090909090909090909",
+  "payload": "{\"batch\":false,\"by\":\"0b9a7f0e-5c1d-4e55-9f7a-3d2c1b0a9e8d\",\"color\":\"yellow\",\"deleted\":false,\"id\":\"4f6b1c2d-9a8e-4b7c-8d5e-1f2a3b4c5d6e\",\"kind\":\"memo\",\"label\":\"메모\",\"pos\":0,\"pos_ms\":1731600000000,\"text\":\"첫 줄 \\\"인용\\\"\\n둘째 줄 🎉\",\"updated_ms\":1731600000000,\"v\":1}",
+  "plaintext": "{\"p\":\"{\\\"batch\\\":false,\\\"by\\\":\\\"0b9a7f0e-5c1d-4e55-9f7a-3d2c1b0a9e8d\\\",\\\"color\\\":\\\"yellow\\\",\\\"deleted\\\":false,\\\"id\\\":\\\"4f6b1c2d-9a8e-4b7c-8d5e-1f2a3b4c5d6e\\\",\\\"kind\\\":\\\"memo\\\",\\\"label\\\":\\\"메모\\\",\\\"pos\\\":0,\\\"pos_ms\\\":1731600000000,\\\"text\\\":\\\"첫 줄 \\\\\\\"인용\\\\\\\"\\\\n둘째 줄 🎉\\\",\\\"updated_ms\\\":1731600000000,\\\"v\\\":1}\",\"s\":\"we47Mi4C6nKOSNr_4aGRZcFfaZtSWtR72i9o4ex1q-UhWh9tHvsHI3zxg8jyWf7cuI_yihqMLcFvFdVcd3TUMg\"}",
+  "sig": "we47Mi4C6nKOSNr_4aGRZcFfaZtSWtR72i9o4ex1q-UhWh9tHvsHI3zxg8jyWf7cuI_yihqMLcFvFdVcd3TUMg",
+  "signed_string": "ymux-sync-v1|item|43e9212edf885b689ede8d0619e37867|4f6b1c2d-9a8e-4b7c-8d5e-1f2a3b4c5d6e|1|{\"batch\":false,\"by\":\"0b9a7f0e-5c1d-4e55-9f7a-3d2c1b0a9e8d\",\"color\":\"yellow\",\"deleted\":false,\"id\":\"4f6b1c2d-9a8e-4b7c-8d5e-1f2a3b4c5d6e\",\"kind\":\"memo\",\"label\":\"메모\",\"pos\":0,\"pos_ms\":1731600000000,\"text\":\"첫 줄 \\\"인용\\\"\\n둘째 줄 🎉\",\"updated_ms\":1731600000000,\"v\":1}",
+  "space": "43e9212edf885b689ede8d0619e37867",
+  "space_record": {
+    "aad": "ymux-sync-v1|item|43e9212edf885b689ede8d0619e37867|space|0",
+    "body": "DQ0NDQ0NDQ0NDQ0N_X5wEv7vkdEvI0mi-Ludh-ueFOgDEoL5kLkx7lPZC-Z7gwnZDpbzLepZ1ewCe1fz7Cj3TNCoPQPoy42ytZKFM0kgh1AXA6xUFZfcijNFYPnJBtq0svwKP_GLYInZAV9ZMVgYTiFk_Bu0ADqnUiHG8lV-npKvqsou4TvHd9HTO5xTApKvu_9ovSKVIrPE8KjcORXxY7SA1UaBDcOlEnNBxLjwAcNx343AVxAx2d_y0tQI4B41B1o4oj4AzjX7rwOCJgYXUwMPb0XkGGSHrSU8URwy1dGRWD5iopP6GbWK",
+    "e": 0,
+    "hash": "Rg8We9jSmRnNT0QJUIM2EQ",
+    "id": "space",
+    "nonce_hex": "0d0d0d0d0d0d0d0d0d0d0d0d",
+    "payload": "{\"by\":\"0b9a7f0e-5c1d-4e55-9f7a-3d2c1b0a9e8d\",\"epoch\":1,\"id\":\"space\",\"kind\":\"space\",\"v\":1}",
+    "plaintext": "{\"p\":\"{\\\"by\\\":\\\"0b9a7f0e-5c1d-4e55-9f7a-3d2c1b0a9e8d\\\",\\\"epoch\\\":1,\\\"id\\\":\\\"space\\\",\\\"kind\\\":\\\"space\\\",\\\"v\\\":1}\",\"s\":\"7nTlgO2pQrXbwetJsPiHtSyIOe7h_V_p4uLD5ruwFUjs9NUOm95MzPom_VLhvUR_DkK6TxCTX6XfPL_uTNPgsQ\"}",
+    "sig": "7nTlgO2pQrXbwetJsPiHtSyIOe7h_V_p4uLD5ruwFUjs9NUOm95MzPom_VLhvUR_DkK6TxCTX6XfPL_uTNPgsQ",
+    "signed_string": "ymux-sync-v1|item|43e9212edf885b689ede8d0619e37867|space|0|{\"by\":\"0b9a7f0e-5c1d-4e55-9f7a-3d2c1b0a9e8d\",\"epoch\":1,\"id\":\"space\",\"kind\":\"space\",\"v\":1}"
+  },
+  "tombstone": {
+    "aad": "ymux-sync-v1|item|43e9212edf885b689ede8d0619e37867|a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d|1",
+    "body": "CgoKCgoKCgoKCgoKpKLxiK2qcX5zEVJZhY_EvgaoqNkqP_KRr7DtQjf-IljVmDIqvBfjW5dOU2YWh0L8V3ksHQ0oXmT9cnMbFfpjgZrBnvd3sPMq5jEdC0Ti4zKM5eYu5Rzox7dMLklUqUzNVhfavLIx8bVyXpjmoxHd-kxXbumNs8NKqZkszt6Njz6roy40gizSGnniSPXNv1i1D1InZDpH-NUHdoOnAqCgfr0oVOWQ-eUophuaMXdmu6OwKeh97gLlWg-gHPEtbLvFgWbRShoEy1ggiHaRgd6f5Y6sdZnn5QVt3Xtu6ZlXlvwA6tcyaEtxZ17zVDhYc9GtOMupE_KeXyC6apPm_WdFPcoe8gTCMVJNKnyyvbBZ-K8EZwdwuKLZxlL9bOImWGcP1ybFs7rqrLYO90VPHzRWHfwOtC2voIj57jJfLelMSHYUko6LNW3CbjXivNk7Qgr95g_eFx0-O-TX5RCVTw70y2ycSuIxXzR0p6Jq7jbFSK19RnSyCmCXpIqxlZ0QDBOz73Om",
+    "content_hash": "g9fdHXW6xak-rVSKhxw3zg",
+    "content_hash_input_hex": "040000006d656d6f000000000000000001000000300600000079656c6c6f770100000031",
+    "e": 1,
+    "hash": "lDrcEpoc7_CvUV0zgDZkHg",
+    "id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+    "nonce_hex": "0a0a0a0a0a0a0a0a0a0a0a0a",
+    "payload": "{\"batch\":false,\"by\":\"0b9a7f0e-5c1d-4e55-9f7a-3d2c1b0a9e8d\",\"color\":\"yellow\",\"deleted\":true,\"id\":\"a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d\",\"kind\":\"memo\",\"label\":\"\",\"pos\":0,\"pos_ms\":1731600000000,\"text\":\"\",\"updated_ms\":1731600000000,\"v\":1}",
+    "plaintext": "{\"p\":\"{\\\"batch\\\":false,\\\"by\\\":\\\"0b9a7f0e-5c1d-4e55-9f7a-3d2c1b0a9e8d\\\",\\\"color\\\":\\\"yellow\\\",\\\"deleted\\\":true,\\\"id\\\":\\\"a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d\\\",\\\"kind\\\":\\\"memo\\\",\\\"label\\\":\\\"\\\",\\\"pos\\\":0,\\\"pos_ms\\\":1731600000000,\\\"text\\\":\\\"\\\",\\\"updated_ms\\\":1731600000000,\\\"v\\\":1}\",\"s\":\"Qf6dS5f0oCMunD7KLqVrOyAywn5qEyvnPHZFeH-B-R5jOTfK27kaGqiELaFfng1MGHTAAv4JGMd9Gr-mh_TxLA\"}",
+    "sig": "Qf6dS5f0oCMunD7KLqVrOyAywn5qEyvnPHZFeH-B-R5jOTfK27kaGqiELaFfng1MGHTAAv4JGMd9Gr-mh_TxLA",
+    "signed_string": "ymux-sync-v1|item|43e9212edf885b689ede8d0619e37867|a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d|1|{\"batch\":false,\"by\":\"0b9a7f0e-5c1d-4e55-9f7a-3d2c1b0a9e8d\",\"color\":\"yellow\",\"deleted\":true,\"id\":\"a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d\",\"kind\":\"memo\",\"label\":\"\",\"pos\":0,\"pos_ms\":1731600000000,\"text\":\"\",\"updated_ms\":1731600000000,\"v\":1}"
+  }
+}

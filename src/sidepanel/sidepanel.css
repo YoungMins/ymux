@@ -1,5 +1,5 @@
 /* Right-side panel (src/sidepanel/SidePanel.ts): activity switcher on top,
-   one view visible below. Both views stay mounted. */
+   one view visible below. All views stay mounted. */
 .side-panel {
   display: none;
   position: relative;
@@ -43,11 +43,14 @@
   height: 30px;
   padding: 0 var(--sp-1);
   border-bottom: 1px solid var(--border);
+  container-type: inline-size;
 }
 
 .side-panel__tablist {
   display: flex;
+  flex: 1 1 0;
   align-items: stretch;
+  min-width: 0;
 }
 
 .side-panel__tab,
@@ -81,6 +84,18 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Four labels do not fit a narrow panel: there only the open tab keeps its
+   label (the others still have a title and an accessible name). */
+@container (max-width: 420px) {
+  .side-panel__tab[aria-selected="false"] .side-panel__tab-label {
+    display: none;
+  }
+
+  .side-panel__tab[aria-selected="false"] {
+    flex: none;
+  }
 }
 
 .side-panel__tab:hover,

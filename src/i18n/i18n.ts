@@ -1,12 +1,14 @@
 import { tokenStrings } from "./tokenStrings";
 import { activityStrings } from "./activityStrings";
 import { remoteStrings } from "./remoteStrings";
+import { syncStrings } from "./syncStrings";
 import { quotaStrings } from "./quotaStrings";
 import { linkStrings } from "./linkStrings";
 import { appearanceStrings } from "./appearanceStrings";
 import { managerStrings } from "./managerStrings";
 import { canvasStrings } from "./canvasStrings";
 import { viewerStrings } from "./viewerStrings";
+import { hotkeyLibraryStrings } from "./hotkeyLibraryStrings";
 import { a11yStrings } from "./a11yStrings";
 import { iaStrings } from "./iaStrings";
 import { feedbackStrings } from "./feedbackStrings";
@@ -14,6 +16,7 @@ import { arrangeStrings } from "./arrangeStrings";
 import { onboardStrings } from "./onboardStrings";
 import { chatStrings } from "./chatStrings";
 import { chatSettingsStrings } from "./chatSettingsStrings";
+import { memoLibraryStrings } from "./memoLibraryStrings";
 export type Lang =
   | "en" | "ko" | "ja" | "zh" | "hi" | "es"
   | "fr" | "ar" | "pt" | "ru" | "tr" | "de" | "vi";
@@ -105,12 +108,14 @@ const strings: Translations = {
   ...tokenStrings,
   ...activityStrings,
   ...remoteStrings,
+  ...syncStrings,
   ...quotaStrings,
   ...linkStrings,
   ...appearanceStrings,
   ...managerStrings,
   ...canvasStrings,
   ...viewerStrings,
+  ...hotkeyLibraryStrings,
   ...a11yStrings,
   ...iaStrings,
   ...feedbackStrings,
@@ -118,6 +123,7 @@ const strings: Translations = {
   ...onboardStrings,
   ...chatStrings,
   ...chatSettingsStrings,
+  ...memoLibraryStrings,
   // ── Settings panel (gear icon) ─────────────────────────────────
   "settings.title": {
     en: "Settings", ko: "설정", ja: "設定",

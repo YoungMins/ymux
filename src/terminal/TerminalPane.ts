@@ -54,7 +54,7 @@ import { launchPlan } from "../workspace/autoResume";
 import { paintPaneTitle } from "../accounts/badge";
 import { iconSvg } from "../ui/icons";
 import { showToast } from "../ui/Toast";
-import type { ChatViewHandle } from "../chat/host";
+import type { ChatViewHandle, SendOutcome } from "../chat/host";
 import type { ResolvedPath } from "../types";
 import { isAccountPending, type AccountBadge } from "../accounts/accountModel";
 
@@ -72,6 +72,10 @@ export interface TerminalPaneOptions {
   /// Called when the user mutates the HotKey list (add / edit / delete /
   /// reorder) so the owner can persist the new list into the PaneSpec.
   onHotKeysChange?: (hotkeys: HotKeyDef[]) => void;
+  /// A shared hotkey for the pane's agent; null when no agent runs.
+  sendHotKeyPrompt?: (text: string) => Promise<SendOutcome> | null;
+  /// The hotkey bar took or gave back height.
+  onBarResized?: () => void;
   onBgColorChange?: (color: string | null) => void;
   /// The account this pane is configured to run under (pane choice, else the
   /// workspace default), or null. Read live: at spawn (to remember what the
@@ -622,13 +626,7 @@ export class TerminalPane implements Pane {
 
     this.term.onResize(({ cols, rows }) => {
       if (!this.spawned) return;
-      void api.resizePane({
-        id: this.id,
-        rows,
-        cols,
-        pixelWidth: 0,
-        pixelHeight: 0,
-      });
+      this.resizePty(cols, rows);
     });
 
     // `focusin` bubbles, unlike `focus`, so we catch the case where xterm.js
@@ -934,6 +932,8 @@ export class TerminalPane implements Pane {
       }
       this.spawned = true;
       this.exited = false;
+      // A refit during the spawn (a bar appearing) found no PTY to tell.
+      if (this.term.cols !== cols || this.term.rows !== rows) this.resizePty(this.term.cols, this.term.rows);
       this.ranAccountId = this.opts.accountBadge?.()?.id ?? "";
       this.paintTitle();
 
@@ -1895,6 +1895,21 @@ export class TerminalPane implements Pane {
     this.placeChat();
   }
 
+  /// The hotkey manager, as the bar's gear opens it.
+  openHotKeys(): void {
+    this.hotkeyBar?.openManager();
+  }
+
+  /// Redraw the bar. When that changed the terminal's height, move the chat
+  /// overlay and let the canvas size its frame again. The refit itself is
+  /// `observeHostBox`'s, which waits for the box to settle.
+  private redrawBar(render: () => void): void {
+    const height = this.termHost.clientHeight;
+    render();
+    this.placeChat();
+    if (this.termHost.clientHeight !== height) this.opts.onBarResized?.();
+  }
+
   setTitle(title: string | null): void {
     this.spec = { ...this.spec, title };
     this.paintTitle();
@@ -1951,6 +1966,8 @@ export class TerminalPane implements Pane {
       initial: this.spec.hotkeys ?? [],
       initialBgColor: this.spec.bg_color ?? null,
       initialAccount: this.spec.account ?? "",
+      sendPrompt: (text) => this.opts.sendHotKeyPrompt?.(text) ?? null,
+      around: (render) => this.redrawBar(render),
       onSubmit: () => {
         this.markSubmit();
         this.opts.onUserAction?.();
@@ -2349,6 +2366,10 @@ export class TerminalPane implements Pane {
     this.term.write(
       `\x1b[2m── ${t("terminal.agentResumeMissing")} ──\x1b[0m\r\n`,
     );
+  }
+
+  private resizePty(cols: number, rows: number): void {
+    void api.resizePane({ id: this.id, rows, cols, pixelWidth: 0, pixelHeight: 0 });
   }
 
   private currentDims(): { cols: number; rows: number } {

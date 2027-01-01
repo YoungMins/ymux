@@ -1,7 +1,8 @@
 // The contract of the chat view (experimental): what the backend answers
 // (`agent_chat*`, src-tauri/src/agent_chat.rs) and what the app offers the
 // view. The view never touches WorkspaceManager or the IPC bridge directly.
-import type { Uuid } from "../types";
+import type { SharedHotKey } from "../library/hotkeys";
+import type { HotKeyDef, Uuid } from "../types";
 import type { AgentPhase } from "../workspace/promptQueue";
 import type { PeekReply } from "../remote/remoteOps";
 import type { AnswerResult } from "../remote/remoteModel";
@@ -205,6 +206,9 @@ export interface ChatHost {
   sessions(): Promise<ChatSession[]>;
   /// The user's own commands for the pane's agent and folder.
   commands(): Promise<ChatCommand[]>;
+  /// The shared hotkeys and this panel's own.
+  hotkeys(): { shared: SharedHotKey[]; own: HotKeyDef[] };
+  manageHotkeys(): void;
   /// Of the present conversation: running ones first (oldest first), then
   /// finished ones, latest first. Empty when there are none or the agent
   /// records none.

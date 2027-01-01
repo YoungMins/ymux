@@ -234,6 +234,7 @@ fn main() {
         .manage(ymux_lib::quit_gate::QuitGate::default())
         .manage(ymux_lib::manager::runtime::ManagerRuntime::default())
         .manage(ymux_lib::agent_chat::ChatPaths::default())
+        .manage(ymux_lib::library_commands::LibraryState::default())
         .manage(ymux_lib::agents::SharedAgents::default())
         .manage(ymux_lib::agent_scan::SharedLabels::default())
         .manage(ymux_lib::agent_sessions::SharedSessions(
@@ -292,6 +293,22 @@ fn main() {
             ymux_lib::commands::open_store_review,
             ymux_lib::commands::resolve_paths,
             ymux_lib::links::canvas_last_answer,
+            ymux_lib::library_commands::library_list,
+            ymux_lib::library_commands::library_put,
+            ymux_lib::library_commands::library_accept,
+            ymux_lib::library_commands::library_reject,
+            ymux_lib::library_commands::library_remove,
+            ymux_lib::library_commands::library_reorder,
+            ymux_lib::sync::runtime::sync_status,
+            ymux_lib::sync::runtime::sync_start,
+            ymux_lib::sync::runtime::sync_join,
+            ymux_lib::sync::runtime::sync_join_confirm,
+            ymux_lib::sync::runtime::sync_join_cancel,
+            ymux_lib::sync::runtime::sync_show_code,
+            ymux_lib::sync::runtime::sync_stop,
+            ymux_lib::sync::runtime::sync_replace,
+            ymux_lib::sync::runtime::sync_settings_report,
+            ymux_lib::sync::runtime::sync_settings_enable,
             ymux_lib::agent_chat::agent_chat,
             ymux_lib::agent_chat::agent_chat_detail,
             ymux_lib::agent_chat::agent_chat_image,

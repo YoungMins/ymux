@@ -650,6 +650,10 @@ export class WorkspaceCanvas {
     if (f) f.boxZoom = NaN;
     pane?.setCanvasZoom?.(zoom);
     this.refit(prev);
+    // A hidden frame's hotkey bar may have changed, unmeasured: box it again.
+    if (toCanvas && zoom !== 1) {
+      for (const [pid, fr] of this.frames) if (pid !== prev) fr.boxZoom = NaN;
+    }
     this.layoutAll();
     if (!toCanvas) return;
     for (const [pid, fr] of this.frames) {
@@ -922,6 +926,17 @@ export class WorkspaceCanvas {
     if (f) f.hold = false;
   }
 
+  /// A panel's chrome changed height. At zoom != 1 its frame is the pinned
+  /// grid plus the chrome, so measure again: the frame grows or shrinks and the
+  /// grid (and PTY) stay. At zoom 1 the frame is the stored rect and the pane's
+  /// own observer refits the grid to what is left.
+  reboxPanel(id: Uuid): void {
+    const f = this.frames.get(id);
+    if (!f || this.split || this.view().zoom === 1) return;
+    f.boxZoom = NaN;
+    this.layoutAll();
+  }
+
   private layoutAll(): void {
     let unmeasured = false;
     this.applyWorld();
@@ -951,6 +966,8 @@ export class WorkspaceCanvas {
     if (this.split && !isFs) return this.layoutTile(id, f, pane);
     const card = !isFs && isCard(this.host.baseFontPx(), v.zoom);
 
+    // Its hotkey bar may have changed behind the card, unmeasured: box it again.
+    if (f.wasCard && !card && v.zoom !== 1) f.boxZoom = NaN;
     f.el.classList.toggle("canvas-panel--fullscreen", isFs);
     f.el.classList.toggle("canvas-panel--card", card);
     this.setHidden(f, fs !== null && !isFs);

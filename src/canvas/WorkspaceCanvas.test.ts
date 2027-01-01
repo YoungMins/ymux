@@ -150,6 +150,24 @@ describe("WorkspaceCanvas", () => {
     expect(panes.get("a")!.scheduleFit).toHaveBeenCalledWith();
   });
 
+  it("re-boxes a panel whose hotkey bar changed behind a fullscreen one", () => {
+    panes.set("b", fake("b", "term"));
+    addPanel(ws, spec("a"), { x: 0, y: 0, w: 400, h: 200 });
+    addPanel(ws, spec("b"), { x: 500, y: 0, w: 400, h: 200 });
+    const c = make({ pan_x: 0, pan_y: 0, zoom: 0.8 });
+    flush();
+    const before = parseFloat(c.panelFrame("b")!.style.height);
+    c.setFullscreen("a");
+    panes.get("b")!.setCanvasZoom!.mockReturnValue({ width: 500, height: 328 });
+    c.setFullscreen(null);
+    expect(parseFloat(c.panelFrame("b")!.style.height)).toBe(before + 28);
+    // The same behind a card.
+    c.setView({ pan_x: 0, pan_y: 0, zoom: 0.25 });
+    panes.get("b")!.setCanvasZoom!.mockReturnValue({ width: 500, height: 356 });
+    c.setView({ pan_x: 0, pan_y: 0, zoom: 0.8 });
+    expect(parseFloat(c.panelFrame("b")!.style.height)).toBe(before + 56);
+  });
+
   it("closing the fullscreen panel refits the panels it hid", () => {
     addPanel(ws, spec("a"), { x: 0, y: 0, w: 400, h: 200 });
     addPanel(ws, spec("b"), { x: 500, y: 0, w: 400, h: 200 });

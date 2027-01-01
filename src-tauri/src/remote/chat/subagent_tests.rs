@@ -158,8 +158,13 @@ fn a_full_cache_loses_only_what_the_listing_did_not_see() {
     assert!(!cache.heads.contains_key(Path::new("c")));
 }
 
+/// The cache list is global and small: a test that fills it evicts the entry
+/// of one that counts on it.
+static CACHE_TESTS: Mutex<()> = Mutex::new(());
+
 #[test]
 fn each_conversation_has_a_cache_and_a_lock_of_its_own() {
+    let _caches = CACHE_TESTS.lock();
     let root = Path::new("/nowhere-locks");
     let one = cache_for(AgentKind::Codex, root, "one");
     let held = one.lock();
@@ -420,6 +425,7 @@ fn only_this_conversations_subagents_open() {
 
 #[test]
 fn codex_children_are_found_from_the_parents_day_on() {
+    let _caches = CACHE_TESTS.lock();
     let dir = tempfile::tempdir().unwrap();
     let write = |rel: String, lines: &[Value]| {
         let p = dir.path().join(rel);

@@ -39,6 +39,53 @@ export interface HotKeyDef {
   batch?: boolean;
 }
 
+/// An item of the app-wide library (`library.rs`): a shared hotkey or memo.
+/// Owned by the backend; the page changes it only through `libraryApi`.
+export interface LibraryItem {
+  /// Lowercase UUID, minted by the page for a new item.
+  id: Uuid;
+  kind: "hotkey" | "memo";
+  /// A hotkey's button text; "" for a memo.
+  label: string;
+  /// A hotkey's command, or the memo.
+  text: string;
+  /// Hotkey: send line by line, like `HotKeyDef.batch`.
+  batch: boolean;
+  /// Memo: a `NoteColor`; "" for a hotkey.
+  color: string;
+  updated_ms: number;
+  /// A phone added or changed this hotkey and the owner has not answered: it
+  /// must not run or be sent.
+  ask?: {
+    /// The phone's own name: unverified text.
+    from: string;
+    /// What putting back restores; null: putting back removes it.
+    prev: HotKeyText | null;
+  };
+}
+
+/// What `libraryApi.accept` / `reject` say the owner was shown.
+export interface HotKeyText {
+  label: string;
+  text: string;
+  batch: boolean;
+}
+
+/// What `libraryApi.put` takes.
+export type LibraryPut = Omit<LibraryItem, "updated_ms" | "ask"> & {
+  /// Memo: the text this edit started from, so a change made elsewhere is kept.
+  base?: string;
+};
+
+export interface LibrarySnapshot {
+  /// Rises with every change in this run; an older snapshot is ignored.
+  rev: number;
+  /// Hotkeys first, then memos, each in display order.
+  items: LibraryItem[];
+  /// The file could not be read or is from a newer yMux: nothing is saved.
+  read_only: boolean;
+}
+
 export interface PaneSpec {
   id: Uuid;
   title?: string | null;
@@ -433,6 +480,40 @@ export type LastAnswerReply =
   | { kind: "stale" }
   | { kind: "none" }
   | { kind: "unbound" };
+
+/// `sync_status` and `sync://changed` (src-tauri/src/sync/control.rs). No key,
+/// code or item text.
+export interface SyncStatus {
+  phase: "off" | "starting" | "joining" | "on";
+  state:
+    | "off"
+    | "no_server"
+    | "connecting"
+    | "server_too_old"
+    | "syncing"
+    | "on"
+    | "confirm"
+    | "paused"
+    | "ended";
+  code: string | null;
+  last_sync_ms: number | null;
+  waiting: number;
+  unverifiable: number;
+  pcs: { name: string; me: boolean; online: boolean; seen: number }[];
+  preview: {
+    hotkeys: number;
+    memos: number;
+    merged: number;
+    over_limit: boolean;
+    fresh: boolean;
+    unreadable: number;
+  } | null;
+  replacing: boolean;
+  /// Display settings follow too; null: their file cannot be used.
+  settings_sync: boolean | null;
+  /// Names of the phones paired with this PC that get hotkeys and memos.
+  phones: string[];
+}
 
 /// `remote_status`. The setup token never comes back: only `has_token`.
 export interface RemoteStatus {

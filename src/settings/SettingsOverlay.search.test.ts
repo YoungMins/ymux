@@ -6,6 +6,10 @@ vi.mock("../ipc/bridge", () => ({
   api: { loadSyntaxTheme: () => Promise.resolve({}) },
   remoteApi: { status: () => Promise.resolve({ enabled: false, state: "off", error: "" }) },
   onRemoteStatus: () => Promise.resolve(() => {}),
+  syncApi: {
+    status: () => Promise.resolve({ phase: "off", state: "off", code: null, waiting: 0, unverifiable: 0, pcs: [], preview: null }),
+  },
+  onSyncStatus: () => Promise.resolve(() => {}),
 }));
 vi.mock("../browser/popupBlur", () => ({ pushPopup: () => {}, popPopup: () => {} }));
 

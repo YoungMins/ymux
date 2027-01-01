@@ -168,3 +168,10 @@ describe("manager view", () => {
     expect(nextDockState(s, "manager", true).open).toBe(false);
   });
 });
+
+describe("memos view", () => {
+  it("is restored after a restart", () => {
+    const s = { open: true, width: 440, view: "memos" as const };
+    expect(parseDockState(serializeDockState(s))).toEqual(s);
+  });
+});

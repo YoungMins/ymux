@@ -1,8 +1,10 @@
 // A ChatHost with a scripted conversation, for the tests and the dev demo
 // (demo.html). Not imported by the app.
 
+import type { SharedHotKey } from "../library/hotkeys";
 import type { ChatCommand, ChatHost, ChatItem, ChatPage, ChatReply, ChatSession, ChatSubagent, ModelChange, ModelOutcome, ModelState, SendOutcome } from "./host";
 import type { PeekReply } from "../remote/remoteOps";
+import type { HotKeyDef } from "../types";
 import type { AgentPhase } from "../workspace/promptQueue";
 
 export function peekReply(over: Partial<PeekReply> = {}): PeekReply {
@@ -38,6 +40,13 @@ export class FakeHost implements ChatHost {
   commandList: ChatCommand[] = [];
   async commands() {
     return this.commandList;
+  }
+  hotkeyList: { shared: SharedHotKey[]; own: HotKeyDef[] } = { shared: [], own: [] };
+  hotkeys() {
+    return this.hotkeyList;
+  }
+  manageHotkeys() {
+    this.calls.push(["manageHotkeys"]);
   }
   subagentList: ChatSubagent[] = [];
   async subagents() {

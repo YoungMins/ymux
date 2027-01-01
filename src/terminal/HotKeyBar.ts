@@ -8,6 +8,11 @@ import type { HotKeyDef, Uuid } from "../types";
 import { api } from "../ipc/bridge";
 import { openHotKeyManager } from "../hotkey/HotKeyManager";
 import { t, onLangChange } from "../i18n/i18n";
+import type { SendOutcome } from "../chat/host";
+import { HOTKEY_NOTE, asMessage, sharedAsDef, visibleHotkeys, type SharedHotKey } from "../library/hotkeys";
+import { reviewHotkey } from "../library/askDialog";
+import { onLibraryChange, sharedHotkeys } from "../library/store";
+import { showToast } from "../ui/Toast";
 
 const ENCODER = new TextEncoder();
 
@@ -26,6 +31,10 @@ export interface HotKeyBarOptions {
   /// without this the pane's status machine would never see the submission
   /// and a hotkey-launched command would stay `idle`.
   onSubmit?: () => void;
+  /// Sends `text` to the pane's agent as a message; null when no agent runs.
+  sendPrompt?: (text: string) => Promise<SendOutcome> | null;
+  /// Wraps every redraw after the first: the bar's height may change.
+  around?: (render: () => void) => void;
 }
 
 export class HotKeyBar {
@@ -33,6 +42,9 @@ export class HotKeyBar {
   private hotkeys: HotKeyDef[];
   private opts: HotKeyBarOptions;
   private _cleanupLang: () => void;
+  private _cleanupLibrary: () => void;
+  /// The shared hotkey's command on its way to the agent.
+  private sending: string | null = null;
 
   constructor(opts: HotKeyBarOptions) {
     this.opts = opts;
@@ -40,11 +52,21 @@ export class HotKeyBar {
     this.element = document.createElement("div");
     this.element.className = "hotkey-bar";
     this.render();
-    this._cleanupLang = onLangChange(() => this.render());
+    this._cleanupLang = onLangChange(() => this.redraw());
+    // Memos change the library too, and often: only the hotkeys matter here.
+    const shared = (): string => JSON.stringify(sharedHotkeys().map(sharedAsDef));
+    let shown = shared();
+    this._cleanupLibrary = onLibraryChange(() => {
+      const next = shared();
+      if (next === shown) return;
+      shown = next;
+      this.redraw();
+    });
   }
 
   dispose(): void {
     this._cleanupLang();
+    this._cleanupLibrary();
   }
 
   /// Keep the dialog's copy of the pane's account current when something
@@ -55,7 +77,7 @@ export class HotKeyBar {
 
   setHotKeys(next: HotKeyDef[]): void {
     this.hotkeys = [...next];
-    this.render();
+    this.redraw();
   }
 
   /// Re-point the bar at another pane. Points the bar at the pane whose
@@ -67,25 +89,27 @@ export class HotKeyBar {
     this.opts.initialBgColor = bgColor;
     this.opts.initialAccount = account;
     this.hotkeys = [...hotkeys];
-    this.render();
+    this.redraw();
+  }
+
+  private redraw(): void {
+    if (this.opts.around) this.opts.around(() => this.render());
+    else this.render();
   }
 
   private render(): void {
     while (this.element.firstChild) this.element.removeChild(this.element.firstChild);
-    this.element.classList.toggle("hotkey-bar--empty", this.hotkeys.length === 0);
+    const { own, shared } = visibleHotkeys(this.hotkeys, sharedHotkeys().map(sharedAsDef));
+    this.element.classList.toggle("hotkey-bar--empty", own.length + shared.length === 0);
 
-    for (const def of this.hotkeys) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "hotkey-bar__btn";
-      btn.textContent = def.label || def.command.slice(0, 16);
-      btn.title = def.command;
-      btn.addEventListener("click", (ev) => {
-        ev.preventDefault();
-        void this.execute(def);
-      });
-      this.element.appendChild(btn);
+    for (const def of own) this.element.appendChild(this.button(def, false));
+    if (own.length > 0 && shared.length > 0) {
+      const divider = document.createElement("span");
+      divider.className = "hotkey-bar__divider";
+      divider.setAttribute("aria-hidden", "true");
+      this.element.appendChild(divider);
     }
+    for (const def of shared) this.element.appendChild(this.sharedButton(def));
 
     const manage = document.createElement("button");
     manage.type = "button";
@@ -95,29 +119,82 @@ export class HotKeyBar {
     manage.setAttribute("aria-label", t("hotkey.manage"));
     manage.addEventListener("click", (ev) => {
       ev.preventDefault();
-      openHotKeyManager(
-        this.hotkeys,
-        this.opts.initialBgColor,
-        (next) => {
-          this.hotkeys = [...next];
-          this.opts.onChange(this.hotkeys);
-          this.render();
-        },
-        (color) => {
-          this.opts.initialBgColor = color;
-          this.opts.onBgColorChange(color);
-        },
-        {
-          current: this.opts.initialAccount ?? "",
-          onChange: (account) => {
-            this.opts.initialAccount = account;
-            this.opts.onAccountChange?.(account);
-          },
-        },
-        this.opts.paneId,
-      );
+      this.openManager();
     });
     this.element.appendChild(manage);
+  }
+
+  openManager(): void {
+    openHotKeyManager(
+      this.hotkeys,
+      this.opts.initialBgColor,
+      (next) => {
+        this.hotkeys = [...next];
+        this.opts.onChange(this.hotkeys);
+        this.redraw();
+      },
+      (color) => {
+        this.opts.initialBgColor = color;
+        this.opts.onBgColorChange(color);
+      },
+      {
+        current: this.opts.initialAccount ?? "",
+        onChange: (account) => {
+          this.opts.initialAccount = account;
+          this.opts.onAccountChange?.(account);
+        },
+      },
+      this.opts.paneId,
+    );
+  }
+
+  /// One a phone wrote looks different and only opens the question.
+  private sharedButton(def: SharedHotKey): HTMLButtonElement {
+    if (def.ask === undefined) return this.button(def, true);
+    const id = def.ask;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "hotkey-bar__btn hotkey-bar__btn--shared hotkey-bar__btn--ask";
+    btn.textContent = def.label;
+    btn.title = t("hotkeyAsk.waiting");
+    btn.setAttribute("aria-label", `${def.label}: ${t("hotkeyAsk.waiting")}`);
+    btn.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      void reviewHotkey(id);
+    });
+    return btn;
+  }
+
+  private button(def: HotKeyDef, shared: boolean): HTMLButtonElement {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = shared ? "hotkey-bar__btn hotkey-bar__btn--shared" : "hotkey-bar__btn";
+    btn.textContent = def.label || def.command.slice(0, 16);
+    btn.title = def.command;
+    btn.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      void (shared ? this.executeShared(def) : this.execute(def));
+    });
+    return btn;
+  }
+
+  /// With an agent in the pane a shared hotkey is a message, so a multi-line
+  /// one arrives whole. Never typed raw once the agent path was taken.
+  private async executeShared(def: HotKeyDef): Promise<void> {
+    // Never the agent path, so nothing to wait for.
+    if (def.batch) return this.execute(def);
+    // A second click must not send the prompt again; another one is refused aloud.
+    if (this.sending !== null) {
+      if (this.sending !== def.command) showToast(t("hotkeyLib.blocked"));
+      return;
+    }
+    const sending = this.opts.sendPrompt?.(asMessage(def)) ?? null;
+    if (sending === null) return this.execute(def);
+    this.sending = def.command;
+    const outcome = await sending.catch((): SendOutcome => "failed");
+    this.sending = null;
+    const note = HOTKEY_NOTE[outcome];
+    if (note) showToast(t(note));
   }
 
   private async execute(def: HotKeyDef): Promise<void> {

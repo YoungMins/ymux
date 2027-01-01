@@ -64,6 +64,12 @@ export function openSettingsSection(section: SettingsSection): void {
   opener?.(section);
 }
 
+/// Redraw a section whose controls show settings that sync just changed.
+let refresher: (() => void) | null = null;
+export function refreshOpenSettings(): void {
+  refresher?.();
+}
+
 /// Icon span plus the label as a text node (never markup).
 function paintSectionBtn(b: HTMLElement, sec: { tKey: string; icon: IconName }): void {
   const ic = document.createElement("span");
@@ -991,6 +997,10 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
   }
 
   // ── show / hide ─────────────────────────────────────────────────────
+  refresher = () => {
+    if (isOpen && ["general", "canvas", "chat"].includes(currentSection)) renderCurrentSection();
+  };
+
   opener = (id) => {
     search.value = "";
     query = "";
@@ -1063,6 +1073,7 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
   return () => {
     cleanupLang();
     opener = null;
+    refresher = null;
     searchObserver?.disconnect();
     disposeSection?.();
     document.removeEventListener("keydown", onKey);

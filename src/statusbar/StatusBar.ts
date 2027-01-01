@@ -140,7 +140,7 @@ export async function mountStatusBar(parent: HTMLElement, manager: WorkspaceMana
 
       // macOS has no GPU source in the backend, so the list is always empty
       // there: drop the segment rather than show a permanent N/A. On Windows
-      // an empty list means the D3DKMT query failed, which N/A reports.
+      // an empty list means the PDH or DXGI query failed, which N/A reports.
       gpuEl.root.style.display = IS_MAC && s.gpus.length === 0 ? "none" : "";
       if (s.gpus.length === 0) {
         gpuEl.update("N/A", "var(--fg-muted)");

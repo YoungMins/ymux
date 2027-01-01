@@ -33,7 +33,7 @@ export const DOCK_DEFAULT_WIDTH = 440;
 export const DOCK_STATE_VERSION = 2;
 
 /// Which view the shared side panel shows.
-export type DockView = "files" | "usage" | "manager";
+export type DockView = "files" | "memos" | "usage" | "manager";
 
 export interface DockState {
   open: boolean;
@@ -54,7 +54,11 @@ export function parseDockState(raw: string | null): DockState {
       v.width >= DOCK_MIN_WIDTH
         ? Math.round(v.width)
         : DOCK_DEFAULT_WIDTH;
-    return { open: v.open === true, width, view: v.view === "usage" || v.view === "manager" ? v.view : "files" };
+    return {
+      open: v.open === true,
+      width,
+      view: v.view === "memos" || v.view === "usage" || v.view === "manager" ? v.view : "files",
+    };
   } catch {
     return fallback;
   }

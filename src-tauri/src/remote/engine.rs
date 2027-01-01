@@ -62,6 +62,11 @@ pub enum Out {
         /// device is inside its work budget)?
         big: bool,
     },
+    /// A `system` command, answered by the desktop itself like a chat: hand
+    /// the latest reading to [`Engine::system_reply`].
+    System {
+        id: u64,
+    },
     /// An `image` command, answered by the desktop itself like a chat: read
     /// one part of one picture, then hand the result to [`Engine::image_reply`]
     /// (or [`Engine::image_failed`]). `pic` is the picture's id.
@@ -272,6 +277,10 @@ pub struct Engine {
     /// The server's version from its `ready`; empty when absent or invalid.
     /// Display only, never persisted, forgotten with the connection.
     server_version: String,
+    /// This connection's challenge nonce and whether `ready` offered sync,
+    /// only passed on to `sync/`.
+    nonce: String,
+    server_sync: bool,
     out: Vec<Out>,
 }
 
@@ -279,8 +288,8 @@ pub struct Engine {
 pub const CHAT_PER_SECOND: usize = 5;
 /// Most `image` commands one device may have accepted within a second.
 pub const IMAGE_PER_SECOND: usize = 12;
-/// Most `models`, `subagents`, `commands` and `usage` together, per device per
-/// second.
+/// Most `models`, `subagents`, `commands`, `usage` and `system` together, per
+/// device per second.
 pub const READ_PER_SECOND: usize = 4;
 /// Most of those one device may have waiting on the app at once. `usage`, which
 /// can wait seconds for the accounts, has one place of its own instead.
@@ -298,9 +307,12 @@ pub const STARTS_PER_MINUTE: usize = 6;
 pub const WORK_WINDOW_MS: u64 = 10_000;
 pub const WORK_MAX_BYTES: u64 = 512 * 1024 * 1024;
 
-/// The page-answered reads a phone repeats.
+/// The reads a phone repeats that share one budget.
 fn is_counted_read(op: Op) -> bool {
-    matches!(op, Op::Models | Op::Subagents | Op::Commands | Op::Usage)
+    matches!(
+        op,
+        Op::Models | Op::Subagents | Op::Commands | Op::Usage | Op::System
+    )
 }
 
 /// Ops a device can repeat at will: audited as counts, failures too.
@@ -438,6 +450,8 @@ impl Engine {
             read_times: HashMap::new(),
             work: WorkBudget::default(),
             server_version: String::new(),
+            nonce: String::new(),
+            server_sync: false,
             out: Vec::new(),
         }
     }
@@ -841,7 +855,16 @@ impl Engine {
         self.now = now;
         match frame {
             ServerFrame::Challenge { nonce, v, origin } => self.on_challenge(&nonce, v, &origin),
-            ServerFrame::Ready { devices, server } => self.on_ready(&devices, &server),
+            ServerFrame::Ready {
+                devices,
+                server,
+                sync,
+            } => {
+                if self.phase == Phase::AwaitReady {
+                    self.server_sync = sync.as_u64() == Some(1);
+                }
+                self.on_ready(&devices, &server);
+            }
             ServerFrame::Error { code } => {
                 if matches!(self.phase, Phase::AwaitChallenge | Phase::AwaitReady) {
                     self.phase = Phase::Idle;
@@ -907,6 +930,7 @@ impl Engine {
             &sig,
         );
         self.phase = Phase::AwaitReady;
+        self.nonce = nonce.to_string();
         self.send(hello);
     }
 
@@ -914,6 +938,16 @@ impl Engine {
     /// (display only: nothing is decided from it). Memory only.
     pub fn server_version(&self) -> Option<&str> {
         (!self.server_version.is_empty()).then_some(self.server_version.as_str())
+    }
+
+    /// What `sync/` needs of this connection, once it is ready.
+    pub fn sync_link(&self) -> Option<crate::sync::control::Link> {
+        (self.phase == Phase::Ready).then(|| crate::sync::control::Link {
+            origin: self.origin.clone(),
+            nonce: self.nonce.clone(),
+            server_sync: self.server_sync,
+            desktop_id: self.desktop_id.clone(),
+        })
     }
 
     fn on_ready(&mut self, server_devices: &[String], server: &Value) {
@@ -1189,8 +1223,7 @@ impl Engine {
                     self.emit(device_id, &body, Stamp::Session);
                     return;
                 }
-                // The page-answered reads share one budget, checked like a
-                // chat's.
+                // The repeated reads share one budget, checked like a chat's.
                 let is_read = is_counted_read(request.op());
                 if is_read && !rate_room(&mut self.read_times, now, device_id, READ_PER_SECOND) {
                     self.reject_note(now, device_id, Code::Busy.as_str());
@@ -1200,12 +1233,15 @@ impl Engine {
                 // A slow disk must not let one device hold every waiting slot.
                 let is_usage = request.op() == Op::Usage;
                 let places = if is_usage { 1 } else { READS_IN_FLIGHT };
+                // `system` is answered at once, so it holds no place.
+                let waits = is_read && request.op() != Op::System;
                 let held = |f: &InFlight| {
                     f.device_id == device_id
                         && is_counted_read(f.op)
+                        && f.op != Op::System
                         && (f.op == Op::Usage) == is_usage
                 };
-                if is_read && self.inflight.values().filter(|f| held(f)).count() >= places {
+                if waits && self.inflight.values().filter(|f| held(f)).count() >= places {
                     self.reject_note(now, device_id, Code::Busy.as_str());
                     self.fail(device_id, re, Code::Busy);
                     return;
@@ -1381,6 +1417,10 @@ impl Engine {
                         sub,
                         big,
                     });
+                    return;
+                }
+                if matches!(request, Request::System) {
+                    self.push(Out::System { id });
                     return;
                 }
                 if let Request::Image {
@@ -1877,15 +1917,17 @@ impl Engine {
     }
 
     /// The app's answer to request `id`. A late or unknown id is ignored, and
-    /// so is an id that belongs to a `chat` or an `image`: only
-    /// [`Engine::chat_reply`] / [`Engine::image_reply`] may answer those, so
-    /// the page cannot put words into a conversation or a picture into a phone.
+    /// so is an id that belongs to a `chat`, an `image` or a `system`: only
+    /// [`Engine::chat_reply`] / [`Engine::image_reply`] /
+    /// [`Engine::system_reply`] may answer those, so the page cannot put words
+    /// into a conversation or a picture into a phone.
     pub fn frontend_reply(&mut self, id: u64, data: &Value, now: u64) {
-        if self
-            .inflight
-            .get(&id)
-            .is_some_and(|f| matches!(f.op, Op::Chat | Op::Image | Op::Upload | Op::File))
-        {
+        if self.inflight.get(&id).is_some_and(|f| {
+            matches!(
+                f.op,
+                Op::Chat | Op::Image | Op::Upload | Op::File | Op::System
+            )
+        }) {
             return;
         }
         self.answer(id, data, now);
@@ -1934,6 +1976,13 @@ impl Engine {
     /// The picture's line could not be read this time: `internal`.
     pub fn image_failed(&mut self, id: u64, now: u64) {
         self.image_reply(id, &Value::Null, now);
+    }
+
+    /// The desktop's own answer to an [`Out::System`]. Any other id is ignored.
+    pub fn system_reply(&mut self, id: u64, data: &Value, now: u64) {
+        if self.inflight.get(&id).is_some_and(|f| f.op == Op::System) {
+            self.answer(id, data, now);
+        }
     }
 
     /// The desktop's own answer to an [`Out::Chat`]. Any other id is ignored.
@@ -2662,6 +2711,21 @@ mod tests {
         e.drain();
         e.on_text(&challenge(), 0);
         assert_eq!(e.drain(), vec![Out::Close("origin_mismatch".into())]);
+    }
+
+    #[test]
+    fn sync_learns_the_connection_only_once_it_is_ready() {
+        for (offered, want) in [(json!(1), true), (json!("1"), false), (Value::Null, false)] {
+            let mut e = engine_with(vec![]);
+            e.on_connect();
+            e.on_text(&challenge(), 0);
+            assert!(e.sync_link().is_none());
+            let ready = json!({"t":"ready","devices":[],"sync":offered});
+            e.on_text(&ready.to_string(), 0);
+            let link = e.sync_link().unwrap();
+            assert_eq!((link.server_sync, link.origin.as_str()), (want, ORIGIN));
+            assert!(!link.nonce.is_empty());
+        }
     }
 
     #[test]
@@ -6788,6 +6852,42 @@ mod tests {
         r.e.frontend_reply(first, &json!({}), NOW + 1001);
         r.e.drain();
         assert!(has_request(&r.cmd(models, NOW + 1002)));
+    }
+
+    #[test]
+    fn system_is_answered_by_the_desktop_and_shares_the_read_budget_only() {
+        let system = json!({"op":"system"});
+        let not_ready = json!({"ready":false});
+        let id_of = |out: &[Out]| {
+            out.iter()
+                .find_map(|o| match o {
+                    Out::System { id } => Some(*id),
+                    _ => None,
+                })
+                .expect("a system read")
+        };
+        let mut r = Rig::new("view");
+        let out = r.cmd(system.clone(), NOW);
+        assert!(!has_request(&out));
+        let id = id_of(&out);
+        r.e.frontend_reply(id, &not_ready, NOW);
+        assert!(r.e.drain().is_empty(), "the page cannot answer it");
+
+        // Left unanswered, it takes neither a `usage` nor a `models` place.
+        assert!(has_request(&r.cmd(json!({"op":"usage"}), NOW)));
+        for op in ["models", "subagents"] {
+            let out = r.cmd(json!({"op":op,"pane":PANE}), NOW);
+            assert!(has_request(&out), "{op}");
+        }
+        // Those four reads spent this second's budget.
+        let out = r.cmd(system.clone(), NOW);
+        assert_eq!(r.reply(&out)["code"], "busy");
+        // Nor do waiting reads keep `system` out.
+        id_of(&r.cmd(system, NOW + 1001));
+
+        r.e.system_reply(id, &not_ready, NOW + 1001);
+        let out = r.e.drain();
+        assert_eq!(r.reply(&out)["data"], not_ready);
     }
 
     #[test]

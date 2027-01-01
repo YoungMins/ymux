@@ -1,11 +1,12 @@
 // Right-side panel: ONE app-wide aside (not part of any layout tree, so never
-// saved) with a VS Code-style activity switcher on top choosing between two
-// views, both always mounted so each keeps its state across switches:
+// saved) with a VS Code-style activity switcher on top choosing between the
+// views, all always mounted so each keeps its state across switches:
 //
 //  - "files": the Files pane (src/files/FilesPane.ts), following the active
 //    pane's working directory. It is hosted directly — no PTY, no yipc
 //    round-trip (spec §2.4): a cwd change goes through `CwdFollow`'s debounce
 //    and dedupe and then straight into `FilesPane.navigate`.
+//  - "memos": the app-wide memos (src/library/MemosView.ts).
 //  - "usage": the AI token usage pane (src/tokenmonitor/TokenMonitor.ts).
 
 import { iconSvg } from "../ui/icons";
@@ -27,6 +28,7 @@ import { api, onPaneCwd } from "../ipc/bridge";
 import { onLangChange, t } from "../i18n/i18n";
 import { TokenMonitorPane } from "../tokenmonitor/TokenMonitor";
 import { ManagerView } from "../manager/ManagerView";
+import { MemosView } from "../library/MemosView";
 import "./sidepanel.css";
 
 const STORAGE_KEY = "ymux.sidePanel";
@@ -40,15 +42,17 @@ const FILES_ID = "file-dock";
 
 const ICONS: Record<DockView, string> = {
   files: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`,
+  memos: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h14a2 2 0 0 1 2 2v9l-7 7H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M14 21v-7h7"/></svg>`,
   usage: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10m8 10V4m8 16v-7"/></svg>`,
   manager: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>`,
 };
 const TITLE_KEYS: Record<DockView, string> = {
   files: "files.title",
+  memos: "memoLib.title",
   usage: "usage.title",
   manager: "manager.title",
 };
-const VIEWS: DockView[] = ["files", "usage", "manager"];
+const VIEWS: DockView[] = ["files", "memos", "usage", "manager"];
 
 function readItem(key: string): string | null {
   try {
@@ -79,6 +83,7 @@ class SidePanel {
   private readonly files: FilesPane;
   private readonly usage = new TokenMonitorPane({ id: "token-dock", ownChrome: false });
   private readonly managerView: ManagerView;
+  readonly memos = new MemosView();
   private readonly viewEls = {} as Record<DockView, HTMLElement>;
   private readonly tabs = {} as Record<DockView, HTMLButtonElement>;
   private readonly closeBtn = document.createElement("button");
@@ -141,6 +146,7 @@ class SidePanel {
     this.managerView = new ManagerView(manager);
     const panes: Record<DockView, HTMLElement> = {
       files: this.files.element,
+      memos: this.memos.element,
       usage: this.usage.element,
       manager: this.managerView.element,
     };
@@ -229,6 +235,7 @@ class SidePanel {
   /// The pane behind `view`: what the panel re-measures and focuses.
   private paneOf(view: DockView): { scheduleFit(): void; focus(): void } {
     if (view === "files") return this.files;
+    if (view === "memos") return this.memos;
     return view === "manager" ? this.managerView : this.usage;
   }
 
@@ -316,6 +323,16 @@ export function mountSidePanel(parent: HTMLElement, manager: WorkspaceManager): 
 /// `mountSidePanel`.
 export function toggleSidePanel(): void {
   instance?.toggle();
+}
+
+/// Memos view, never closes.
+export function openMemos(): void {
+  instance?.show("memos", false);
+}
+
+/// Save memo edits still waiting in their debounce.
+export function flushMemos(): Promise<void> {
+  return instance?.memos.flush() ?? Promise.resolve();
 }
 
 /// Files view: open it, or close the panel if it is already showing. A no-op

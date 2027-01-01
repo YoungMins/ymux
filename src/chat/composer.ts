@@ -2,6 +2,8 @@
 // stop. Built once and never re-rendered; the draft is kept per panel.
 
 import { CommandHint } from "./commandHint";
+import { HotkeyMenu } from "./hotkeyMenu";
+import { HOTKEY_NOTE } from "../library/hotkeys";
 import type { ChatHost, SendOutcome } from "./host";
 import { baseName, button, h, icon, iconButton, setLabel, tr } from "./dom";
 
@@ -49,6 +51,8 @@ export class Composer {
   readonly input = h("textarea", "chat-composer__input");
   /// Slash command suggestions; `commands.popup` is mounted by the view.
   readonly commands: CommandHint;
+  /// The hotkey list; `hotkeys.element` is mounted by the view.
+  readonly hotkeys: HotkeyMenu;
   private queueList = h("div", "chat-chips chat-chips--queue");
   private files = h("div", "chat-chips chat-chips--files");
   private note = h("div", "chat-composer__note");
@@ -59,6 +63,8 @@ export class Composer {
   private sendButton: HTMLButtonElement;
   private draft: Draft;
   private sending = false;
+  /// A hotkey was refused during a send: its note outlasts that send.
+  private refused = false;
   private enabled = true;
   private agent = "";
   private queueKey = "";
@@ -94,8 +100,17 @@ export class Composer {
     this.note.append(this.noteText, this.noteTerminal);
     this.note.hidden = true;
 
+    this.hotkeys = new HotkeyMenu({
+      host: opts.host,
+      root: opts.root,
+      send: (text) => {
+        this.focus();
+        void this.command(text, false, true);
+      },
+    });
+
     const row = h("div", "chat-composer__row");
-    row.append(this.attachButton, opts.footer, h("span", "chat-composer__space"), this.stopButton, this.sendButton);
+    row.append(this.attachButton, this.hotkeys.button, opts.footer, h("span", "chat-composer__space"), this.stopButton, this.sendButton);
     const box = h("div", "chat-composer__box");
     box.append(this.files, this.input, row);
     this.commands = new CommandHint({
@@ -116,6 +131,7 @@ export class Composer {
     this.input.placeholder = placeholder;
     this.input.setAttribute("aria-label", placeholder);
     setLabel(this.attachButton, tr("chat.attach"));
+    this.hotkeys.relabel();
     setLabel(this.stopButton, tr("chat.stop"));
     setLabel(this.sendButton, tr("chat.send"));
     this.commands.relabel();
@@ -252,8 +268,8 @@ export class Composer {
     void this.opts.host.pasteImage().then((path) => path && this.attach([path]), () => undefined);
   }
 
-  private showNote(outcome: SendOutcome): void {
-    const key = NOTE[outcome];
+  private showNote(outcome: SendOutcome, hotkey = false): void {
+    const key = (hotkey ? HOTKEY_NOTE : NOTE)[outcome];
     this.note.hidden = !key;
     this.noteText.textContent = key ? tr(key) : "";
     this.noteTerminal.hidden = outcome !== "typed" && outcome !== "blocked";
@@ -297,18 +313,21 @@ export class Composer {
 
   /// A command chosen on a card: the draft and its attachments stay. One that
   /// did not go out is put into the empty box. `screen`: then the terminal.
-  async command(text: string, screen = false): Promise<void> {
+  async command(text: string, screen = false, hotkey = false): Promise<void> {
     if (this.sending || !this.enabled) {
-      this.restore(text);
+      // No room for it in the box (a hotkey: at all): say that it did not go out.
+      if (!this.restore(text) || hotkey) this.showNote(this.sending ? "blocked" : "no-agent", hotkey);
+      this.refused = hotkey && this.sending;
       return;
     }
     const outcome = await this.deliver(text, []);
     if (outcome !== "sent" && outcome !== "queued" && outcome !== "typed" && outcome !== "stopped") this.restore(text);
-    this.sentAs(outcome, screen);
+    this.sentAs(outcome, screen, hotkey);
   }
 
   private async deliver(text: string, attachments: readonly string[]): Promise<SendOutcome> {
     this.sending = true;
+    this.refused = false;
     this.note.hidden = true;
     this.paintSend();
     let outcome: SendOutcome;
@@ -321,10 +340,10 @@ export class Composer {
     return outcome;
   }
 
-  private sentAs(outcome: SendOutcome, screen: boolean): void {
+  private sentAs(outcome: SendOutcome, screen: boolean, hotkey = false): void {
     // Only the terminal shows what the command prints; a queued one runs there.
     if (screen && (outcome === "sent" || outcome === "queued")) this.opts.host.showTerminal();
-    this.showNote(outcome);
+    if (!this.refused || NOTE[outcome]) this.showNote(outcome, hotkey);
     this.paintSend();
     this.paintQueue();
   }

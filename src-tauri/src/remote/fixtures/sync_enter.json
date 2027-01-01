@@ -1,0 +1,13 @@
+{
+  "frame": {
+    "create": true,
+    "k": "enter",
+    "re": 1,
+    "sig": "pQzlWbnyLxwz7NTLgTDFRH_CRqM4fuaASLVuSFpo-B3DZfBXQ08LlOSS9m3qdDb8umTbDg357gFPiIUMl7HnlQ",
+    "t": "sync",
+    "vk": "BPuwraTf0VTnf7fBUSKwgjzyOCX669u2MtiYOb9qdkQM2a1JSgPFG9LwZ9fy8YlhLMtKoaq98caknx54rVlihKo"
+  },
+  "sig": "pQzlWbnyLxwz7NTLgTDFRH_CRqM4fuaASLVuSFpo-B3DZfBXQ08LlOSS9m3qdDb8umTbDg357gFPiIUMl7HnlQ",
+  "signed_string": "ymux-sync-v1|enter|43e9212edf885b689ede8d0619e37867|0b9a7f0e-5c1d-4e55-9f7a-3d2c1b0a9e8d|https://ymux.example.com|AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "space": "43e9212edf885b689ede8d0619e37867"
+}

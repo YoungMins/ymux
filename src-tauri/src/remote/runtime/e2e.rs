@@ -99,6 +99,9 @@ impl Host for E2eHost {
     ) -> Option<Value> {
         Some(fake_chat(pane, conv, pos))
     }
+    fn system(&self) -> Value {
+        json!({"ready": false})
+    }
     fn image(&self, pane: &str, conv: &str, id: &str, part: u32, _big: bool) -> Option<Value> {
         Some(fake_image(pane, conv, id, part))
     }

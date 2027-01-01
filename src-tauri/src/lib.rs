@@ -47,6 +47,8 @@ pub mod fsx;
 // registered command starts with its guard (CLAUDE.md rule 16).
 pub mod git;
 pub mod ipc_guard;
+// App-wide hotkeys and memos (`library.json`, pure).
+pub mod library;
 // Manager agent: paths and constants (pure).
 pub mod manager;
 pub mod paste_images;
@@ -67,6 +69,8 @@ pub mod token_usage;
 // Activity summaries (rule/LLM request builders + parsers) and webhook
 // delivery (payloads, signing, backoff, queue). Pure; no network here.
 pub mod summarizer;
+// Library sync between the owner's PCs (yMux-Server PROTOCOL.md section 9).
+pub mod sync;
 pub mod webhooks;
 
 // Reading an image off the OS clipboard. Desktop-only because `arboard` pulls
@@ -100,6 +104,10 @@ pub mod agent_chat_commands;
 #[cfg(feature = "desktop")]
 pub mod links;
 
+// The `library_*` commands.
+#[cfg(feature = "desktop")]
+pub mod library_commands;
+
 // Update checker. Feature-gated the same way as `commands` because it emits
 // Tauri events and pulls `reqwest` — both only relevant in the desktop build.
 #[cfg(feature = "desktop")]
@@ -108,6 +116,9 @@ pub mod updater;
 // Embedded browser child webview panes via Window::add_child (Tauri unstable).
 #[cfg(feature = "desktop")]
 pub mod embedded_browser;
+
+// GPU counter arithmetic for `sysmonitor` (pure).
+pub mod gpu_usage;
 
 // System resource monitor (CPU, RAM, disk, network, GPU). Desktop-only
 // because it emits Tauri events.

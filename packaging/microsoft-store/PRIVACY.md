@@ -1,6 +1,6 @@
 # yMux Privacy Policy / 개인정보 처리방침
 
-Effective date / 시행일: 2026-12-24
+Effective date / 시행일: 2027-01-02
 
 ---
 
@@ -108,11 +108,22 @@ removes it.
    encrypted so that the server cannot read them: the names and states of your
    agent panels, the screen text of a panel you open, and the agent's
    conversation (prompts, answers, plans, to-dos, subagent conversations), plus
-   model names and the names and descriptions of your own commands. Secrets are
+   model names, the names and descriptions of your own commands, and your PC's
+   load (processor, memory, graphics card names and use, disks, network speed).
+   Secrets are
    redacted by best-effort pattern matching. You can turn conversations off.
    Pictures from a conversation are sent only if you allow it. Notification
    titles (a panel's and a workspace's name) can be read by your server and pass
    through the push service of your phone's browser. **We receive nothing.**
+
+8. **Sync between your PCs and phone (optional, off by default).** If you turn it
+   on, your shared hotkeys and memos and some display settings are stored on the
+   yMux-Server that you run, so your other PCs and the phones you allowed can
+   read and change them. They are encrypted on your PC with a key that only your
+   devices hold; the server stores them but cannot read them. It can see that a
+   sync exists, which of your devices use it, and the number, size and time of
+   the records. Stopping sync on one PC leaves the encrypted copy on your server
+   for your other devices. **We receive nothing.**
 
 yMux's web interface runs on Microsoft Edge WebView2, a component of
 Windows. Microsoft may collect diagnostic data from WebView2 according to
@@ -238,10 +249,18 @@ yMux는 작업 상태를 복원하기 위해 다음 정보를 사용자 프로�
    연결된 기기에는 다음 내용을 서버가 읽을 수 없도록 종단 간 암호화해 보냅니다.
    에이전트 패널의 이름과 상태, 폰에서 연 패널의 화면 글자, 에이전트와의
    대화(프롬프트, 답변, 계획, 할 일, 서브에이전트 대화), 모델 이름, 사용자가 만든
-   명령의 이름과 설명입니다. 비밀값은 패턴 매칭으로 최대한 마스킹합니다. 대화
+   명령의 이름과 설명, PC 상태(프로세서, 메모리, 그래픽카드 이름과 사용률, 디스크,
+   네트워크 속도)입니다. 비밀값은 패턴 매칭으로 최대한 마스킹합니다. 대화
    전송은 끌 수 있고, 대화 속 사진은 허용한 경우에만 보냅니다. 알림 제목(패널과
    워크스페이스 이름)은 사용자의 서버가 읽을 수 있으며 폰 브라우저의 푸시 서비스를
    거칩니다. **개발자는 아무것도 받지 않습니다.**
+
+8. **PC와 폰 사이의 동기화(선택 기능, 기본값 꺼짐).** 켜면 공용 핫키와 메모, 일부
+   화면 설정이 직접 운영하는 yMux-Server에 저장되어, 다른 PC와 허용한 폰에서 읽고
+   고칠 수 있습니다. 내용은 사용자의 기기만 가진 키로 PC에서 암호화되므로 서버는
+   보관만 하고 읽을 수 없습니다. 서버는 동기화를 쓴다는 사실, 사용하는 기기, 기록의
+   개수와 크기, 시각은 알 수 있습니다. 한 PC에서 동기화를 중지해도 다른 기기를 위해
+   암호화된 사본은 서버에 남습니다. **개발자는 아무것도 받지 않습니다.**
 
 yMux의 화면은 Windows 구성 요소인 Microsoft Edge WebView2 위에서 동작합니다.
 Microsoft는 Windows 설정과 Microsoft 개인정보 처리방침에 따라 WebView2의 진단

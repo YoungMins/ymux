@@ -42,6 +42,8 @@ const USAGE_MINUTES_MAX: u64 = 366 * 24 * 60;
 /// Accounts past this much JSON are left out: sealed and base64'd, the reply
 /// must stay under the relay's 200 KiB body limit (PROTOCOL.md).
 const USAGE_BYTES: usize = 144 * 1024;
+const SYSTEM_GPUS_MAX: usize = 8;
+const SYSTEM_DISKS_MAX: usize = 16;
 /// Where the producers cut a text before it is redacted here
 /// (`chat::subagents`, `agent_commands`, `agent_models`).
 const SUB_NAME_CUT: usize = 60;
@@ -984,6 +986,63 @@ fn usage_cli(c: &Value) -> Option<Value> {
     Some(json!({"id": id, "stale": stale, "limits": limits}))
 }
 
+/// One decimal of a finite, non-negative number.
+fn tenth(v: Option<&Value>, max: f64) -> Option<f64> {
+    let n = v?.as_f64().filter(|n| n.is_finite())?;
+    let r = (n.clamp(0.0, max) * 10.0).round() / 10.0;
+    r.is_finite().then_some(r)
+}
+
+/// `system`: the status bar's figures, nothing else.
+fn system(data: &Value) -> Option<Value> {
+    if !data.get("ready")?.as_bool()? {
+        return Some(json!({"ready": false}));
+    }
+    let items = |key: &str| {
+        data.get(key)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+    };
+    let gpus: Vec<Value> = items("gpus")
+        .filter_map(|g| {
+            let used = tenth(g.get("used"), 100.0)?;
+            Some(json!({"name": label(str_of(g, "name")).trim(), "used": used}))
+        })
+        .take(SYSTEM_GPUS_MAX)
+        .collect();
+    let disks: Vec<Value> = items("disks")
+        .filter_map(|d| {
+            let used = tenth(d.get("used_gb"), f64::MAX)?;
+            let total = tenth(d.get("total_gb"), f64::MAX)?;
+            let name = label(mount_leaf(str_of(d, "name"))).trim().to_string();
+            Some(json!({"name": name, "used_gb": used, "total_gb": total}))
+        })
+        .take(SYSTEM_DISKS_MAX)
+        .collect();
+    let ram = data.get("ram")?;
+    let net = data.get("net")?;
+    Some(json!({
+        "ready": true,
+        "at_ms": as_count(data.get("at_ms")),
+        "cpu": tenth(data.get("cpu"), 100.0)?,
+        "ram": {"used_mb": as_count(ram.get("used_mb")), "total_mb": as_count(ram.get("total_mb"))},
+        "gpus": gpus,
+        "disks": disks,
+        "net": {"up": as_count(net.get("up")), "down": as_count(net.get("down"))},
+    }))
+}
+
+/// The last part of a mount point (`C:`, `Backup`, `/`): the folders above it
+/// may name the user.
+fn mount_leaf(mount: &str) -> &str {
+    let m = mount.trim_end_matches(['/', '\\']);
+    match m.rsplit(['/', '\\']).next() {
+        Some(leaf) if !leaf.is_empty() => leaf,
+        _ => mount,
+    }
+}
+
 /// A command name the phone may send back: as it is, or not at all.
 fn command_name(v: &Value) -> Option<&str> {
     v.as_str().filter(|n| !n.is_empty() && label(n) == *n)
@@ -1069,6 +1128,7 @@ pub fn reply_data(op: Op, data: &Value) -> Option<Value> {
         ),
         Op::Subagents => subagent_list(data),
         Op::Usage => usage(data),
+        Op::System => system(data),
         // Fails closed; the engine uses `commands_reply`, which knows the switch.
         Op::Commands => commands_reply(data, true),
         Op::Upload => upload(data),
@@ -2458,6 +2518,54 @@ mod tests {
             reply_data(Op::Interrupt, &json!({"result":"gone","restored":true})),
             Some(json!({"result":"gone"}))
         );
+    }
+
+    #[test]
+    fn a_system_reply_of_the_contract_passes_unchanged() {
+        let data = json!({"ready": true, "at_ms": 1797946278267u64, "cpu": 12.5,
+            "ram": {"used_mb": 8192, "total_mb": 16384},
+            "gpus": [{"name": "RTX 4090", "used": 75.0}],
+            "disks": [{"name": "C:", "used_gb": 250.5, "total_gb": 500.0}],
+            "net": {"up": 1024, "down": 2048}});
+        assert_eq!(reply_data(Op::System, &data), Some(data));
+        // No folder above the mount point leaves.
+        for (mount, leaf) in [("C:\\", "C:"), ("C:\\Users\\kim\\data", "data"), ("/", "/")] {
+            assert_eq!(mount_leaf(mount), leaf);
+        }
+        assert_eq!(
+            reply_data(Op::System, &json!({"ready": false, "cpu": 1})),
+            Some(json!({"ready": false}))
+        );
+    }
+
+    #[test]
+    fn a_system_reply_is_rebuilt_clamped_and_capped() {
+        let gpu = json!({"name": "G\u{202e}PU\n", "used": 250, "serial": "x"});
+        let disk = json!({"name": "disk ".repeat(100), "used_gb": 1.26, "total_gb": 2});
+        let mut gpus = vec![json!({"name": "nan", "used": null})];
+        gpus.resize(20, gpu);
+        let out = reply_data(
+            Op::System,
+            &json!({"ready": true, "host": "pc", "cpu": -3, "ram": {"used_mb": -1, "free": 9},
+                    "gpus": gpus, "disks": vec![disk; 20], "net": {}}),
+        )
+        .unwrap();
+        assert_eq!(out.as_object().unwrap().len(), 7);
+        assert_eq!(out["cpu"], json!(0.0));
+        assert_eq!(out["ram"], json!({"used_mb": 0, "total_mb": 0}));
+        assert_eq!(out["gpus"].as_array().unwrap().len(), 8);
+        assert_eq!(out["gpus"][0], json!({"name": "GPU", "used": 100.0}));
+        assert_eq!(out["disks"].as_array().unwrap().len(), 16);
+        assert_eq!(out["disks"][0]["used_gb"], json!(1.3));
+        assert_eq!(
+            out["disks"][0]["name"].as_str().unwrap().chars().count(),
+            LABEL_MAX
+        );
+        // A figure that is missing or no number is not invented.
+        for cpu in [json!(null), json!("5")] {
+            let bad = json!({"ready": true, "cpu": cpu, "ram": {}, "net": {}});
+            assert_eq!(reply_data(Op::System, &bad), None);
+        }
     }
 
     fn usage_of(accounts: Value) -> Value {

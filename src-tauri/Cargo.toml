@@ -1,6 +1,6 @@
 [package]
 name = "ymux"
-version = "2.9.5"
+version = "2.10.0"
 description = "A lightweight tmux-inspired terminal multiplexer for Windows and macOS"
 edition = "2021"
 license = "MIT"
@@ -177,6 +177,10 @@ windows = { version = "0.56", features = [
     # GetTimeZoneInformation: the local calendar day of the daily webhook
     # digest (webhooks::digest).
     "Win32_System_Time",
+    # Pdh*: the `GPU Engine` counters of the status bar (sysmonitor).
+    "Win32_System_Performance",
+    # CreateDXGIFactory1: the GPUs' names and LUIDs (sysmonitor).
+    "Win32_Graphics_Dxgi",
 ] }
 # Creates the hook receiver's socket so SO_EXCLUSIVEADDRUSE can be set before
 # bind. Already in the lock via reqwest/tokio; Windows-only because Unix

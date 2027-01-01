@@ -1,0 +1,7 @@
+{
+  "aad": "ymux-sync-v1|grant|0b9a7f0e-5c1d-4e55-9f7a-3d2c1b0a9e8d|7c4e2a10-8b3f-4a6d-b5e1-9d0f2c3b4a51",
+  "body": "CwsLCwsLCwsLCwsLIsApxdGjc2yo-5oNYFEmVIwxeOqEK8HWhD9bIRbJbm4zcDzCxhXtb6g-fvTFUFNaaDE0KOf6Rl-zJrZxqjQFIxDqvUXnawsR7b3oxc6pbbhqae5qyIPJhVGmyLY8CG1NCVHwqoRIsHnkN6wTqm7phgbx_z8RGKhoRWy3H6RJXv2c2DicKHYWMELJBa-huWfSXhI4wk9yqrvrGWySwbajjiTa5FD-aHT9Piyn1pfjWYjs2lJ9k-Kb_KEZ2JkTZBQGozZLZVntmeWUky_kR_l5DFo5-l2jImmrrqwTh8a2",
+  "link_key_hex": "abaa69f263220b94056c1883abf1544bc052736911f1fad02760342e121b0964",
+  "nonce_hex": "0b0b0b0b0b0b0b0b0b0b0b0b",
+  "plaintext": "{\"keys\":[{\"e\":1,\"k\":\"clHfleJ-5yriUKkmkRU5m6JYK5zMDXrWBcqrRzbNgSM\"}],\"space\":\"43e9212edf885b689ede8d0619e37867\",\"vk\":\"BPuwraTf0VTnf7fBUSKwgjzyOCX669u2MtiYOb9qdkQM2a1JSgPFG9LwZ9fy8YlhLMtKoaq98caknx54rVlihKo\"}"
+}

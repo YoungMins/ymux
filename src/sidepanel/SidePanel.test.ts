@@ -81,7 +81,7 @@ it("hosts both views in one panel; usage polls only while it is the visible view
   expect(read).toHaveBeenCalledTimes(3);
   const tabs = panel.querySelectorAll<HTMLElement>('[role="tab"]');
   expect(tabs[0].getAttribute("aria-selected")).toBe("true");
-  expect(tabs[1].getAttribute("aria-selected")).toBe("false");
+  expect(tabs[2].getAttribute("aria-selected")).toBe("false");
 });
 
 it("toggles closed on the showing view and returns focus to the active pane", async () => {
@@ -102,8 +102,8 @@ it("clicking the active tab keeps the panel open; the close button closes it", a
   const tabs = panel.querySelectorAll<HTMLElement>('[role="tab"]');
   tabs[0].click();
   expect(panel.classList.contains("side-panel--open")).toBe(true);
-  tabs[1].click();
-  expect(tabs[1].getAttribute("aria-selected")).toBe("true");
+  tabs[2].click();
+  expect(tabs[2].getAttribute("aria-selected")).toBe("true");
   panel.querySelector<HTMLElement>(".side-panel__close")!.click();
   expect(panel.classList.contains("side-panel--open")).toBe(false);
 });
@@ -114,7 +114,7 @@ it("seeds the first run from the legacy token dock state", async () => {
   await vi.advanceTimersByTimeAsync(0);
   expect(panel.classList.contains("side-panel--open")).toBe(true);
   expect(panel.querySelector('[role="tab"][aria-selected="true"]')).toBe(
-    panel.querySelectorAll('[role="tab"]')[1],
+    panel.querySelectorAll('[role="tab"]')[2],
   );
 });
 
@@ -135,19 +135,21 @@ it("arrow keys, Home and End move between tabs with wrap-around and never close"
   press("ArrowRight");
   expect(tabs[2].getAttribute("aria-selected")).toBe("true");
   press("ArrowRight");
+  expect(tabs[3].getAttribute("aria-selected")).toBe("true");
+  press("ArrowRight");
   expect(tabs[0].getAttribute("aria-selected")).toBe("true");
   press("ArrowLeft");
-  expect(tabs[2].getAttribute("aria-selected")).toBe("true");
+  expect(tabs[3].getAttribute("aria-selected")).toBe("true");
   press("Home");
   expect(tabs[0].getAttribute("aria-selected")).toBe("true");
   press("End");
-  expect(tabs[2].getAttribute("aria-selected")).toBe("true");
+  expect(tabs[3].getAttribute("aria-selected")).toBe("true");
   press("ArrowLeft");
-  expect(tabs[1].getAttribute("aria-selected")).toBe("true");
+  expect(tabs[2].getAttribute("aria-selected")).toBe("true");
   expect(panel.classList.contains("side-panel--open")).toBe(true);
-  const view = panel.querySelector(`#${tabs[1].getAttribute("aria-controls")}`)!;
+  const view = panel.querySelector(`#${tabs[2].getAttribute("aria-controls")}`)!;
   expect(view.getAttribute("role")).toBe("tabpanel");
-  expect(view.getAttribute("aria-labelledby")).toBe(tabs[1].id);
+  expect(view.getAttribute("aria-labelledby")).toBe(tabs[2].id);
 });
 
 it("refits the workspace only when the panel opens or closes, not on view switches", async () => {
@@ -157,7 +159,7 @@ it("refits the workspace only when the panel opens or closes, not on view switch
   manager.refitActive.mockClear();
   toggleFileDock();
   expect(manager.refitActive).toHaveBeenCalledTimes(1);
-  panel.querySelectorAll<HTMLElement>('[role="tab"]')[1].click();
+  panel.querySelectorAll<HTMLElement>('[role="tab"]')[2].click();
   expect(manager.refitActive).toHaveBeenCalledTimes(1);
   panel.querySelector<HTMLElement>(".side-panel__close")!.click();
   expect(manager.refitActive).toHaveBeenCalledTimes(2);
@@ -171,7 +173,7 @@ it("toggleSidePanel opens on the last-used view and closes again", async () => {
   toggleSidePanel();
   expect(panel.classList.contains("side-panel--open")).toBe(true);
   expect(panel.querySelector('[role="tab"][aria-selected="true"]')).toBe(
-    panel.querySelectorAll('[role="tab"]')[1],
+    panel.querySelectorAll('[role="tab"]')[2],
   );
   toggleSidePanel();
   expect(panel.classList.contains("side-panel--open")).toBe(false);

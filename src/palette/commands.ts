@@ -1,7 +1,7 @@
 import type { WorkspaceManager } from "../workspace/WorkspaceManager";
 import { t } from "../i18n/i18n";
 import { askText } from "../ui/Dialog";
-import { openTokenDock, toggleFileDock } from "../sidepanel/SidePanel";
+import { openMemos, openTokenDock, toggleFileDock } from "../sidepanel/SidePanel";
 import { api } from "../ipc/bridge";
 import { reviewChangesAt } from "../diff/reviewFocused";
 import { openFanoutCompare } from "../fanout/FanoutCompare";
@@ -20,6 +20,7 @@ export interface CommandDef {
 export function builtinCommands(manager: WorkspaceManager): CommandDef[] {
   return [
     { id: "usage.add", label: () => t("usage.title"), action: () => openTokenDock() },
+    { id: "memos.open", label: () => t("memoLib.command"), action: () => openMemos() },
     { id: "onboard.show", label: () => t("onboard.show"), action: () => showFirstRun() },
     {
       id: "pane.splitH",

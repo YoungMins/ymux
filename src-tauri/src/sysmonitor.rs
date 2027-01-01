@@ -1,13 +1,14 @@
 //! System resource monitor that polls CPU, RAM, disks, network, and GPU
 //! usage at a regular interval and emits the snapshot as a Tauri event.
 //!
-//! The heavy lifting is done by the `sysinfo` crate (cross-platform) plus
-//! Windows-specific GPU usage queries via the D3DKMT kernel thunk.
+//! The heavy lifting is done by the `sysinfo` crate (cross-platform); GPU
+//! load is Windows only, from the PDH `GPU Engine` counters.
 //!
 //! Architecture mirrors `updater.rs`: a single named thread, fire-and-forget
 //! via `start_sysmonitor(app)`, all errors are non-fatal warnings.
 
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
@@ -48,6 +49,20 @@ pub struct DiskInfo {
 pub struct NetInfo {
     pub upload_bytes_sec: u64,
     pub download_bytes_sec: u64,
+}
+
+// ── Latest reading ─────────────────────────────────────────────────────────
+
+/// Kept for a paired device's `system` read, which cannot wait for a poll.
+static LATEST: Mutex<Option<(SystemSnapshot, u64, Instant)>> = Mutex::new(None);
+/// A monitor that stopped must not pass for the load of now.
+const LATEST_MAX_AGE: Duration = Duration::from_secs(10);
+
+/// The last snapshot and the epoch ms it was read at, unless it is old.
+pub fn latest() -> Option<(SystemSnapshot, u64)> {
+    let last = LATEST.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, at_ms, read) = last.as_ref()?;
+    (read.elapsed() <= LATEST_MAX_AGE).then(|| (s.clone(), *at_ms))
 }
 
 // ── Filters ─────────────────────────────────────────────────────────────────
@@ -108,6 +123,8 @@ fn monitor_loop(app: AppHandle) {
         polls = polls.wrapping_add(1);
         if polls % DISK_EVERY == 0 {
             disks.refresh(true);
+            #[cfg(windows)]
+            gpu_poller.refresh_adapters();
         }
 
         let cpu_usage = sys.global_cpu_usage();
@@ -177,6 +194,12 @@ fn monitor_loop(app: AppHandle) {
             net,
         };
 
+        let at_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64);
+        *LATEST.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some((snapshot.clone(), at_ms, Instant::now()));
+
         if let Err(e) = app.emit(SYSMONITOR_EVENT, &snapshot) {
             tracing::warn!(error = %e, "emit sysmonitor snapshot failed");
         }
@@ -185,164 +208,184 @@ fn monitor_loop(app: AppHandle) {
     }
 }
 
-// ── Windows GPU usage via D3DKMT ───────────────────────────────────────────
+// ── Windows GPU usage via PDH, named by DXGI ───────────────────────────────
 
 #[cfg(windows)]
 mod gpu {
+    use windows::core::{w, PCWSTR};
+    use windows::Win32::Graphics::Dxgi::{
+        CreateDXGIFactory1, IDXGIFactory1, DXGI_ADAPTER_DESC1, DXGI_ADAPTER_FLAG_SOFTWARE,
+        DXGI_ERROR_NOT_FOUND,
+    };
+    use windows::Win32::System::Performance::{
+        PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW,
+        PdhOpenQueryW, PDH_CSTATUS_NEW_DATA, PDH_CSTATUS_VALID_DATA, PDH_FMT_COUNTERVALUE_ITEM_W,
+        PDH_FMT_DOUBLE, PDH_MORE_DATA,
+    };
+
     use super::GpuInfo;
+    use crate::gpu_usage::adapter_usage;
 
-    /// Attempts to read GPU engine utilization via the Windows D3DKMT kernel
-    /// interface. Falls back to an empty vec on any failure — GPU stats are
-    /// best-effort.
+    /// GPU load as Task Manager counts it. Best effort: when PDH or DXGI
+    /// fails the list is empty and the bar says N/A.
     pub struct GpuPoller {
-        adapters: Vec<AdapterEntry>,
-    }
-
-    struct AdapterEntry {
-        name: String,
-        handle: u32,
+        query: Option<Query>,
+        adapters: Vec<(u64, String)>,
     }
 
     impl GpuPoller {
         pub fn new() -> Self {
-            let adapters = enumerate_adapters();
-            Self { adapters }
+            Self {
+                query: Query::open(),
+                adapters: adapters(),
+            }
+        }
+
+        /// A card can come and go (a dock, a driver restart).
+        pub fn refresh_adapters(&mut self) {
+            if self.query.is_none() {
+                self.query = Query::open();
+            }
+            self.adapters = adapters();
         }
 
         pub fn poll(&mut self) -> Vec<GpuInfo> {
+            let Some(samples) = self.query.as_ref().and_then(Query::read) else {
+                return Vec::new();
+            };
+            let usage = adapter_usage(&samples);
             self.adapters
                 .iter()
-                .filter_map(|a| {
-                    let usage = query_engine_usage(a.handle).unwrap_or(-1.0);
-                    if usage < 0.0 {
-                        return None;
-                    }
-                    Some(GpuInfo {
-                        name: a.name.clone(),
-                        usage: usage as f32,
-                    })
+                .map(|(luid, name)| GpuInfo {
+                    name: name.clone(),
+                    usage: usage.get(luid).copied().unwrap_or(0.0),
                 })
                 .collect()
         }
     }
 
-    fn enumerate_adapters() -> Vec<AdapterEntry> {
-        // Use the Windows registry to discover display adapters. This is
-        // simpler than calling D3DKMTEnumAdapters (which needs linking to
-        // gdi32). The registry path contains the adapter description.
-        use windows::core::PCWSTR;
-        use windows::Win32::System::Registry::*;
+    /// An open PDH query with its one wildcard counter.
+    struct Query {
+        query: isize,
+        counter: isize,
+    }
 
-        let mut result = Vec::new();
-        let subkey = wide_string("SYSTEM\\CurrentControlSet\\Control\\Video");
-        let mut hkey = HKEY::default();
-        let status = unsafe {
-            RegOpenKeyExW(
-                HKEY_LOCAL_MACHINE,
-                PCWSTR(subkey.as_ptr()),
-                0,
-                KEY_READ,
-                &mut hkey,
-            )
+    impl Drop for Query {
+        fn drop(&mut self) {
+            // Closing the query frees its counters too.
+            unsafe { PdhCloseQuery(self.query) };
+        }
+    }
+
+    impl Query {
+        fn open() -> Option<Self> {
+            let mut query = 0;
+            if unsafe { PdhOpenQueryW(PCWSTR::null(), 0, &mut query) } != 0 {
+                return None;
+            }
+            let mut this = Self { query, counter: 0 };
+            // "English": counter names are translated on a localised Windows.
+            let path = w!("\\GPU Engine(*)\\Utilization Percentage");
+            if unsafe { PdhAddEnglishCounterW(query, path, 0, &mut this.counter) } != 0 {
+                return None;
+            }
+            // A utilisation is the difference of two samples: take the first.
+            unsafe { PdhCollectQueryData(query) };
+            Some(this)
+        }
+
+        /// Collect, then every instance as (name, percent).
+        fn read(&self) -> Option<Vec<(String, f64)>> {
+            if unsafe { PdhCollectQueryData(self.query) } != 0 {
+                return None;
+            }
+            // Processes that start between sizing and reading make the
+            // buffer too small again.
+            let mut size = 0u32;
+            let mut buf: Vec<u64> = Vec::new();
+            for _ in 0..6 {
+                let mut count = 0u32;
+                // u64 for the items' alignment; the names follow them.
+                let items = (!buf.is_empty()).then(|| buf.as_mut_ptr().cast());
+                let status = unsafe {
+                    PdhGetFormattedCounterArrayW(
+                        self.counter,
+                        PDH_FMT_DOUBLE,
+                        &mut size,
+                        &mut count,
+                        items,
+                    )
+                };
+                if status == PDH_MORE_DATA {
+                    // The size is only to be trusted when none was given:
+                    // after a buffer that was too small, ask again first.
+                    if buf.is_empty() {
+                        buf = vec![0; (size as usize).div_ceil(8)];
+                        size = (buf.len() * 8) as u32;
+                    } else {
+                        buf.clear();
+                        size = 0;
+                    }
+                    continue;
+                }
+                if status != 0 || buf.is_empty() {
+                    return None;
+                }
+                // SAFETY: on success PDH filled `count` items at the start of
+                // `buf`, their names pointing further into it.
+                let items = unsafe {
+                    std::slice::from_raw_parts(
+                        buf.as_ptr().cast::<PDH_FMT_COUNTERVALUE_ITEM_W>(),
+                        count as usize,
+                    )
+                };
+                return Some(
+                    items
+                        .iter()
+                        .filter(|i| {
+                            matches!(
+                                i.FmtValue.CStatus,
+                                PDH_CSTATUS_VALID_DATA | PDH_CSTATUS_NEW_DATA
+                            ) && !i.szName.is_null()
+                        })
+                        .filter_map(|i| {
+                            let name = unsafe { i.szName.to_string() }.ok()?;
+                            // SAFETY: the format asked for is the double.
+                            Some((name, unsafe { i.FmtValue.Anonymous.doubleValue }))
+                        })
+                        .collect(),
+                );
+            }
+            None
+        }
+    }
+
+    /// The hardware adapters as (LUID, description), in DXGI's order; empty
+    /// when DXGI fails.
+    fn adapters() -> Vec<(u64, String)> {
+        let mut out = Vec::new();
+        let Ok(factory) = (unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }) else {
+            return out;
         };
-        if status.is_err() {
-            return result;
+        for index in 0..32 {
+            let adapter = match unsafe { factory.EnumAdapters1(index) } {
+                Ok(a) => a,
+                Err(e) if e.code() == DXGI_ERROR_NOT_FOUND => break,
+                Err(_) => return Vec::new(),
+            };
+            let mut desc = DXGI_ADAPTER_DESC1::default();
+            if unsafe { adapter.GetDesc1(&mut desc) }.is_err()
+                || desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0
+            {
+                continue;
+            }
+            let len = desc.Description.iter().position(|&c| c == 0);
+            let name = String::from_utf16_lossy(&desc.Description[..len.unwrap_or(128)]);
+            let luid = desc.AdapterLuid;
+            let luid = (u64::from(luid.HighPart as u32) << 32) | u64::from(luid.LowPart);
+            out.push((luid, name));
         }
-
-        let mut idx = 0u32;
-        loop {
-            let mut name_buf = [0u16; 512];
-            let mut name_len = name_buf.len() as u32;
-            let status = unsafe {
-                RegEnumKeyExW(
-                    hkey,
-                    idx,
-                    windows::core::PWSTR(name_buf.as_mut_ptr()),
-                    &mut name_len,
-                    None,
-                    windows::core::PWSTR::null(),
-                    None,
-                    None,
-                )
-            };
-            if status.is_err() {
-                break;
-            }
-            idx += 1;
-
-            // Each GUID subkey has a "0000" child containing "DriverDesc".
-            let sub = format!(
-                "SYSTEM\\CurrentControlSet\\Control\\Video\\{}\\0000",
-                String::from_utf16_lossy(&name_buf[..name_len as usize])
-            );
-            let sub_wide = wide_string(&sub);
-            let mut sub_hkey = HKEY::default();
-            let ok = unsafe {
-                RegOpenKeyExW(
-                    HKEY_LOCAL_MACHINE,
-                    PCWSTR(sub_wide.as_ptr()),
-                    0,
-                    KEY_READ,
-                    &mut sub_hkey,
-                )
-            };
-            if ok.is_err() {
-                continue;
-            }
-            let mut data_buf = [0u8; 1024];
-            let mut data_len = data_buf.len() as u32;
-            let mut kind = REG_VALUE_TYPE(0);
-            let val_name = wide_string("DriverDesc");
-            let qok = unsafe {
-                RegQueryValueExW(
-                    sub_hkey,
-                    PCWSTR(val_name.as_ptr()),
-                    None,
-                    Some(&mut kind),
-                    Some(data_buf.as_mut_ptr()),
-                    Some(&mut data_len),
-                )
-            };
-            let _ = unsafe { RegCloseKey(sub_hkey) };
-            if qok.is_err() || kind != REG_SZ {
-                continue;
-            }
-            let desc = String::from_utf16_lossy(
-                &data_buf[..data_len as usize]
-                    .chunks_exact(2)
-                    .map(|c| u16::from_le_bytes([c[0], c[1]]))
-                    .collect::<Vec<u16>>(),
-            )
-            .trim_end_matches('\0')
-            .to_string();
-            if desc.is_empty() {
-                continue;
-            }
-            // Deduplicate by name.
-            if result.iter().any(|a: &AdapterEntry| a.name == desc) {
-                continue;
-            }
-            result.push(AdapterEntry {
-                name: desc,
-                handle: idx - 1,
-            });
-        }
-        let _ = unsafe { RegCloseKey(hkey) };
-        result
-    }
-
-    fn query_engine_usage(_handle: u32) -> Result<f64, ()> {
-        // GPU utilization via D3DKMT requires linking to gdi32.dll at runtime
-        // and is quite involved. For the MVP, we return a sentinel to indicate
-        // "not available". The frontend can hide the GPU section gracefully.
-        //
-        // A future enhancement can use PDH counters:
-        // "\GPU Engine(*)\Utilization Percentage" (available on Win10 1709+).
-        Err(())
-    }
-
-    fn wide_string(s: &str) -> Vec<u16> {
-        s.encode_utf16().chain(std::iter::once(0)).collect()
+        out
     }
 }
 

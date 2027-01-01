@@ -37,7 +37,7 @@ const PATHS = {
 } as const;
 
 type Own = keyof typeof PATHS;
-export type ChatIcon = Own | "agent" | "check" | "close" | "up" | "down" | "send" | "question";
+export type ChatIcon = Own | "agent" | "check" | "close" | "up" | "down" | "send" | "question" | "hotkeys";
 
 /// A span holding the SVG; CSS sizes it in em so it follows the font size.
 export function icon(name: ChatIcon): HTMLSpanElement {
@@ -48,7 +48,7 @@ export function icon(name: ChatIcon): HTMLSpanElement {
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
       `stroke-linecap="round" stroke-linejoin="round" focusable="false">${PATHS[name as Own]}</svg>`;
   } else {
-    const shared = { agent: "sparkle", check: "check", close: "close", up: "arrowUp", down: "arrowDown", send: "arrowUp", question: "info" } as const;
+    const shared = { agent: "sparkle", check: "check", close: "close", up: "arrowUp", down: "arrowDown", send: "arrowUp", question: "info", hotkeys: "keyboard" } as const;
     s.innerHTML = iconSvg(shared[name as keyof typeof shared]);
   }
   return s;

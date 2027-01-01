@@ -5,7 +5,7 @@ themselves against. Every value is deterministic and made from the fixed test in
 `keys.json` (never use these keys for anything else):
 
 - Signing keys: ECDSA P-256 private keys are 32 identical bytes (`0x01` desktop, `0x02` device,
-  `0x03` push). Signatures use RFC 6979, so a given message always gives the same signature.
+  `0x03` push; the sync write key is derived instead, see `sync_keys.json`). Signatures use RFC 6979, so a given message always gives the same signature.
 - Key agreement keys: ECDH P-256, private keys again 32 identical bytes: `0x04` for the device's
   `ek`, `0x05` for the desktop's `dk` (the one carried in the QR). Public keys are raw uncompressed
   SEC1 points (65 bytes) as b64u.
@@ -67,6 +67,15 @@ Each `sealed_*.json` holds `link_key_hex`, `aad`, `nonce_hex`, `plaintext` and `
 `body = b64u(nonce || AES-256-GCM(K, nonce, aad, plaintext))` and the ciphertext includes the
 16-byte tag. `direction` is `p2d` (device to desktop) or `d2p`. All of them use the `K` of
 `link_key.json`.
+
+Sync (section 9 of the protocol):
+
+| File | What |
+|---|---|
+| `sync_keys.json` | Space key `SK` = 16 bytes of `0x53`, the sync code with and without hyphens, the HKDF outputs for `write\|0`, `read\|0` and `read\|1`, `vk` and the space id |
+| `sync_item.json` | A memo record of epoch 1: the payload string `p`, its signature, plaintext, AAD, nonce (12 bytes of `0x09`), `body`, `hash`, the content hash and the bytes it is taken over. `tombstone` is a second, deleted record (nonce `0x0a`) |
+| `sync_enter.json` | The `enter` signed string, `sig` and frame for the desktop id, origin and challenge nonce above |
+| `sync_frames.json` | One example of each request and answer, the `no` refusal and the two hints |
 
 ## Checking your implementation
 

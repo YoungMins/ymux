@@ -991,6 +991,15 @@ body,
   cursor: pointer;
 }
 
+.hotkey-modal__row-btn--text {
+  width: auto;
+  max-width: 130px;
+  padding: 0 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .btn--icon:hover,
 .hotkey-modal__row-btn:hover {
   color: var(--accent);
@@ -1103,6 +1112,9 @@ body,
   gap: var(--sp-1);
   padding: 2px 2px var(--sp-1) 2px;
   flex: 0 0 auto;
+  /* About three rows, then it scrolls. */
+  max-height: 84px;
+  overflow-y: auto;
 }
 
 .hotkey-bar__btn {
@@ -1122,6 +1134,12 @@ body,
 .hotkey-bar__btn:hover {
   border-color: var(--accent);
   color: var(--accent);
+}
+
+.hotkey-bar__divider {
+  align-self: stretch;
+  width: 1px;
+  background: var(--border);
 }
 
 .hotkey-bar__btn--manage {
@@ -1208,8 +1226,26 @@ body,
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
-  max-height: 50vh;
+  max-height: 26vh;
+  /* The dialog scrolls as a whole: a list must not be squeezed. */
+  flex: none;
   overflow-y: auto;
+}
+
+.hotkey-modal__add {
+  align-self: flex-start;
+}
+
+.hotkey-modal__error {
+  margin: 0;
+  color: var(--status-warn);
+  font-size: var(--fs-sm);
+}
+
+.hotkey-modal--saving .hotkey-modal__list,
+.hotkey-modal--saving .hotkey-modal__add {
+  pointer-events: none;
+  opacity: 0.6;
 }
 
 .hotkey-modal__row {
@@ -4201,6 +4237,14 @@ body,
   margin: var(--sp-2) 0 var(--sp-1);
 }
 /* Settings -> Remote server (src/settings/RemoteSection.ts) */
+.sync-code {
+  user-select: all;
+  word-break: break-all;
+}
+.sync-pcs {
+  margin: 0;
+  padding-inline-start: 1.2em;
+}
 .remote-wide {
   width: 100%;
 }
@@ -5689,4 +5733,50 @@ button.toast:hover { border-color: var(--accent); }
 .pane__chat > * {
   flex: 1 1 auto;
   min-height: 0;
+}
+
+/* A shared hotkey a phone wrote, waiting for the owner's answer. */
+.hotkey-bar__btn--ask {
+  border-style: dashed;
+  border-color: var(--warn-edge);
+}
+.hotkey-modal__ask-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ask-dialog {
+  max-height: 72vh;
+  overflow-y: auto;
+}
+.ask-dialog__command {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  color: var(--fg-muted);
+  font-size: var(--fs-md);
+  max-height: 30vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.ask-dialog__command--new {
+  border-color: var(--accent-edge);
+  background: var(--accent-soft);
+  color: var(--fg);
+}
+.ask-dialog__head,
+.ask-dialog__note {
+  color: var(--fg-muted);
+  font-size: var(--fs-md);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.ask-dialog .dialog__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
 }
