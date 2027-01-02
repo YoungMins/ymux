@@ -61,6 +61,8 @@ ymux/
 │       ├── textfile.rs         # EOL/BOM/encoding-safe text read/write (pure)
 │       ├── token_usage/        # Usage view backend: Claude/Codex/Antigravity (provider `agy`: only each `brain/<id>/.system_generated/logs/transcript_full.jsonl`, deduped by conversation+step like Claude; project from `cache/conversation_metadata.json`, healed later; limits and login from `agy usage --json`, run in the background by agy_quota.rs; login.rs: a card is logged in only with a real token or key) session-log parse, persistent per-file index (index.rs: summaries keyed by path+len+mtime, appended files read from a saved offset, sharded JSON under <config>/ymux/token-index, budgeted newest-first first indexing, no file cap (a 1M-file safety valve only, reported as file_limit_hit)). A file leaves the figures ONLY by RETIREMENT, and only when THAT file is confirmed gone (disk::presence: NotFound while its root is reachable; a truncated/failed listing, an unavailable root, an unusable store all just keep the entry and retry); retired.rs folds it into <config>/ymux/token-index/retired.json (user data, format 2: per-Claude-or-agy-key record of what was folded and under which account/model/project, so a later LARGER copy upgrades it in place and a retiring loser never depends on a live winner; Codex per-session max cumulative; atomic, previous kept as retired.json.bak; shards of retired files are deleted two refreshes later, only after the store was read back, covers them and .bak was refreshed; an unreadable or newer-format store is NEVER replaced: it turns the store read-only and sets snapshot.retired_unavailable; Index::reset_retired is the only wipe and is unwired). INDEX_VERSION bumps need a migrate_shard arm + fixture, RETIRED_FORMAT bumps a migrate_retired arm + fixture (harden2_tests fails otherwise); a complete summary is never overwritten by an unfinished re-parse. real_tests.rs holds the three #[ignore]d gates for the real deletion (build_real_index_in_place, verify_real_index_covers, simulate_real_deletion)) + collect, aggregate (cross-file dedup: Claude by message id, agy by conversation+step, Codex per-session cumulative; rows, hourly heatmap; retired rows map to a card via the account, its `also`, else the default account); quota fetch + cache (desktop)
 │       ├── tray.rs             # Tray icon, hide-to-tray, quit handshake commands, and `tauri-plugin-window-state` (main window only: size, position, maximized; saved on tray-hide and quit) (desktop)
+│       ├── storage/            # Storage cleanup, pure core (rule 24; NOT desktop-gated, roots injected): mod (`classify` = the allowlist, `resolve_roots` = the debug-build refusal), walk (never follows a link), protect (what is in use), owners (which transcripts name a `s/<digits>` temp folder), scan, delete (decides everything again)
+│       ├── storage_commands.rs # Its guarded `storage_get` / `storage_total` / `storage_refresh` / `storage_delete`, the scan thread and the 6 h totals timer, `storage://changed` / `storage://progress` (desktop)
 │       ├── sysmonitor.rs       # System monitor (desktop); GPU load on Windows only: PDH `GPU Engine` counters, names and LUIDs from DXGI
 │       ├── gpu_usage.rs        # Those counters added up per adapter and engine (pure)
 │       ├── updater.rs          # Update checker (desktop; not started in the packaged Store build)
@@ -81,6 +83,7 @@ ymux/
 │   ├── sidepanel/          # Right-side panel with a Files/Memos/Usage/Manager view switcher (SidePanel)
 │   ├── filedock/           # Side-panel state + cwd follow (dockModel, cwdFollow)
 │   ├── tokenmonitor/       # AI token usage view (TokenMonitor, model: grouping, totals, heatmap)
+│   ├── storage/            # Side panel "Usage | Storage" (rule 24): StorageView (totals, cleanable list, confirm dialogs), storageModel (pure: filters, which ids are sent); strings `i18n/storageStrings.ts`
 │   ├── files/              # Files pane (fileOpenTarget: image/html/default routing table (pure), FilesPane, fileModel, preview, clipboard: app-wide files clipboard, keys: pure keymap, navState: requested vs listed folder, followGate: holds cwd-follow while typing)
 │   ├── image/              # Image pane (`pane_kind: "image"`, ImagePane: `fs_read_image` bytes -> blob: URL, fit/100%/reload; blobUrl.ts: one live URL, revoked on change/dispose)
 │   ├── preview/            # previewUrl.ts: is a URL the preview server's (rule 20) (pure)
@@ -90,7 +93,7 @@ ymux/
 │   ├── fanout/             # Fan-out dialog + compare overlay (FanoutDialog, FanoutCompare, lanes, plan, layout, readyGate, blockingScreen)
 │   ├── workspace/          # WorkspaceManager + WorkspaceBar ("+" launcher: opens newPanel.ts) + newPanelModel.ts (pure: the one New panel list, agents / terminals / panel kinds, shared by the "+", the canvas context menu and the palette) + newPanel.ts (menu + palette commands, agent scan) + WorkspacePanel + agentTree (workspace panel tree) + inbox.ts (attention inbox model); agentTiming (stuck rule, `AgentClocks`, `turnTransitions`); agentLaunch (launcher command line), chatMode (pure, rule 22: effective view, ready latch, send outcome), interrupted (pure: a Claude turn stopped with Escape fires no hook, so the screen settles it to idle), activePane, fontSize, reorder, sections (favourites/categories/archive order, `moveToSectionEnd`, pure; INVARIANT: `config.workspaces` is in display order, archived last, the active workspace is never archived), hiddenBuilds (workspaces the manager hydrated without showing; `HiddenBuilds`), autoResume (`launchPlan`: a hidden hydrate neither resumes agents nor runs saved startup commands; per-workspace "Resume agents on open" switch, default on, off when archived), viewerTab (reused viewer panel per anchor pane), workspaceLabel 
 │   ├── terminal/           # TerminalPane + HotKeyBar + bottomAnchor (bottom-anchored prompt), menuDetect (menu detection for remote answer/peek and the dialog check), pathLinks (clickable paths: pathRow -> pathMatch -> pathProbe -> pathOpen); paste, ime, dropPaths, shellQuote, paneStatus, tabLabel, resumePlan (resume vs replay on spawn), restoreGuard/scrollbackPersist, viewportSync, pinnedGrid (the FitAddon's inverse: the grid a box holds, for the canvas zoom pin)
-│   ├── chat/               # Chat view of an agent panel (experimental, rule 22): ChatView, chatModel (pure), transcript, host.ts (the contract with WorkspaceManager), composer, menuBar, modelBar (model + effort), subagentPanel, commandHint/commandMatch/commandTable (slash-command hints), commandCard (the chat's own cards for bare `/resume` and `/autocompact`), toolCard, toolLabel, highlight, diffView, markdownView, fileLink, popover; fakeHost + demo.html/demo.ts are for tests and local preview only. Strings in `i18n/chatStrings.ts` and `chatSettingsStrings.ts`
+│   ├── chat/               # Chat view of an agent panel (experimental, rule 22): ChatView, chatModel (pure), transcript, host.ts (the contract with WorkspaceManager), composer, promptNav + promptBar (jumping between the user's own prompts), menuBar, modelBar (model + effort), subagentPanel, commandHint/commandMatch/commandTable (slash-command hints), commandCard (the chat's own cards for bare `/resume` and `/autocompact`), toolCard, toolLabel, highlight, diffView, markdownView, fileLink, popover; fakeHost + demo.html/demo.ts are for tests and local preview only. Strings in `i18n/chatStrings.ts` and `chatSettingsStrings.ts` and `chatNavStrings.ts`
 │   ├── browser/            # BrowserPane (iframe) + EmbeddedBrowserPane (child webview)
 │   ├── layout/             # LayoutTree (legacy `root` tree: read by canvas migration and written once for a new workspace's `root`) + Pane interface
 │   ├── canvas/             # Canvas workspaces: geometry (pure: transforms, zoom, placement, card threshold, visibility, `snapMove`/`snapResize`: edge/centre-line then 8 px grid snap, `Alt` bypasses; known limit: a resized terminal panel rounds to whole cells, so an edge snap can leave up to one cell of gap), minimapModel (pure) + Minimap (DOM; `canvas_minimap` in `config/model.rs`, hidden while a panel is fullscreen), panels (pure: panel list ops, `workspaceIdOfPanel`, links dropped with their panel), migrate (root tree → panels, once, area size), panelMenu (context-menu extension registry), splitTree (split layout mode, pure: tile tree parse/reconcile/split/remove/ratio/layout + dividers, first tree from canvas rects; per-workspace `layout_mode`/`split_layout` (JSON string) + global `default_layout_mode`, copied in `merge_layouts_from`; the tree only arranges `panels`, whose rects split mode never writes; `WorkspaceCanvas` split mode: tiles at zoom 1, 4 px dividers, `splitInsert` from `insertPanel`, pan/zoom/move/resize/band/align/minimap/arrows off), zoomApply (applies the canvas zoom once per change, at wheel end; skips hidden/card panels), surface (canvas background/dots/shadow from the theme + the `canvas_bg`/`canvas_grid`/`canvas_grid_color`/`canvas_shadow` settings, pure; applied live by `WorkspaceCanvas.refreshSurface`), WorkspaceCanvas (DOM: frames inside a `.canvas__world` layer at world*zoom, a pan only translates that layer and the `.canvas__grid` layer by `layerOffset` (rounded pan; identity in fullscreen/split), so `panelRect`/`drawn` are layer coords and screen = those + `worldOffset()`; a panel move drag only translates the frame and writes left/top on release; pan/zoom, cards, fullscreen, SVG overlay, `onDispose`), agent links: events (pane event bus: turn ended, user input, tagged prompt delivered), linkProtocol (delivery wrapper + `[ymux-reply: yes|no]` parser with `to="A, B"`, the `[ymux-send to="Name"]` tag (inside a chain = `yes`; outside, the only tag that counts), a `[ymux-` / `[/ymux-` inside a peer's body is rewritten to `(` so it cannot forge the wrapper, peer labels, the setup text and the per-link instruction line, pure), linkTeach (sends the setup by itself: owner-drawn/widened/re-enabled link or a new agent run in a linked pane, and again to a pane told about a peer whose link was deleted or disabled, or whose panel was closed; never for a restored/resumed agent; a manager or recipe link is remembered as quiet only until restart (memory only, no config field: after a restart a new agent in its panes is taught like any other); once per run and peer set, a setup the full queue refused is retried; names told earlier in a run stay known; pure), linkLabels (peer labels; `componentLabels` = the one numbering, used by setup, user-started chains and sends, pure), linkModel (add/remove/patch/refusals, instruction up to 500 chars, `max_rounds` 1..1 000 000 with 0 = unlimited (badge `n/∞`, the router never caps it; the manager's `link_create` is 1..=99 and refuses 0, a recipe's 0 means "default" and is clamped to 99 (rule 21)), `startBlocker` = why the panel menu's start item is disabled, pure), linkRouter (chains, rounds, states, the `unknown-recipient` stop; `open` = an agent-opened chain that keeps the links' rounds (only human input, a start or reset refreshes them), held in memory while either end is busy (`flushHeld`; so also a send tag from a member that owes no answer), dropped by Stop, a closed pane or a disabled link; a disabled or deleted link also drops its queued hops and undoes their rounds (`dropLink`), also mid-delivery; also held while the target pane has no agent; a recipient name that means a pane this one is not linked to is `unknown-recipient` (with one link only a name that means no pane at all is ignored); typing takes a pane out of an agent-opened chain only while it owes an answer (user-started chains: typing always does); in an agent-opened chain a `no`/missing/malformed/unknown answer ends only that branch, and a chain nobody can finish (a peer left) ends at once; pure), linkLog (conversation timeline ring buffer, 300 per workspace, memory only, pure) + LinkTimeline (DOM), codexTurns (`CodexTurnGate`: exact Codex turn end from `codex-turn-ended` vs the quiet-decay fallback, pure) + turnEnd + linkWiring (router <-> pane events <-> prompt queue, `canvas_last_answer` poll with a 3 s deadline; outside a chain it reads each turn of a linked pane for a send tag, silent without one; every read answer is consumed once (`at_ms` + `id`), and the setup's acknowledgement is consumed without acting; a read is never older than the pane's last submit (`user-input` with `submit`; keys and pastes without Enter move nothing) outside a turn or delivered link/setup message; in an agent-opened chain an unreadable answer starts a 60 s grace (`ANSWER_GRACE_MS`, re-armed while working or waiting), then one last read and the branch is given up (the same grace starts when an owing pane in such a chain loses its agent); a hop still queued to a pane with no agent for that long goes back to a held send with its round undone (`LinkRouter.park`); a delivered hop adds the names it showed to the reader's taught names, newest winning; `WorkspaceManager.pumpQueue` holds a link or setup message behind an unsent draft the screen shows, and while the shell is at its prompt (`TerminalPane.atShellPrompt`: an OSC 7 report, no line submitted since, and the screen ends within 4 rows of it and, as output is parsed, never ran further down (or full screen) since that report; a report between the paste and the Enter withholds the Enter), so an agent in the background cannot get it run as commands. Not covered: shells with no per-prompt report (fish, WSL, Nushell, most ssh), another command in the foreground, output below the prompt, Ctrl+L), linkGeometry (arrow anchors/path/badge, pure), LinkLayer (DOM: arrows in the overlay, four connector handles, one per edge, popover, stop-all button), arrange (keyboard arrange mode, pure: keyToAction Arrows move / Shift+Arrows resize / Ctrl-or-Cmd larger step / Enter / Escape / L, `stepRect` on `resizeRect`'s minimums, `endReason`, link-list cursor) + arrangeMode (DOM controller: entered ONLY from the palette or the panel menu, no global shortcut; a capturing window keydown exists only while the mode is on; WorkspaceCanvas.arrangeBegin/Set/End hold the frame and the terminal's box observer, one persist on commit and one refit; Escape, blur, workspace switch, fullscreen, split or a closed panel restore the original rect; hint bar + `src/a11y/announcer`)
@@ -145,7 +148,7 @@ The `ymux` crate uses `#[cfg(feature = "desktop")]` for Tauri-dependent modules:
 - `commands.rs`, `updater.rs`, `sysmonitor.rs`,
   `fsops.rs`, `clipboard_image.rs`, `embedded_browser.rs`, `settings.rs`,
   `tray.rs`, `links.rs`, `library_commands.rs`, `agent_chat.rs`, `remote/locate.rs`,
-  `manager/runtime.rs`, `sync/runtime.rs`
+  `manager/runtime.rs`, `sync/runtime.rs`, `storage_commands.rs`
 
 `hook_http.rs` is deliberately *not* gated: it is pure `std`, so its auth
 decision and a real-socket round trip run on Linux CI.
@@ -1791,6 +1794,68 @@ Hotkeys and memos (`library.json`) shared through the yMux-Server relay
 - `remote/runtime/sync_live.rs` is the `#[ignore]`d two-desktop check against a
   real server.
 
+### 24. Storage cleanup permanently deletes user data: every doubt protects
+
+The Storage view (`storage/`, `storage_commands.rs`) measures what the agent
+CLIs keep and deletes some of it, only by the owner's button. Nothing is ever
+deleted automatically, from the phone or by the manager.
+
+- **`storage::classify` is the whole allowlist**: a temp task folder
+  (`<temp>/claude/<project>/<session uuid>` or `<temp>/claude/s/<digits>`), a
+  conversation's `subagents/` or `tool-results/`, and a whole Claude
+  conversation. A Claude-root item holding a `memory` folder stays. **Codex and
+  agy are show-only.** A Codex rollout can be the history of a fork
+  (`SessionMeta.history_base`, openai/codex 0.180), Codex's own delete refuses
+  such a thread, and finding the references means reading `.jsonl.zst` files
+  ymux cannot read. Do not offer one without solving that.
+- **The page sends ids, never paths.** Ids are new with every full scan.
+  `delete` derives the path again, re-runs the allowlist, checks containment
+  (`fsx::is_within` on canonical paths) and no link on any component (again
+  right before removing), and re-reads the file times. The guard is gathered
+  again for each item, last (a process listing is reused for 2 s). Roots that
+  are equal or nested are walked once (`distinct_roots`).
+- **Protected** (`protect.rs`, fail closed): the guard could not be built
+  (`unknown`); a live Claude session (argv, its pid file, or a pid file
+  written in the last 7 days whose process is not here: WSL, a container,
+  reason `elsewhere`); an
+  id yMux or the manager remembers; written in the last 24 h; written since a
+  running Claude of unknown conversation started. A temp folder (task or
+  shared) is also protected when written since ANY running Claude started,
+  whoever else names it (`/clear` keeps the old folder in use), and a shared
+  one while any transcript could not be searched. A pid file covers its
+  process, that process's parent and, further up, only `cmd`/`node` shims,
+  never through a shell (a nested Claude). Claude Desktop (told by its install
+  path) is not a Claude Code; `--ant-search-server` and a known Claude's direct
+  children are its helpers.
+- **Age** is the later of write and creation time (Windows, macOS) of the
+  newest file inside, never a folder's time, and counts the owning sessions'
+  conversation files.
+- **A transcript goes only when the token index holds its current length and
+  time** (`token_usage::covers`), so the usage figures do not change; not while
+  indexing or when the retired store is unusable. Temp items and tool-result
+  folders holding no `.jsonl` carry no tokens and need no index.
+- **Links are never followed.** A symlink or junction inside a deletable item
+  is removed itself; other reparse points (cloud placeholders) and an item
+  that is or sits behind a link are left. A file with another hard link frees
+  nothing (left out of a deletable temp item's size, not of the totals), and
+  its read-only bit is never cleared. Never a root.
+- **A git work tree with work that may exist nowhere else** (`git::holds_work`)
+  is deleted only on its own, after a second confirmation. It counts
+  uncommitted, untracked and ignored files (except inside rebuildable folders
+  like `node_modules`), skip-worktree / assume-unchanged entries, commits no
+  remote has (reflog included), any warning on stderr, a filter driver of the
+  repo's own and a partial clone. It runs git only with every program-naming
+  setting overridden and lazy fetch off, and only in a full scan or a delete.
+- **The 6 h timer measures totals only** (`storage::total`): no git, no
+  transcript opened, no ids; a measurement that a full scan
+  overtook is dropped. The full scan runs when the view asks and publishes the
+  totals (`Scan::partial`) before the items. It searches transcripts only for
+  shared temp folders nothing else protects, and only those written since the
+  oldest of them was made; a delete searches all. Conversations are looked for
+  in every Claude folder (`Roots::claude_all`), nested ones included.
+- A debug build deletes only under `YMUX_DEV_STORAGE_ROOT`.
+- No app lock is held while walking or deleting. Tests use temp dirs only.
+
 ## TDD / Testing
 
 ### Quick run
@@ -1801,18 +1866,18 @@ pnpm test              # Full suite: fmt + tsc + clippy + tests
 bash scripts/test.sh
 ```
 
-### Test count (Rust 1981 on Windows + frontend 2626)
+### Test count (Rust 2006 on Windows + frontend 2653)
 
 Measured 2027-01-02 on Windows with `cargo test --no-default-features --lib -p ymux`
-(1981 passed, 0 failed, 15 ignored), `cargo test -p ytheme -p ypath` and
+(2006 passed, 0 failed, 16 ignored), `cargo test -p ytheme -p ypath` and
 `npx vitest run`.
 
 | Crate | Tests | What they cover |
 |-------|-------|-----------------|
-| ymux_lib | 1981 pass + 15 ignored on Windows (without `desktop`) | Remote server link (`remote/`: frames and signed strings, P-256 keys + pairing proof, ECDH/HKDF link key and sealing, session authorisation, clip/redact, audit log, engine, conversation pictures (`image` op, `chat/pics.rs`), phone picture uploads (`upload` op, `upload.rs`, `upload_check.rs`), vectors copied from yMux-Server's `fixtures/`), Config model + TOML round-trip, PTY, OSC 7 (incl. `CwdChange` respelling dedupe), shell detect, macOS shell integration, updater, sysmonitor, git log/branch/worktree porcelain (non-ASCII + cross-source path comparison, real-git round-trip), filesystem + text-file commands (`fsx`, `fsops`, `textfile`: EOL/BOM round-trip), command guards (`ipc_guard`), resumable agent sessions (`agent_sessions.rs`, `agent_scan_disk.rs`: resume-argv building, selector stripping, transcript disk scan), agent registry (`agents.rs`), process-tree agent scan (`agent_scan.rs`), Claude Code http-hook settings merge + `y` migration (`agent_hooks.rs`), hook receiver auth/parsing/port choice + live listener (`hook_http.rs`) |
+| ymux_lib | 2006 pass + 16 ignored on Windows (without `desktop`) | Remote server link (`remote/`: frames and signed strings, P-256 keys + pairing proof, ECDH/HKDF link key and sealing, session authorisation, clip/redact, audit log, engine, conversation pictures (`image` op, `chat/pics.rs`), phone picture uploads (`upload` op, `upload.rs`, `upload_check.rs`), vectors copied from yMux-Server's `fixtures/`), Config model + TOML round-trip, PTY, OSC 7 (incl. `CwdChange` respelling dedupe), shell detect, macOS shell integration, updater, sysmonitor, git log/branch/worktree porcelain (non-ASCII + cross-source path comparison, real-git round-trip), filesystem + text-file commands (`fsx`, `fsops`, `textfile`: EOL/BOM round-trip), command guards (`ipc_guard`), resumable agent sessions (`agent_sessions.rs`, `agent_scan_disk.rs`: resume-argv building, selector stripping, transcript disk scan), agent registry (`agents.rs`), process-tree agent scan (`agent_scan.rs`), Claude Code http-hook settings merge + `y` migration (`agent_hooks.rs`), hook receiver auth/parsing/port choice + live listener (`hook_http.rs`) |
 | ytheme | 7 | Theme TOML round-trip, hex parsing, defaults |
 | ypath | 9 | NFC folding, drive/UNC/verbatim/WSL case rules, POSIX case sensitivity, backslash as a POSIX filename character |
-| _frontend_ | 2626 (200 files) | vitest: remote server page side (`src/remote/`, `RemoteSection`, `logicalLines`), layout tree, pane tabs, agent tree model, file dock (`cwdFollow`, `dockModel`), files pane models, editor models (EOL, close guard, drafts, keymap, headless CM6), git pane models (graph lanes, keys), bottom-anchored prompt, IME, pane status, workspace reorder, drop paths, viewport sync, scrollback, platform shortcut mapping, Settings shortcut list vs. main.ts's keydown handler (`shortcutList.test.ts`) |
+| _frontend_ | 2653 (204 files) | vitest: remote server page side (`src/remote/`, `RemoteSection`, `logicalLines`), layout tree, pane tabs, agent tree model, file dock (`cwdFollow`, `dockModel`), files pane models, editor models (EOL, close guard, drafts, keymap, headless CM6), git pane models (graph lanes, keys), bottom-anchored prompt, IME, pane status, workspace reorder, drop paths, viewport sync, scrollback, platform shortcut mapping, Settings shortcut list vs. main.ts's keydown handler (`shortcutList.test.ts`) |
 
 The 8 Windows-only `pty::osc7::tests` failures noted in earlier versions of
 this section no longer occur: the Windows run is clean.

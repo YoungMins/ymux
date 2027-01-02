@@ -15,8 +15,10 @@ import { feedbackStrings } from "./feedbackStrings";
 import { arrangeStrings } from "./arrangeStrings";
 import { onboardStrings } from "./onboardStrings";
 import { chatStrings } from "./chatStrings";
+import { chatNavStrings } from "./chatNavStrings";
 import { chatSettingsStrings } from "./chatSettingsStrings";
 import { memoLibraryStrings } from "./memoLibraryStrings";
+import { storageStrings } from "./storageStrings";
 export type Lang =
   | "en" | "ko" | "ja" | "zh" | "hi" | "es"
   | "fr" | "ar" | "pt" | "ru" | "tr" | "de" | "vi";
@@ -122,8 +124,10 @@ const strings: Translations = {
   ...arrangeStrings,
   ...onboardStrings,
   ...chatStrings,
+  ...chatNavStrings,
   ...chatSettingsStrings,
   ...memoLibraryStrings,
+  ...storageStrings,
   // ── Settings panel (gear icon) ─────────────────────────────────
   "settings.title": {
     en: "Settings", ko: "설정", ja: "設定",

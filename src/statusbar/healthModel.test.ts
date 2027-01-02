@@ -30,4 +30,8 @@ describe("healthItems", () => {
     const items = healthItems({ ...base, updateVersion: "2.5.0" });
     expect(items[1]).toMatchObject({ id: "update", tone: "warn", version: "2.5.0", section: "about" });
   });
+
+  it("warns about agent files over the size and sends the click to Storage", () => {
+    expect(healthItems({ ...base, storageOver: true })[1]).toMatchObject({ id: "storage", tone: "warn", section: "storage" });
+  });
 });

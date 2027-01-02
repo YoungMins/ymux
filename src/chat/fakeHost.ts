@@ -19,7 +19,7 @@ export class FakeHost implements ChatHost {
   reads: { conv: string; after?: number; before?: number }[] = [];
   /// Replies handed out in order; then `idle`.
   replies: Array<ChatReply | Promise<ChatReply>> = [];
-  idle: ((pos: { conv: string; after?: number }) => ChatReply) | null = null;
+  idle: ((pos: { conv: string; after?: number; before?: number }) => ChatReply) | null = null;
   agentName: string | null = "claude";
   phaseNow: AgentPhase = "ready";
   peekNow: PeekReply = peekReply();
@@ -82,6 +82,9 @@ export class FakeHost implements ChatHost {
     const next = this.replies.shift();
     if (next) return next;
     if (this.idle) return this.idle(pos);
+    if (pos.before !== undefined) {
+      return { state: "ok", page: page([], { conv: pos.conv, start: 0, end: pos.before }) };
+    }
     const at = pos.after ?? 100;
     return { state: "ok", page: page([], { conv: pos.conv || "c1", start: at, end: at }) };
   }

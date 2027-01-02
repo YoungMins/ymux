@@ -14,17 +14,20 @@ export interface HealthInput {
   remote: Pick<RemoteStatus, "enabled" | "state" | "error"> | null;
   /// Version of an available update, or null.
   updateVersion: string | null;
+  /// The agents' files are over the warning size.
+  storageOver?: boolean;
 }
 
 export interface HealthItem {
-  id: "tracking" | "remote" | "update";
+  id: "tracking" | "remote" | "update" | "storage";
   tone: HealthTone;
   /// Translation key of the short label.
   labelKey: string;
   /// Translation key of the long description, with the version for the update.
   detailKey: string;
   version?: string;
-  section: SettingsSection;
+  /// Where a click goes: a Settings section, or the Storage view.
+  section: SettingsSection | "storage";
 }
 
 /// Agent tracking always (a lot depends on it); the remote link while it is
@@ -57,6 +60,15 @@ export function healthItems(input: HealthInput): HealthItem[] {
       detailKey: "update.available",
       version: input.updateVersion,
       section: "about",
+    });
+  }
+  if (input.storageOver) {
+    items.push({
+      id: "storage",
+      tone: "warn",
+      labelKey: "status.health.storage",
+      detailKey: "status.health.storageOver",
+      section: "storage",
     });
   }
   return items;

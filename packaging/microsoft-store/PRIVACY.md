@@ -35,6 +35,11 @@ yMux saves the following in your user profile (for example
   (Windows DPAPI; a file readable only by you on macOS) in `secrets.json`,
   never in the settings file, and never shown again
 
+The optional Storage view reads the names, sizes and dates of the files Claude
+Code, Codex and Antigravity keep on this computer, and the titles of your Claude
+conversations, to show what uses disk space. It deletes files only when you
+select them and press Delete. Nothing about them leaves your device.
+
 This data is never sent to us. Uninstalling yMux and deleting this folder
 removes it.
 
@@ -184,6 +189,11 @@ yMux는 작업 상태를 복원하기 위해 다음 정보를 사용자 프로�
 - 입력한 웹훅 URL, 서명 비밀값, 모델 API 키: `secrets.json`에 암호화되어 저장됩니다
   (Windows는 DPAPI, macOS는 본인만 읽을 수 있는 파일). 설정 파일에는 저장되지
   않으며 다시 표시되지 않습니다.
+
+저장 공간 화면은 디스크를 쓰는 항목을 보여 주기 위해 Claude Code, Codex,
+Antigravity가 이 컴퓨터에 보관하는 파일의 이름, 크기, 날짜와 Claude 대화 제목을
+읽습니다. 사용자가 항목을 골라 삭제 버튼을 누를 때만 파일을 지우며, 이 정보는 기기
+밖으로 나가지 않습니다.
 
 이 정보는 개발자에게 전송되지 않습니다. yMux를 제거하고 이 폴더를 지우면
 함께 삭제됩니다.

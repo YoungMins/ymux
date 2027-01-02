@@ -64,6 +64,9 @@ pub mod secrets;
 // Attachment eligibility for webhooks: containment, deny globs, type sniff, caps.
 pub mod attach;
 pub mod shell;
+pub mod storage;
+#[cfg(feature = "desktop")]
+pub mod storage_commands;
 pub mod textfile;
 pub mod token_usage;
 // Activity summaries (rule/LLM request builders + parsers) and webhook

@@ -3,6 +3,7 @@
 // screen, so going back restores open cards and scroll as they were.
 
 import { emptyConversation, type Conversation, type Row } from "./chatModel";
+import type { ChatItem } from "./host";
 import type { Pictures } from "./pictures";
 import type { CardContext, ToolGroup } from "./toolCard";
 import { h } from "./dom";
@@ -32,6 +33,16 @@ export class Transcript {
   search = { open: false, query: "" };
   hits: HTMLElement[] = [];
   hit = -1;
+  /// A prompt being paged in (promptBar.ts): one before `anchor`, or at it
+  /// when `inclusive`; `jump` goes there once it arrives.
+  seek: { anchor: string; inclusive: boolean; jump: boolean } | null = null;
+  /// The newest of the reader's prompts that a trim dropped: the prompt bar
+  /// names it without paging.
+  dropped: ChatItem | null = null;
+  /// Looking back found no prompt: as far as the item limit, or the start.
+  barren: "cap" | "start" | null = null;
+  /// The poll wants new output read before any further older page.
+  poll = false;
   /// A subagent's: read to the end after it finished.
   settled = false;
 
@@ -48,6 +59,9 @@ export class Transcript {
     this.unfolded.clear();
     this.stick = true;
     this.unseen = false;
+    this.seek = null;
+    this.dropped = null;
+    this.barren = null;
     for (const view of this.views.values()) view.el.remove();
     this.views.clear();
     this.pictures.keep("", new Set());

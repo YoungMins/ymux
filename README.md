@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-2.10.0-7fdbca?style=flat-square" alt="version 2.10.0" />
+  <img src="https://img.shields.io/badge/version-2.11.0-7fdbca?style=flat-square" alt="version 2.11.0" />
 </p>
 
 <p align="center">
@@ -147,7 +147,9 @@ xattr -dr com.apple.quarantine /Applications/ymux.app
   chat. The chat has a model list and an effort slider, the agent's subagents
   and their conversations, `/` command hints and adjustable colours.
   `/resume` and `/autocompact` open a card to choose from, and a compacted
-  conversation is marked where it happened.
+  conversation is marked where it happened. Scroll up a little and your own
+  instruction shows at the top: click it to jump there, or step through earlier
+  ones. Each instruction shows its date and time.
 - **Right-click menu**: the terminal's menu keeps copy / paste, queue a prompt,
   restart, switch account, broadcast and split at the top level, and groups the
   rest into submenus: **Open here** (Files, Editor, Git), **Git** (Git panel,
@@ -698,6 +700,13 @@ and width persist; drag the left edge to resize.
   and other devices and can include previously used accounts, so they are not
   the same as your subscription quota. When a quota can't be fetched, a recorded
   snapshot is shown and labelled stale.
+- **Usage > Storage**: how much disk space Claude Code, Codex and Antigravity use,
+  by tool, kind and workspace. Old Claude conversations, subagent logs, tool
+  results and temp files can be deleted there, for good, and only when you press
+  Delete. Items in use or changed in the last 24 hours are locked, a folder with
+  git work that may exist nowhere else asks a second time, and Codex and
+  Antigravity are shown only. Token totals stay the same after a deletion. The
+  status bar warns above 30 GB (Settings -> General; 0 turns it off).
 
 ### Built-in panes
 

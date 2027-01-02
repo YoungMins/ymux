@@ -507,79 +507,118 @@ AGENT QUẢN LÝ Hãy để một agent AI vận hành yMux thay bạn. Khởi �
 ĐIỀU KHIỂN TỪ XA Máy chủ từ xa (mặc định tắt): xem và điều khiển các agent từ điện thoại qua relay yMux-Server do chính bạn đặt trên tên miền HTTPS của mình. Từ trình duyệt trên điện thoại (có thể cài như ứng dụng web), bạn xem được mọi agent và trạng thái của chúng, đọc màn hình của một agent, trả lời menu và câu hỏi cấp quyền, dừng agent và gửi prompt. Với Claude Code, Codex và Antigravity CLI, điện thoại hiển thị cuộc trò chuyện dạng chat, có bảng và khối mã được định dạng; một công tắc đưa về chế độ xem màn hình cũ, và có thể tắt trong Cài đặt. Hình ảnh trong cuộc trò chuyện cũng có thể hiện trên điện thoại (mặc định tắt, bật trong Cài đặt), và điện thoại liệt kê các ngăn theo nhóm không gian làm việc. Mỗi điện thoại có một trong ba mức truy cập: chỉ xem, xem và trả lời, hoặc xem, trả lời và gửi prompt. Chỉ máy tính này mới cho phép từng lệnh. Nội dung giữa điện thoại và máy tính được mã hóa đầu cuối, nên relay không đọc được.
 
 yMux miễn phí và mã nguồn mở: https://github.com/YoungMins/ymux"
-ReleaseNotes,3,Text,,"What's new in 2.10.0
+ReleaseNotes,3,Text,,"What's new in 2.11.0
+• Chat: scroll up a little and your own instruction appears at the top. Click it to jump there, or step through earlier ones.
+• Chat: every instruction shows its date and time.
+• Storage (side panel > Usage > Storage): see how much disk space Claude, Codex and Antigravity use, by tool, kind and workspace, and delete old Claude conversations and temp files. Nothing is deleted unless you press Delete.
 • Hotkeys and memos for the whole app: save a prompt or command once and use it in every panel, and keep memos that are not tied to a workspace. Panel hotkeys and workspace memos stay as they are.
 • Sync: the same hotkeys, memos and display settings on all your PCs, and hotkeys and memos on your phone. It uses your own yMux-Server (0.22.0 or later), and the server cannot read the contents.
 • A hotkey changed on a phone does not run until you accept it on a PC.
 • The phone shows your PC's CPU, memory, GPU, disks and network speed.
 • The status bar now shows real GPU usage, for each graphics card.
-• Fixed: files dropped from another window could go to the first panel instead of the one you dropped them on.","2.10.0의 새로운 기능
+• Fixed: files dropped from another window could go to the first panel instead of the one you dropped them on.","2.11.0의 새로운 기능
+• 채팅: 위로 조금만 스크롤하면 내가 보낸 지시가 맨 위에 나타납니다. 누르면 그 위치로 이동하고, 이전 지시도 차례로 볼 수 있습니다.
+• 채팅: 지시마다 날짜와 시간이 표시됩니다.
+• 저장 공간(사이드 패널 > 사용량 > 저장 공간): Claude, Codex, Antigravity가 쓰는 디스크 용량을 도구, 종류, 워크스페이스별로 보고, 오래된 Claude 대화와 임시 파일을 지울 수 있습니다. 삭제 버튼을 누르기 전에는 아무것도 지우지 않습니다.
 • 앱 전체에서 쓰는 핫키와 메모: 프롬프트나 명령을 한 번 저장해 모든 패널에서 쓰고, 워크스페이스와 상관없는 메모도 남길 수 있습니다. 기존 패널 핫키와 워크스페이스 메모는 그대로입니다.
 • 동기화: 여러 PC에서 같은 핫키, 메모, 화면 설정을 쓰고, 폰에서도 핫키와 메모를 보고 고칠 수 있습니다. 직접 운영하는 yMux-Server(0.22.0 이상)를 거치며, 서버는 내용을 읽을 수 없습니다.
 • 폰에서 바꾼 핫키는 PC에서 승인하기 전까지 실행되지 않습니다.
 • 폰에서 PC의 CPU, 메모리, GPU, 디스크, 네트워크 속도를 볼 수 있습니다.
 • 하단 상태 표시줄에 그래픽카드별 실제 GPU 사용률이 나옵니다.
-• 다른 창에서 끌어온 파일이 놓은 패널이 아니라 첫 번째 패널에 들어갈 수 있던 문제를 고쳤습니다.","2.10.0 の新機能
+• 다른 창에서 끌어온 파일이 놓은 패널이 아니라 첫 번째 패널에 들어갈 수 있던 문제를 고쳤습니다.","2.11.0 の新機能
+• チャット: 少し上にスクロールすると、自分の指示が一番上に表示されます。クリックでその位置へ移動でき、前の指示も順にたどれます。
+• チャット: 指示ごとに日付と時刻が表示されます。
+• ストレージ(サイドパネル > 使用量 > ストレージ): Claude、Codex、Antigravity のディスク使用量をツール、種類、ワークスペース別に確認し、古い Claude の会話と一時ファイルを削除できます。削除を押すまで何も削除されません。
 • アプリ全体で使えるホットキーとメモ: プロンプトやコマンドを一度保存すれば、どのパネルでも使えます。ワークスペースに属さないメモも残せます。パネルのホットキーとワークスペースのメモはそのままです。
 • 同期: 複数の PC で同じホットキー、メモ、表示設定を使え、スマートフォンでもホットキーとメモを見て編集できます。自分で運用する yMux-Server (0.22.0 以降) を使い、サーバーは内容を読めません。
 • スマートフォンで変更したホットキーは、PC で承認するまで実行されません。
 • スマートフォンで PC の CPU、メモリ、GPU、ディスク、通信速度を確認できます。
 • ステータスバーに、グラフィックカードごとの実際の GPU 使用率が表示されます。
-• 修正: 別のウィンドウからドロップしたファイルが、ドロップ先ではなく最初のパネルに入ることがある問題。","2.10.0 新功能
+• 修正: 別のウィンドウからドロップしたファイルが、ドロップ先ではなく最初のパネルに入ることがある問題。","2.11.0 新功能
+• 聊天：稍微向上滚动，您的指令就会显示在顶部。点击即可跳转，也可以逐条查看更早的指令。
+• 聊天：每条指令都显示日期和时间。
+• 存储（侧边面板 > 用量 > 存储）：按工具、类型和工作区查看 Claude、Codex 和 Antigravity 占用的磁盘空间，并删除旧的 Claude 对话和临时文件。不按删除就不会删除任何内容。
 • 全应用通用的快捷命令和备忘录：提示词或命令只需保存一次，即可在所有面板中使用；也可以保存不属于任何工作区的备忘录。原有的面板快捷命令和工作区备忘录保持不变。
 • 同步：在多台电脑上使用相同的快捷命令、备忘录和显示设置，在手机上也能查看和编辑快捷命令与备忘录。通过您自己的 yMux-Server（0.22.0 或更高版本）进行，服务器无法读取内容。
 • 在手机上修改的快捷命令，在电脑上确认之前不会运行。
 • 手机可显示电脑的 CPU、内存、GPU、磁盘和网络速度。
 • 状态栏现在显示每块显卡的实际 GPU 使用率。
-• 修复：从其他窗口拖入的文件可能进入第一个面板，而不是放下文件的面板。","2.10.0 में नया क्या है
+• 修复：从其他窗口拖入的文件可能进入第一个面板，而不是放下文件的面板。","2.11.0 में नया क्या है
+• चैट: थोड़ा ऊपर स्क्रॉल करें और आपका निर्देश सबसे ऊपर दिखता है। उस पर क्लिक करके वहाँ जाएँ या पिछले निर्देश एक-एक करके देखें।
+• चैट: हर निर्देश पर तारीख और समय दिखता है।
+• स्टोरेज (साइड पैनल > उपयोग > स्टोरेज): देखें कि Claude, Codex और Antigravity कितनी डिस्क जगह लेते हैं, टूल, प्रकार और वर्कस्पेस के अनुसार, और पुरानी Claude बातचीत व अस्थायी फ़ाइलें हटाएँ। आपके हटाएँ दबाए बिना कुछ नहीं हटता।
 • पूरे ऐप के लिए हॉटकी और मेमो: प्रॉम्प्ट या कमांड एक बार सहेजें और हर पैनल में इस्तेमाल करें; ऐसे मेमो भी रखें जो किसी वर्कस्पेस से नहीं जुड़े। पैनल की हॉटकी और वर्कस्पेस के मेमो पहले जैसे ही रहते हैं।
 • सिंक: आपके सभी PC पर एक जैसी हॉटकी, मेमो और डिस्प्ले सेटिंग, और फ़ोन पर हॉटकी व मेमो। यह आपके अपने yMux-Server (0.22.0 या नया) से चलता है, और सर्वर सामग्री नहीं पढ़ सकता।
 • फ़ोन पर बदली गई हॉटकी तब तक नहीं चलती जब तक आप उसे PC पर स्वीकार न करें।
 • फ़ोन पर PC का CPU, मेमोरी, GPU, डिस्क और नेटवर्क स्पीड दिखती है।
 • स्टेटस बार अब हर ग्राफ़िक्स कार्ड का असली GPU उपयोग दिखाता है।
-• ठीक किया गया: दूसरी विंडो से छोड़ी गई फ़ाइलें सही पैनल के बजाय पहले पैनल में जा सकती थीं।","Novedades de la versión 2.10.0
+• ठीक किया गया: दूसरी विंडो से छोड़ी गई फ़ाइलें सही पैनल के बजाय पहले पैनल में जा सकती थीं।","Novedades de la versión 2.11.0
+• Chat: desplázate un poco hacia arriba y tu instrucción aparece en la parte superior. Haz clic para ir a ella o recorre las anteriores.
+• Chat: cada instrucción muestra su fecha y hora.
+• Almacenamiento (panel lateral > Uso > Almacenamiento): consulta cuánto disco usan Claude, Codex y Antigravity, por herramienta, tipo y espacio de trabajo, y elimina conversaciones antiguas de Claude y archivos temporales. No se elimina nada si no pulsas Eliminar.
 • Atajos y notas para toda la aplicación: guarda un prompt o comando una vez y úsalo en todos los paneles, y guarda notas que no dependen de un espacio de trabajo. Los atajos de panel y las notas de cada espacio siguen igual.
 • Sincronización: los mismos atajos, notas y ajustes de pantalla en todos tus PC, y los atajos y notas también en el teléfono. Usa tu propio yMux-Server (0.22.0 o posterior), que no puede leer el contenido.
 • Un atajo cambiado en el teléfono no se ejecuta hasta que lo aceptes en un PC.
 • El teléfono muestra la CPU, la memoria, la GPU, los discos y la velocidad de red del PC.
 • La barra de estado muestra ahora el uso real de la GPU de cada tarjeta gráfica.
-• Corregido: los archivos soltados desde otra ventana podían ir al primer panel en lugar del elegido.","Nouveautés de la version 2.10.0
+• Corregido: los archivos soltados desde otra ventana podían ir al primer panel en lugar del elegido.","Nouveautés de la version 2.11.0
+• Chat : faites défiler un peu vers le haut et votre instruction s'affiche en haut. Cliquez pour y aller ou parcourez les précédentes.
+• Chat : chaque instruction affiche sa date et son heure.
+• Stockage (panneau latéral > Utilisation > Stockage) : voyez l'espace disque utilisé par Claude, Codex et Antigravity, par outil, type et espace de travail, et supprimez les anciennes conversations Claude et les fichiers temporaires. Rien n'est supprimé sans un clic sur Supprimer.
 • Raccourcis et mémos pour toute l'application : enregistrez une fois un prompt ou une commande et utilisez-le dans tous les panneaux, et gardez des mémos qui ne dépendent d'aucun espace de travail. Les raccourcis de panneau et les mémos d'espace restent inchangés.
 • Synchronisation : les mêmes raccourcis, mémos et réglages d'affichage sur tous vos PC, et les raccourcis et mémos sur le téléphone. Elle passe par votre propre yMux-Server (0.22.0 ou ultérieur), qui ne peut pas lire le contenu.
 • Un raccourci modifié sur un téléphone ne s'exécute pas avant votre accord sur un PC.
 • Le téléphone affiche le processeur, la mémoire, le GPU, les disques et le débit réseau du PC.
 • La barre d'état affiche désormais l'utilisation réelle de chaque carte graphique.
-• Corrigé : des fichiers déposés depuis une autre fenêtre pouvaient aller dans le premier panneau au lieu du panneau visé.","الجديد في الإصدار 2.10.0
+• Corrigé : des fichiers déposés depuis une autre fenêtre pouvaient aller dans le premier panneau au lieu du panneau visé.","الجديد في الإصدار 2.11.0
+• الدردشة: مرّر قليلًا إلى الأعلى فتظهر تعليماتك في أعلى العرض. انقر عليها للانتقال إليها، أو تنقّل بين التعليمات السابقة.
+• الدردشة: تعرض كل تعليمة تاريخها ووقتها.
+• التخزين (اللوحة الجانبية > الاستخدام > التخزين): اعرف مساحة القرص التي يستخدمها Claude وCodex وAntigravity حسب الأداة والنوع ومساحة العمل، واحذف محادثات Claude القديمة والملفات المؤقتة. لا يُحذف شيء ما لم تضغط على حذف.
 • اختصارات ومذكرات للتطبيق كله: احفظ موجّهًا أو أمرًا مرة واحدة واستخدمه في كل اللوحات، واحتفظ بمذكرات لا ترتبط بمساحة عمل. تبقى اختصارات اللوحات ومذكرات مساحات العمل كما هي.
 • المزامنة: الاختصارات والمذكرات وإعدادات العرض نفسها على كل أجهزتك، والاختصارات والمذكرات على هاتفك أيضًا. تعمل عبر خادم yMux-Server الخاص بك (0.22.0 أو أحدث)، ولا يستطيع الخادم قراءة المحتوى.
 • الاختصار الذي يُغيَّر من الهاتف لا يعمل حتى توافق عليه على الحاسوب.
 • يعرض الهاتف المعالج والذاكرة ومعالج الرسومات والأقراص وسرعة الشبكة في حاسوبك.
 • يعرض شريط الحالة الآن الاستخدام الفعلي لكل بطاقة رسومات.
-• إصلاح: كان يمكن أن تذهب الملفات المُفلتة من نافذة أخرى إلى اللوحة الأولى بدل اللوحة المقصودة.","Novidades da versão 2.10.0
+• إصلاح: كان يمكن أن تذهب الملفات المُفلتة من نافذة أخرى إلى اللوحة الأولى بدل اللوحة المقصودة.","Novidades da versão 2.11.0
+• Chat: role um pouco para cima e sua instrução aparece no topo. Clique para ir até ela ou percorra as anteriores.
+• Chat: cada instrução mostra a data e a hora.
+• Armazenamento (painel lateral > Uso > Armazenamento): veja quanto espaço em disco Claude, Codex e Antigravity usam, por ferramenta, tipo e espaço de trabalho, e exclua conversas antigas do Claude e arquivos temporários. Nada é excluído sem você clicar em Excluir.
 • Atalhos e notas para todo o aplicativo: salve um prompt ou comando uma vez e use-o em todos os painéis, e guarde notas que não pertencem a um espaço de trabalho. Os atalhos de painel e as notas dos espaços continuam iguais.
 • Sincronização: os mesmos atalhos, notas e ajustes de exibição em todos os seus PCs, e os atalhos e notas também no celular. Ela usa o seu próprio yMux-Server (0.22.0 ou posterior), que não consegue ler o conteúdo.
 • Um atalho alterado no celular só é executado depois que você o aceita em um PC.
 • O celular mostra CPU, memória, GPU, discos e velocidade de rede do PC.
 • A barra de status agora mostra o uso real da GPU de cada placa de vídeo.
-• Corrigido: arquivos soltos de outra janela podiam ir para o primeiro painel em vez do painel escolhido.","Что нового в версии 2.10.0
+• Corrigido: arquivos soltos de outra janela podiam ir para o primeiro painel em vez do painel escolhido.","Что нового в версии 2.11.0
+• Чат: прокрутите немного вверх, и ваше указание появится наверху. Нажмите, чтобы перейти к нему, или просмотрите предыдущие.
+• Чат: у каждого указания видны дата и время.
+• Хранилище (боковая панель > Расход > Хранилище): смотрите, сколько места на диске занимают Claude, Codex и Antigravity по инструментам, типам и рабочим областям, и удаляйте старые беседы Claude и временные файлы. Без нажатия «Удалить» ничего не удаляется.
 • Горячие кнопки и заметки для всего приложения: сохраните промпт или команду один раз и используйте в любой панели, а также ведите заметки, не привязанные к рабочему пространству. Кнопки панелей и заметки пространств остаются как были.
 • Синхронизация: одинаковые кнопки, заметки и настройки отображения на всех ваших ПК, а кнопки и заметки ещё и на телефоне. Она работает через ваш собственный yMux-Server (0.22.0 или новее), который не может прочитать содержимое.
 • Кнопка, изменённая на телефоне, не сработает, пока вы не примете её на ПК.
 • Телефон показывает загрузку процессора, памяти, видеокарты, дисков и скорость сети ПК.
 • Строка состояния теперь показывает реальную загрузку каждой видеокарты.
-• Исправлено: файлы, перетащенные из другого окна, могли попасть в первую панель, а не в выбранную.","2.10.0 sürümündeki yenilikler
+• Исправлено: файлы, перетащенные из другого окна, могли попасть в первую панель, а не в выбранную.","2.11.0 sürümündeki yenilikler
+• Sohbet: biraz yukarı kaydırın, talimatınız en üstte görünür. Oraya gitmek için tıklayın ya da öncekilere tek tek bakın.
+• Sohbet: her talimatta tarih ve saat gösterilir.
+• Depolama (yan panel > Kullanım > Depolama): Claude, Codex ve Antigravity'nin kullandığı disk alanını araca, türe ve çalışma alanına göre görün, eski Claude konuşmalarını ve geçici dosyaları silin. Siz Sil'e basmadan hiçbir şey silinmez.
 • Tüm uygulama için kısayollar ve notlar: bir istemi veya komutu bir kez kaydedip her panelde kullanın, bir çalışma alanına bağlı olmayan notlar tutun. Panel kısayolları ve çalışma alanı notları olduğu gibi kalır.
 • Eşitleme: tüm bilgisayarlarınızda aynı kısayollar, notlar ve görünüm ayarları; kısayollar ve notlar telefonunuzda da. Kendi yMux-Server'ınızı (0.22.0 veya üstü) kullanır ve sunucu içeriği okuyamaz.
 • Telefonda değiştirilen bir kısayol, siz bilgisayarda onaylayana kadar çalışmaz.
 • Telefon, bilgisayarınızın işlemci, bellek, GPU, disk ve ağ hızını gösterir.
 • Durum çubuğu artık her ekran kartının gerçek GPU kullanımını gösterir.
-• Düzeltildi: başka bir pencereden bırakılan dosyalar, bıraktığınız panel yerine ilk panele gidebiliyordu.","Neu in Version 2.10.0
+• Düzeltildi: başka bir pencereden bırakılan dosyalar, bıraktığınız panel yerine ilk panele gidebiliyordu.","Neu in Version 2.11.0
+• Chat: Scrollen Sie etwas nach oben, und Ihre Anweisung erscheint oben. Ein Klick springt dorthin; auch frühere lassen sich durchgehen.
+• Chat: Jede Anweisung zeigt Datum und Uhrzeit.
+• Speicher (Seitenleiste > Verbrauch > Speicher): Sehen Sie nach Tool, Art und Arbeitsbereich, wie viel Platz Claude, Codex und Antigravity belegen, und löschen Sie alte Claude-Unterhaltungen und temporäre Dateien. Ohne Klick auf Löschen wird nichts gelöscht.
 • Schnelltasten und Notizen für die ganze App: Speichern Sie einen Prompt oder Befehl einmal und nutzen Sie ihn in jedem Panel, und führen Sie Notizen, die zu keinem Arbeitsbereich gehören. Panel-Schnelltasten und Arbeitsbereichsnotizen bleiben unverändert.
 • Synchronisierung: dieselben Schnelltasten, Notizen und Anzeigeeinstellungen auf allen Ihren PCs, Schnelltasten und Notizen auch auf dem Handy. Sie läuft über Ihren eigenen yMux-Server (ab 0.22.0), der die Inhalte nicht lesen kann.
 • Eine auf dem Handy geänderte Schnelltaste wird erst ausgeführt, wenn Sie sie am PC annehmen.
 • Das Handy zeigt CPU, Arbeitsspeicher, GPU, Laufwerke und Netzwerkgeschwindigkeit des PCs.
 • Die Statusleiste zeigt jetzt die tatsächliche GPU-Auslastung jeder Grafikkarte.
-• Behoben: Aus einem anderen Fenster abgelegte Dateien konnten im ersten statt im gewählten Panel landen.","Có gì mới trong 2.10.0
+• Behoben: Aus einem anderen Fenster abgelegte Dateien konnten im ersten statt im gewählten Panel landen.","Có gì mới trong 2.11.0
+• Trò chuyện: cuộn lên một chút, chỉ dẫn của bạn sẽ hiện ở trên cùng. Bấm để tới đó hoặc xem lần lượt các chỉ dẫn trước.
+• Trò chuyện: mỗi chỉ dẫn hiển thị ngày và giờ.
+• Lưu trữ (bảng bên > Mức dùng > Lưu trữ): xem Claude, Codex và Antigravity dùng bao nhiêu dung lượng đĩa theo công cụ, loại và không gian làm việc, rồi xóa các cuộc trò chuyện Claude cũ và tệp tạm. Không có gì bị xóa nếu bạn không bấm Xóa.
 • Phím nhanh và ghi chú cho toàn ứng dụng: lưu một prompt hoặc lệnh một lần rồi dùng ở mọi bảng, và giữ những ghi chú không thuộc không gian làm việc nào. Phím nhanh của bảng và ghi chú của không gian làm việc vẫn như cũ.
 • Đồng bộ: cùng phím nhanh, ghi chú và cài đặt hiển thị trên mọi PC của bạn, và phím nhanh cùng ghi chú trên điện thoại. Tính năng này dùng yMux-Server của riêng bạn (0.22.0 trở lên) và máy chủ không đọc được nội dung.
 • Phím nhanh được sửa trên điện thoại sẽ không chạy cho đến khi bạn chấp nhận trên PC.

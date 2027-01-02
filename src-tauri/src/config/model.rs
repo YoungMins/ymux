@@ -75,6 +75,11 @@ pub struct Config {
     /// additive with a serde default, no `CONFIG_VERSION` bump.
     #[serde(default = "default_true")]
     pub canvas_minimap: bool,
+    /// Warn in the status bar when the agents' files pass this many GB; 0 =
+    /// off. User setting, copied in `merge_layouts_from`; additive, no
+    /// `CONFIG_VERSION` bump.
+    #[serde(default = "default_storage_alert_gb")]
+    pub storage_alert_gb: u32,
     /// Canvas surface colour as `#rrggbb`; empty = derived from the theme.
     /// A `String`, not an `Option` (rule 3). User setting, copied in
     /// `merge_layouts_from`; additive, no `CONFIG_VERSION` bump.
@@ -458,6 +463,7 @@ impl Default for Config {
             canvas_grid: true,
             canvas_grid_color: String::new(),
             canvas_shadow: true,
+            storage_alert_gb: 30,
             appearance: String::new(),
             default_layout_mode: String::new(),
             chat_ui: false,
@@ -591,6 +597,7 @@ impl Config {
         self.persist_scrollback = incoming.persist_scrollback;
         self.bottom_anchor = incoming.bottom_anchor;
         self.canvas_minimap = incoming.canvas_minimap;
+        self.storage_alert_gb = incoming.storage_alert_gb;
         self.canvas_bg = incoming.canvas_bg;
         self.canvas_grid = incoming.canvas_grid;
         self.canvas_grid_color = incoming.canvas_grid_color;
@@ -724,6 +731,10 @@ pub struct CanvasPanel {
     pub h: f64,
     pub z: u32,
     pub spec: PaneSpec,
+}
+
+fn default_storage_alert_gb() -> u32 {
+    30
 }
 
 fn default_max_rounds() -> u32 {
@@ -1461,6 +1472,18 @@ mod tests {
     }
 
     #[test]
+    fn storage_alert_defaults_and_merges() {
+        let parsed: Config = toml::from_str("version = 7\n").expect("parse");
+        assert_eq!(parsed.storage_alert_gb, 30);
+        let mut backend = Config::default();
+        backend.merge_layouts_from(Config {
+            storage_alert_gb: 0,
+            ..Config::default()
+        });
+        assert_eq!(backend.storage_alert_gb, 0);
+    }
+
+    #[test]
     fn canvas_minimap_defaults_true_when_absent() {
         let parsed: Config = toml::from_str("version = 7\n").expect("parse");
         assert!(parsed.canvas_minimap);
@@ -2078,6 +2101,7 @@ mod tests {
             canvas_grid: true,
             canvas_grid_color: String::new(),
             canvas_shadow: true,
+            storage_alert_gb: 30,
             appearance: String::new(),
             default_layout_mode: String::new(),
             chat_ui: false,
@@ -2114,6 +2138,7 @@ mod tests {
             canvas_grid: true,
             canvas_grid_color: String::new(),
             canvas_shadow: true,
+            storage_alert_gb: 30,
             appearance: String::new(),
             default_layout_mode: String::new(),
             chat_ui: false,
@@ -2218,6 +2243,7 @@ mod tests {
             canvas_grid: true,
             canvas_grid_color: String::new(),
             canvas_shadow: true,
+            storage_alert_gb: 30,
             appearance: String::new(),
             default_layout_mode: String::new(),
             chat_ui: false,
@@ -2274,6 +2300,7 @@ mod tests {
             canvas_grid: true,
             canvas_grid_color: String::new(),
             canvas_shadow: true,
+            storage_alert_gb: 30,
             appearance: String::new(),
             default_layout_mode: String::new(),
             chat_ui: false,
@@ -2433,6 +2460,7 @@ shell = "PowerShell 7"
             canvas_grid: true,
             canvas_grid_color: String::new(),
             canvas_shadow: true,
+            storage_alert_gb: 30,
             appearance: String::new(),
             default_layout_mode: String::new(),
             chat_ui: false,
@@ -2486,6 +2514,7 @@ shell = "PowerShell 7"
             canvas_grid: true,
             canvas_grid_color: String::new(),
             canvas_shadow: true,
+            storage_alert_gb: 30,
             appearance: String::new(),
             default_layout_mode: String::new(),
             chat_ui: false,
@@ -2588,6 +2617,7 @@ shell = "PowerShell 7"
             canvas_grid: true,
             canvas_grid_color: String::new(),
             canvas_shadow: true,
+            storage_alert_gb: 30,
             appearance: String::new(),
             default_layout_mode: String::new(),
             chat_ui: false,
@@ -3122,6 +3152,7 @@ shell = "PowerShell 7"
             canvas_grid: true,
             canvas_grid_color: String::new(),
             canvas_shadow: true,
+            storage_alert_gb: 30,
             appearance: String::new(),
             default_layout_mode: String::new(),
             chat_ui: false,

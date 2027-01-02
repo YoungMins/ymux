@@ -1,6 +1,6 @@
 [package]
 name = "ymux"
-version = "2.10.0"
+version = "2.11.0"
 description = "A lightweight tmux-inspired terminal multiplexer for Windows and macOS"
 edition = "2021"
 license = "MIT"
@@ -88,6 +88,7 @@ url = "2"
 # Rust, already in the dependency graph, and not behind `desktop` so the
 # redaction tests run under `--no-default-features` on Linux CI.
 regex = "1"
+memchr = "2"
 
 # OS desktop notifications, exposed to the frontend via the `notify` command.
 # Desktop-only because it wraps a native Tauri plugin.

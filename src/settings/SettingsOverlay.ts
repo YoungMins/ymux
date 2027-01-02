@@ -748,6 +748,29 @@ export function mountSettings(parent: HTMLElement, manager: WorkspaceManager): (
     fontRow.appendChild(fontSpacer);
     host.appendChild(fontRow);
 
+    const storageRow = document.createElement("div");
+    storageRow.className = "settings-row";
+    const storageLabel = document.createElement("div");
+    storageLabel.className = "settings-row__label";
+    storageLabel.textContent = t("settings.general.storageAlert");
+    storageRow.appendChild(storageLabel);
+    const storageInput = document.createElement("input");
+    storageInput.type = "number";
+    storageInput.className = "settings-hex-input settings-mono";
+    storageInput.style.width = "auto";
+    storageInput.min = "0";
+    storageInput.step = "1";
+    storageInput.value = String(manager.storageAlertGb);
+    storageInput.setAttribute("aria-label", t("settings.general.storageAlert"));
+    storageInput.addEventListener("change", () => {
+      // A cleared field is not "0 = off".
+      if (storageInput.value.trim() !== "") manager.setStorageAlertGb(Number(storageInput.value));
+      storageInput.value = String(manager.storageAlertGb);
+    });
+    storageRow.appendChild(storageInput);
+    storageRow.appendChild(document.createElement("div"));
+    host.appendChild(storageRow);
+
     const notifyRow = document.createElement("div");
     notifyRow.className = "settings-row";
     const notifyLabel = document.createElement("div");

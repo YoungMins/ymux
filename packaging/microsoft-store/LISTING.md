@@ -83,7 +83,10 @@ yMux has no accounts, no analytics and no telemetry. Your layouts, scrollback an
 yMux is free and open source: https://github.com/YoungMins/ymux
 
 ### What's new in this version (≤1,500)
-What's new in 2.10.0
+What's new in 2.11.0
+- Chat: scroll up a little and your own instruction appears at the top. Click it to jump there, or step through earlier ones.
+- Chat: every instruction shows its date and time.
+- Storage (side panel > Usage > Storage): see how much disk space Claude, Codex and Antigravity use, by tool, kind and workspace, and delete old Claude conversations and temp files. Nothing is deleted unless you press Delete.
 - Hotkeys and memos for the whole app: save a prompt or command once and use it in every panel, and keep memos that are not tied to a workspace. Panel hotkeys and workspace memos stay as they are.
 - Sync: the same hotkeys, memos and display settings on all your PCs, and hotkeys and memos on your phone. It uses your own yMux-Server (0.22.0 or later), and the server cannot read the contents.
 - A hotkey changed on a phone does not run until you accept it on a PC.
@@ -168,7 +171,10 @@ yMux에는 계정, 분석 도구, 텔레메트리가 없습니다. 레이아웃,
 yMux는 무료 오픈 소스입니다: https://github.com/YoungMins/ymux
 
 ### 이 버전의 새로운 기능
-2.10.0의 새로운 기능
+2.11.0의 새로운 기능
+- 채팅: 위로 조금만 스크롤하면 내가 보낸 지시가 맨 위에 나타납니다. 누르면 그 위치로 이동하고, 이전 지시도 차례로 볼 수 있습니다.
+- 채팅: 지시마다 날짜와 시간이 표시됩니다.
+- 저장 공간(사이드 패널 > 사용량 > 저장 공간): Claude, Codex, Antigravity가 쓰는 디스크 용량을 도구, 종류, 워크스페이스별로 보고, 오래된 Claude 대화와 임시 파일을 지울 수 있습니다. 삭제 버튼을 누르기 전에는 아무것도 지우지 않습니다.
 - 앱 전체에서 쓰는 핫키와 메모: 프롬프트나 명령을 한 번 저장해 모든 패널에서 쓰고, 워크스페이스와 상관없는 메모도 남길 수 있습니다. 기존 패널 핫키와 워크스페이스 메모는 그대로입니다.
 - 동기화: 여러 PC에서 같은 핫키, 메모, 화면 설정을 쓰고, 폰에서도 핫키와 메모를 보고 고칠 수 있습니다. 직접 운영하는 yMux-Server(0.22.0 이상)를 거치며, 서버는 내용을 읽을 수 없습니다.
 - 폰에서 바꾼 핫키는 PC에서 승인하기 전까지 실행되지 않습니다.

@@ -121,7 +121,10 @@
   overflow-anchor: none;
 }
 .chat .chat-scroll:focus-visible { outline-offset: -2px; }
-.chat-scroll > .chat-col { padding-block: 1.25em 2em; }
+/* What is scrolled into view (a search hit) stays clear of the prompt bar. */
+.chat-scroll { scroll-padding-block-start: 3em; }
+/* The top is the prompt bar's height: at the very top it covers nothing. */
+.chat-scroll > .chat-col { padding-block: 2.75em 2em; }
 /* The transcript fades out under the dock instead of meeting a line. Clear of
    the scrollbar; an overlay, so the scroller itself is not masked. */
 .chat-fade { position: relative; flex: none; height: 0; }
@@ -1310,3 +1313,82 @@
 .chat-hotkeys__rule { flex: none; height: 1px; margin: 0.2em 0.4em; background: var(--border); }
 
 .chat .chat-hotkeys__row--ask { border: 1px dashed var(--warn-edge); }
+
+/* ── Prompt bar, days and times ─────────────────────────────────── */
+
+/* Zero height: the bar lies over the transcript. Its inner column is the
+   messages', so it stays clear of the subagent card. */
+.chat-prompt {
+  position: relative;
+  /* Above the messages' hover buttons, which take clicks even unseen. */
+  z-index: var(--z-handle);
+  flex: none;
+  height: 0;
+  padding-inline-end: var(--chat-scrollbar, 0px);
+}
+.chat-prompt__bar { display: flex; align-items: center; gap: 0.15em; }
+.chat .chat-prompt__go {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 0.75em;
+  min-width: 0;
+  padding: 0.35em 0.75em;
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--chat-list-bg);
+  box-shadow: var(--shadow-sm);
+  text-align: start;
+}
+.chat .chat-prompt__go:hover:not([aria-disabled]) { background: var(--chat-list-head); }
+.chat .chat-prompt__go[aria-disabled] { cursor: default; color: var(--chat-cmd-fg); }
+.chat-prompt__text,
+.chat-prompt-pop__text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-prompt__time,
+.chat-prompt-pop__time { flex: none; color: var(--chat-cmd-fg); font-size: 0.88em; }
+.chat-prompt__go:hover .chat-prompt__time { color: var(--chat-cmd-strong); }
+/* The message and the list still show it. */
+@container (max-width: 28em) { .chat-prompt__time { display: none; } }
+.chat .chat-prompt__bar .chat-iconbtn { background: var(--chat-list-bg); box-shadow: var(--shadow-sm); }
+.chat .chat-prompt__bar .chat-iconbtn:hover:not([aria-disabled]) { background: var(--chat-list-head); }
+.chat .chat-prompt__bar .chat-iconbtn[aria-disabled] {
+  cursor: default;
+  background: var(--chat-list-bg);
+  color: var(--chat-cmd-fg);
+  opacity: 0.5;
+}
+
+.chat-prompt-pop {
+  position: absolute;
+  z-index: var(--z-modal);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: min(26em, calc(100% - 1.5em));
+  padding: 0.35em;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--r-lg);
+  background: var(--chat-list-bg);
+  box-shadow: var(--shadow-pop);
+}
+.chat .chat-prompt-pop__row {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  gap: 0.75em;
+  padding: 0.35em 0.6em;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  text-align: start;
+}
+.chat .chat-prompt-pop__row:hover,
+.chat .chat-prompt-pop__row:focus-visible { background: var(--chat-list-head); outline-offset: -2px; }
+.chat-prompt-pop__row:is(:hover, :focus-visible) .chat-prompt-pop__time { color: var(--chat-cmd-strong); }
+.chat .chat-prompt-pop__more { justify-content: center; color: var(--chat-cmd-fg); }
+.chat-prompt-pop__note { flex: none; padding: 0.35em 0.6em; color: var(--chat-cmd-fg); font-size: 0.9em; text-align: center; }
+
+.chat-day { color: var(--chat-cmd-fg); font-size: 0.88em; font-weight: 600; text-align: center; }
+.chat-msg__time { margin-block-start: 0.2em; color: var(--chat-cmd-fg); font-size: 0.82em; }

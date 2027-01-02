@@ -156,7 +156,8 @@ describe("chat view", () => {
     const list = $(".chat-list");
     const insert = list.insertBefore.bind(list);
     list.insertBefore = <T extends Node>(n: T, ref: Node | null): T => {
-      height += 500;
+      // Messages only: a day separator is a row too.
+      if ((n as unknown as Element).classList.contains("chat-msg")) height += 500;
       return insert(n, ref) as T;
     };
     $(".chat-older").click();

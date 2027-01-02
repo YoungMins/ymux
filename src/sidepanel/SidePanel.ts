@@ -29,6 +29,7 @@ import { onLangChange, t } from "../i18n/i18n";
 import { TokenMonitorPane } from "../tokenmonitor/TokenMonitor";
 import { ManagerView } from "../manager/ManagerView";
 import { MemosView } from "../library/MemosView";
+import { StorageView } from "../storage/StorageView";
 import "./sidepanel.css";
 
 const STORAGE_KEY = "ymux.sidePanel";
@@ -83,6 +84,11 @@ class SidePanel {
   private readonly files: FilesPane;
   private readonly usage = new TokenMonitorPane({ id: "token-dock", ownChrome: false });
   private readonly managerView: ManagerView;
+  private readonly storage = new StorageView((id) => this.manager.workspaceLabel(Number(id)));
+  /// The Usage view's two halves.
+  private usageTab: "usage" | "storage" = "usage";
+  private readonly usageHost = document.createElement("div");
+  private readonly usageSwitch = { usage: document.createElement("button"), storage: document.createElement("button") };
   readonly memos = new MemosView();
   private readonly viewEls = {} as Record<DockView, HTMLElement>;
   private readonly tabs = {} as Record<DockView, HTMLButtonElement>;
@@ -144,10 +150,22 @@ class SidePanel {
       openTerminal: (dir) => this.manager.splitTerminalAt(null, dir),
     });
     this.managerView = new ManagerView(manager);
+    this.usageHost.className = "side-panel__usage";
+    const usageBar = document.createElement("div");
+    usageBar.className = "side-panel__switch";
+    for (const tab of ["usage", "storage"] as const) {
+      const button = this.usageSwitch[tab];
+      button.type = "button";
+      button.className = "storage-btn";
+      button.addEventListener("click", () => this.showUsageTab(tab));
+      usageBar.appendChild(button);
+    }
+    this.usageHost.append(usageBar, this.usage.element, this.storage.element);
+    this.paintUsageTab();
     const panes: Record<DockView, HTMLElement> = {
       files: this.files.element,
       memos: this.memos.element,
-      usage: this.usage.element,
+      usage: this.usageHost,
       manager: this.managerView.element,
     };
     this.element.append(resizer, bar);
@@ -170,6 +188,8 @@ class SidePanel {
         if (text) text.textContent = label;
         this.tabs[view].setAttribute("aria-label", label);
       }
+      this.usageSwitch.usage.textContent = t("storage.tab.usage");
+      this.usageSwitch.storage.textContent = t("storage.tab.storage");
       const close = t("usage.close");
       this.closeBtn.title = close;
       this.closeBtn.setAttribute("aria-label", close);
@@ -206,6 +226,22 @@ class SidePanel {
       this.tabs[view].tabIndex = active ? 0 : -1;
     }
     this.element.setAttribute("aria-label", t(TITLE_KEYS[current]));
+  }
+
+  /// Usage | Storage, inside the Usage view.
+  showUsageTab(tab: "usage" | "storage"): void {
+    this.usageTab = tab;
+    this.paintUsageTab();
+    if (tab === "storage") this.storage.show();
+    else this.usage.scheduleFit();
+  }
+
+  private paintUsageTab(): void {
+    const storage = this.usageTab === "storage";
+    this.usage.element.hidden = storage;
+    this.storage.element.hidden = !storage;
+    this.usageSwitch.usage.setAttribute("aria-pressed", String(!storage));
+    this.usageSwitch.storage.setAttribute("aria-pressed", String(storage));
   }
 
   /// "Show `view`": `toggle` closes the panel when `view` is already showing.
@@ -252,6 +288,7 @@ class SidePanel {
       const pane = this.paneOf(next.view);
       pane.scheduleFit();
       if (focus) pane.focus();
+      if (next.view === "usage" && this.usageTab === "storage") this.storage.show();
     } else if (wasOpen && hadFocus) {
       this.manager.focusActivePane();
     }
@@ -339,6 +376,12 @@ export function flushMemos(): Promise<void> {
 /// before `mountSidePanel`.
 export function toggleFileDock(): void {
   instance?.show("files", true);
+}
+
+/// Usage view on its Storage half, never closes.
+export function openStorageView(): void {
+  instance?.showUsageTab("storage");
+  instance?.show("usage", false);
 }
 
 /// Usage view, same toggle semantics.

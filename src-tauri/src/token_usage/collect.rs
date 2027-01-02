@@ -101,6 +101,33 @@ pub fn collect(accounts: &[AccountProfile]) -> TokenSnapshot {
     )
 }
 
+/// For the storage view: refresh the index and write what it owes. `false`
+/// while the figures are not all in (indexing, or the retired store is
+/// unusable): nothing they count may be deleted then.
+pub fn refresh_for_delete(accounts: &[AccountProfile]) -> bool {
+    let snapshot = collect(accounts);
+    if let Some(index) = INDEX.get() {
+        lock_recovering(index).persist_now();
+    }
+    !snapshot.indexing && !snapshot.retired_unavailable
+}
+
+/// Whether the index holds this transcript as it is now (`Index::covers`).
+/// The lock is held for this one lookup only.
+pub fn covers(path: &Path) -> bool {
+    INDEX
+        .get()
+        .is_some_and(|index| lock_recovering(index).covers(path))
+}
+
+/// After a deletion: look at every root again and fold what is gone.
+pub fn refresh_after_delete(accounts: &[AccountProfile]) {
+    if let Some(index) = INDEX.get() {
+        lock_recovering(index).expire_sweeps();
+    }
+    collect(accounts);
+}
+
 /// Single-account form: the two directories are the default account's.
 pub fn collect_from(claude: &Path, codex: &Path, now: u64) -> TokenSnapshot {
     let root = |provider, dir: &Path| ScanRoot {

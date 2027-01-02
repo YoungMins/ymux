@@ -1,5 +1,4 @@
 import type { HealthItem } from "./healthModel";
-import type { SettingsSection } from "../settings/types";
 
 /// The text, tone and target of one health button, as a comparable key.
 function signature(item: HealthItem, t: (key: string) => string): string {
@@ -14,7 +13,7 @@ export function syncHealth(
   host: HTMLElement,
   items: HealthItem[],
   t: (key: string) => string,
-  open: (section: SettingsSection) => void,
+  open: (section: HealthItem["section"]) => void,
 ): void {
   const existing = new Map<string, HTMLButtonElement>();
   for (const child of Array.from(host.children)) {

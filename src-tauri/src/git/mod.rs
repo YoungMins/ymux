@@ -230,6 +230,148 @@ pub fn has_local_filter_drivers(cwd: &Path) -> bool {
     }
 }
 
+/// Ignored folders whose content a build or a package manager makes again.
+const REBUILDABLE: [&str; 16] = [
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    ".gradle",
+    ".dart_tool",
+    "__pycache__",
+    ".venv",
+    ".next",
+    ".nuxt",
+    ".turbo",
+    ".svelte-kit",
+    ".parcel-cache",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+];
+
+/// Is an ignored `path` of `git status` inside (or itself) a rebuildable
+/// folder? A file that merely has such a name is not one.
+fn is_rebuildable(path: &str) -> bool {
+    let mut parts: Vec<&str> = path.split('/').collect();
+    // A folder ends with `/` (the last part is empty); a file does not.
+    parts.pop();
+    parts.iter().any(|p| REBUILDABLE.contains(p))
+}
+
+/// `git` for looking into a folder nobody vouches for: every setting of the
+/// repository that names a program is overridden, nothing is fetched or
+/// asked.
+fn untrusted_git(dir: &Path, git_dir: &str, tree: &str) -> Command {
+    let mut cmd = git_command(dir);
+    cmd.env("GIT_NO_LAZY_FETCH", "1")
+        .env("GIT_TERMINAL_PROMPT", "0");
+    for setting in [
+        "core.longpaths=true",
+        "core.sshCommand=false",
+        "core.hooksPath=/dev/null",
+        "log.showSignature=false",
+        "credential.helper=",
+    ] {
+        cmd.args(["-c", setting]);
+    }
+    cmd.arg(git_dir).arg(tree);
+    cmd
+}
+
+/// Whether deleting the repository at `dir` could lose work: uncommitted,
+/// untracked or ignored files, edits git was told not to see, commits no
+/// remote has (also dropped ones and stashes), linked worktrees, submodules,
+/// or anything git warns about. `dir` holds `.git`. Unattended (CLAUDE.md
+/// rules 17 and 24): a repository with its own filter drivers, or a partial
+/// clone, counts as work without being looked into.
+pub fn holds_work(dir: &Path) -> bool {
+    let dot_git = dir.join(".git");
+    // A `.git` file is a linked worktree or a submodule.
+    if !std::fs::symlink_metadata(&dot_git).is_ok_and(|m| m.is_dir()) {
+        return true;
+    }
+    let has_entries = |name: &str| match std::fs::read_dir(dot_git.join(name)) {
+        Ok(mut entries) => entries.next().is_some(),
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    };
+    if has_entries("worktrees") || has_entries("modules") {
+        return true;
+    }
+    let (git_dir, tree) = (
+        format!("--git-dir={}", dot_git.display()),
+        format!("--work-tree={}", dir.display()),
+    );
+    // `None`: it did not answer cleanly, so nothing is known.
+    let run = |args: &[&str]| {
+        let out = untrusted_git(dir, &git_dir, &tree)
+            .args(args)
+            .output_timeout()
+            .ok()?;
+        out.stderr.is_empty().then_some(out)
+    };
+    // Reading the settings runs nothing. Exit 1 = none of these.
+    let risky = r"^(filter\.|extensions\.partialclone|remote\..*\.(promisor|partialclonefilter))";
+    match run(&["config", "--show-scope", "--get-regexp", risky]) {
+        Some(o) if o.status.code() == Some(1) => {}
+        Some(o) if o.status.success() => {
+            let own = String::from_utf8_lossy(&o.stdout).lines().any(|l| {
+                // A filter of the user's own setup (git-lfs) is not the repo's.
+                let users = l.starts_with("system") || l.starts_with("global");
+                !users || !l.contains("\tfilter.")
+            });
+            if own {
+                return true;
+            }
+        }
+        _ => return true,
+    }
+    let output = |args: &[&str]| {
+        run(args)
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+    };
+    let Some(status) = output(&[
+        "status",
+        "--porcelain",
+        "-z",
+        "--ignored",
+        "--untracked-files=normal",
+        "--ignore-submodules=all",
+    ]) else {
+        return true;
+    };
+    if !status
+        .split_terminator('\0')
+        .all(|e| e.strip_prefix("!! ").is_some_and(is_rebuildable))
+    {
+        return true;
+    }
+    // `S`: skip-worktree; lower case: assume-unchanged. `status` shows neither.
+    let Some(files) = output(&["ls-files", "-v", "-z"]) else {
+        return true;
+    };
+    if files
+        .split_terminator('\0')
+        .any(|e| e.starts_with(|c: char| c == 'S' || c.is_ascii_lowercase()))
+    {
+        return true;
+    }
+    let has_head = match run(&["rev-parse", "--verify", "--quiet", "HEAD"]) {
+        Some(o) if o.status.success() => true,
+        Some(o) if o.status.code() == Some(1) => false,
+        _ => return true,
+    };
+    // `--all` has the stash ref; `--reflog` what was dropped, older stashes
+    // included.
+    let mut unpushed = vec!["rev-list", "-n1", "--all", "--reflog"];
+    if has_head {
+        unpushed.push("HEAD");
+    }
+    unpushed.extend(["--not", "--remotes"]);
+    !output(&unpushed).is_some_and(|o| o.trim().is_empty())
+}
+
 /// Resolve the top-level directory of the repo containing `cwd`.
 pub fn repo_root(cwd: &Path) -> YmuxResult<PathBuf> {
     let out = run_git(cwd, &["rev-parse", "--show-toplevel"])?;

@@ -178,6 +178,14 @@ fn claude_title(path: &Path) -> Option<String> {
     custom.or(ai)
 }
 
+/// The title the `/resume` card shows for one transcript, by bounded reads of
+/// its end and its start. The user's text: never logged.
+pub(crate) fn claude_session_title(path: &Path) -> Option<String> {
+    claude_title(path).or_else(|| {
+        read_head(path, usize::MAX).and_then(|head| first_message(AgentKind::Claude, &head))
+    })
+}
+
 fn claude(projects: &Path, cwd: &str, elapsed: &dyn Fn() -> Duration) -> YmuxResult<Vec<Listed>> {
     let mut budget = MAX_DIR_ENTRIES;
     let mut files = Vec::new();

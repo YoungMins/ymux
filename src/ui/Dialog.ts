@@ -214,7 +214,8 @@ export async function askChoice(
 /// Ask a yes/no question. Resolves `true` only on explicit confirmation.
 /// Replaces `window.confirm`.
 /// `okLabel` names the action ("Move to Trash") instead of a bare "OK".
-export async function askConfirm(message: string, okLabel?: string): Promise<boolean> {
+/// `focusCancel`: Enter must not confirm (a permanent deletion).
+export async function askConfirm(message: string, okLabel?: string, focusCancel = false): Promise<boolean> {
   const answer = await open((card, done) => {
     const label = document.createElement("div");
     label.className = "dialog__message";
@@ -235,7 +236,7 @@ export async function askConfirm(message: string, okLabel?: string): Promise<boo
 
     row.append(cancel, ok);
     card.append(label, row);
-    return ok;
+    return focusCancel ? cancel : ok;
   });
   return answer === "yes";
 }

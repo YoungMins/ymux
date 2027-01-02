@@ -8,7 +8,6 @@
 import "./chat.css";
 import type { ChatHost, ChatItem, ChatPeek, ChatSubagent, ChatViewHandle, CreateChatView } from "./host";
 import type { AgentPhase } from "../workspace/promptQueue";
-import { onLangChange } from "../i18n/i18n";
 import { announce, clipForSpeech } from "../a11y/announcer";
 import {
   HARD_MAX_ITEMS,
@@ -22,6 +21,7 @@ import {
   lastAnswer,
   reconcile,
   trimOldest,
+  compareIds,
   type ChangedFile,
   type PageRequest,
   type Pending,
@@ -40,6 +40,9 @@ import { Transcript, type RowView } from "./transcript";
 import { Pictures } from "./pictures";
 import { ToolGroup, todoList, type CardContext } from "./toolCard";
 import { loadMarkdown, renderInto, type Markdown } from "./markdownView";
+import { PromptBar } from "./promptBar";
+import { dayLabel, fullLabel, ownPrompts, stampLabel, withDays } from "./promptNav";
+import { getLang, onLangChange } from "../i18n/i18n";
 import { diffStat } from "./diffView";
 import { fileLabel } from "./toolLabel";
 import { button, h, icon, iconButton, markLang, setLabel, tr } from "./dom";
@@ -91,6 +94,7 @@ class ChatView implements ChatViewHandle {
   private models: ModelBar;
   private card: CommandCard;
   private subs: SubagentPanel;
+  private prompts: PromptBar;
   /// Above the transcript: an open subagent's header, the subagents' button.
   private strip = h("div", "chat-strip");
   private subHead = h("div", "chat-subhead");
@@ -141,6 +145,8 @@ class ChatView implements ChatViewHandle {
   /// Opened in the middle of a turn: the transcript says when it began.
   private announcePending = false;
   private announced = "";
+  /// The local day the labels were drawn on.
+  private day = new Date().toDateString();
   private todoKey = "";
   private shown = false;
   private disposed = false;
@@ -194,6 +200,14 @@ class ChatView implements ChatViewHandle {
     this.pill.addEventListener("click", () => {
       this.cur.stick = true;
       this.follow();
+      this.prompts.schedule();
+    });
+    this.prompts = new PromptBar({
+      root: this.element,
+      scroller: this.scroller,
+      current: () => this.cur,
+      shown: () => this.shown,
+      older: () => this.requestOlder(),
     });
 
     this.buildDock();
@@ -216,6 +230,7 @@ class ChatView implements ChatViewHandle {
     this.element.append(
       this.searchBar,
       this.strip,
+      this.prompts.element,
       this.scroller,
       h("div", "chat-fade"),
       this.dock,
@@ -254,6 +269,7 @@ class ChatView implements ChatViewHandle {
         this.follow();
         this.placePopups();
         this.subs.place();
+        this.prompts.schedule();
       });
       this.observer.observe(this.element);
       this.observer.observe(this.cur.list);
@@ -279,8 +295,11 @@ class ChatView implements ChatViewHandle {
     if (shown) {
       this.composer.grow();
       this.restoreScroll();
+      // No scroll event brings the bar back when the place did not change.
+      this.prompts.schedule(true);
       this.tick();
     } else {
+      this.prompts.leave();
       this.composer.commands.close();
       this.composer.hotkeys.close();
       this.card.close();
@@ -301,6 +320,7 @@ class ChatView implements ChatViewHandle {
     this.composer.commands.position();
     this.composer.hotkeys.position();
     this.card.position();
+    this.prompts.position();
   }
 
   /// The menu, or the banner that sends the reader to the terminal for one.
@@ -357,6 +377,7 @@ class ChatView implements ChatViewHandle {
     this.card.dispose();
     this.models.dispose();
     this.subs.dispose();
+    this.prompts.dispose();
     this.element.remove();
   }
 
@@ -453,6 +474,7 @@ class ChatView implements ChatViewHandle {
     setLabel(this.searchClose, tr("chat.close"));
     this.composer.relabel();
     this.card.relabel();
+    this.prompts.relabel();
     this.models.relabel();
     this.subs.relabel();
     this.paintBack();
@@ -510,6 +532,13 @@ class ChatView implements ChatViewHandle {
     this.timer = null;
     if (!this.active()) return;
     this.live();
+    // "Today" is another day now.
+    const day = new Date().toDateString();
+    if (day !== this.day) {
+      this.day = day;
+      this.render();
+    }
+    this.cur.poll = true;
     let busy = this.phase === "working" || this.phase === "waiting";
     const sub = this.opened_;
     if (!sub) void this.pull();
@@ -630,13 +659,17 @@ class ChatView implements ChatViewHandle {
     try {
       for (let n = 0; n < DRAIN_MAX; n++) {
         const conv = t.conv.conv;
-        const older = t.wantOlder && conv !== "";
-        t.wantOlder = false;
+        // New output goes first, so paging back never starves it.
+        const older = t.wantOlder && conv !== "" && !t.poll;
+        if (!t.poll) t.wantOlder = false;
+        t.poll = false;
         const req: PageRequest = older ? { before: t.conv.start } : conv === "" ? {} : { after: t.conv.end };
         const was = older ? t.conv.start : t.conv.end;
         const reply = await this.host.read({ conv, ...req }, t.sub);
         if (this.disposed || this.cur !== t) return;
         if (older) this.olderButton.disabled = false;
+        // A hidden view has no layout to keep the reader's place by.
+        if (older && !this.shown) return;
         if (reply.state !== "ok") {
           this.failedRead(t, reply.state);
           return;
@@ -657,6 +690,7 @@ class ChatView implements ChatViewHandle {
         const recovered = t.state !== "ok";
         t.state = "ok";
         this.take(t, reply.page, req, recovered);
+        if (older) this.prompts.advance(t, was);
         const moved = older || req.after === undefined || t.conv.end !== was;
         if (!(t.wantOlder || (t.conv.newer && moved))) break;
       }
@@ -701,6 +735,7 @@ class ChatView implements ChatViewHandle {
 
   private failedRead(t: Transcript, state: "unbound" | "error"): void {
     t.wantOlder = false;
+    t.seek = null;
     this.olderButton.disabled = false;
     t.state = state;
     if (t === this.main && state === "unbound" && ++this.unboundCount >= UNBOUND_DROP && t.conv.conv !== "") this.reset();
@@ -729,6 +764,15 @@ class ChatView implements ChatViewHandle {
     const { older } = t.conv;
     const waiting = this.pending.length;
     t.conv = effect === "append" && t.stick ? trimOldest(next) : next;
+    // A replaced window may have skipped over prompts.
+    if (effect === "replace") {
+      t.dropped = null;
+      t.barren = null;
+    }
+    if (t.conv !== next) {
+      const first = t.conv.items[0].id;
+      t.dropped = ownPrompts(next.items).filter((p) => compareIds(p.id, first) < 0).pop() ?? t.dropped;
+    }
     if (main) {
       // What was there on the first read is old news.
       if (first || effect === "reset") this.announced = lastAnswer(t.conv.items)?.id ?? "";
@@ -804,6 +848,7 @@ class ChatView implements ChatViewHandle {
   /// Puts another conversation on screen, each with its own scroll and search.
   private show(next: Transcript): void {
     const was = this.cur;
+    this.prompts.leave();
     if (this.shown) was.savedTop = this.scroller.scrollTop;
     was.unseen = !this.pill.hidden;
     was.search = { open: !this.searchBar.hidden, query: this.searchInput.value };
@@ -993,7 +1038,7 @@ class ChatView implements ChatViewHandle {
     const phase = t === this.main ? this.phase : this.opened_?.info.status === "done" ? "ready" : "working";
     const height = this.scroller.scrollHeight;
     const top = this.scroller.scrollTop;
-    t.rows = buildRows(t.conv.items, phase, t === this.main ? this.pending : []);
+    t.rows = withDays(buildRows(t.conv.items, phase, t === this.main ? this.pending : []));
     if (t === this.main && this.notSent) t.rows.push({ type: "notSent", key: "notSent" });
     this.reconcileRows();
     this.olderButton.hidden = !t.conv.older || t.conv.items.length >= HARD_MAX_ITEMS;
@@ -1008,6 +1053,7 @@ class ChatView implements ChatViewHandle {
     else if (prepended) this.scroller.scrollTop = top + (this.scroller.scrollHeight - height);
     else if (grew) this.pill.hidden = false;
     if (!this.searchBar.hidden) this.search(false);
+    this.prompts.schedule();
   }
 
   /// The reader opened something: stay where they are unless still at the end.
@@ -1030,6 +1076,7 @@ class ChatView implements ChatViewHandle {
     this.cur.stick = s.scrollHeight - s.scrollTop - s.clientHeight < 32;
     if (this.cur.stick) this.pill.hidden = true;
     else if (s.scrollTop < 80) this.requestOlder();
+    this.prompts.schedule(true);
   }
 
   private reconcileRows(): void {
@@ -1038,6 +1085,10 @@ class ChatView implements ChatViewHandle {
     for (const [key, view] of this.cur.views) if (view.group) groups.set(key, view);
     const next = new Map<string, RowView>();
     const taken = new Set<RowView>();
+    // Gone rows first (a day separator moves up on a prepend): one left in the
+    // way would have every row after it moved, and selection lost.
+    const keys = new Set(this.cur.rows.map((row) => row.key));
+    for (const [key, view] of this.cur.views) if (!view.group && !keys.has(key)) view.el.remove();
     let at: ChildNode | null = this.cur.list.firstChild;
     for (const row of this.cur.rows) {
       let view = this.cur.views.get(row.key);
@@ -1098,6 +1149,8 @@ class ChatView implements ChatViewHandle {
         return JSON.stringify([this.cur.conv.conv, row.item.id, row.item.text, row.item.more]);
       case "compact":
         return JSON.stringify([row.item.id, row.item.compact, tr("chat.compact.done")]);
+      case "day":
+        return dayLabel(row.ts, getLang());
     }
   }
 
@@ -1126,7 +1179,7 @@ class ChatView implements ChatViewHandle {
         el.dataset.item = row.item.id;
         const line = h("div", "chat-command__line", row.item.text);
         line.dir = "auto";
-        el.replaceChildren(line, ...row.outputs.map((o) => this.outputBlock(o)));
+        el.replaceChildren(line, ...this.stamp(row.item.ts_ms), ...row.outputs.map((o) => this.outputBlock(o)));
         return;
       }
       case "output":
@@ -1136,6 +1189,12 @@ class ChatView implements ChatViewHandle {
         return;
       case "compact":
         this.fillDivider(el, row.item);
+        return;
+      case "day":
+        el.className = "chat-day";
+        el.setAttribute("role", "separator");
+        el.textContent = dayLabel(row.ts, getLang());
+        el.setAttribute("aria-label", el.textContent);
         return;
       case "notSent":
         el.className = "chat-stopped";
@@ -1279,8 +1338,18 @@ class ChatView implements ChatViewHandle {
     const parts: HTMLElement[] = [];
     if (item.images?.length) parts.push(this.cur.pictures.strip(this.cur.conv.conv, item.images));
     if (item.text) parts.push(body);
+    if (role === "user") parts.push(...this.stamp(item.ts_ms));
     parts.push(actions);
     el.replaceChildren(...parts);
+  }
+
+  /// The time under what the reader sent; none for an unknown one.
+  private stamp(ts: number): HTMLElement[] {
+    if (ts <= 0) return [];
+    const time = h("time", "chat-msg__time", stampLabel(ts, getLang()));
+    time.dateTime = new Date(ts).toISOString();
+    time.title = fullLabel(ts, getLang());
+    return [time];
   }
 
   private paintText(body: HTMLElement, role: "user" | "assistant", text: string): void {
@@ -1465,6 +1534,8 @@ class ChatView implements ChatViewHandle {
     if (!scroll) return;
     for (const view of this.cur.views.values()) if (view.group && view.el.contains(el)) view.group.reveal(el);
     this.cur.stick = false;
+    // The reader chose a place: a prompt still on its way must not take them.
+    if (this.cur.seek) this.cur.seek.jump = false;
     el.scrollIntoView?.({ block: "nearest" });
   }
 

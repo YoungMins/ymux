@@ -10,6 +10,8 @@
 // Command cards: ?card=resume|autocompact, ?sessions=loading|empty|fail|many.
 // ?rows=commands adds command cards and compaction dividers; ?compacting=1
 // sends /compact (with the default ?state=working, after the queue chip).
+// ?history=1 puts a long tool-heavy turn and two days of older pages before the
+// conversation: scroll up a little for the prompt bar, which pages them in.
 
 import "../style.css";
 import type { ChatItem, ToolKind, ChatDiff, ModelState } from "./host";
@@ -58,7 +60,9 @@ function modelState(): ModelState | null {
 }
 
 const now = Date.now();
-let line = 0;
+/// Ids are line offsets; with ?history=1 there is room for older pages below.
+const FIRST = query.get("history") ? 1_000_000 : 0;
+let line = FIRST;
 const id = (): string => `${(line += 100)}.0`;
 const msg = (role: "user" | "assistant", text: string, ago: number): ChatItem => ({ id: id(), role, text, ts_ms: now - ago });
 const tool = (
@@ -236,7 +240,42 @@ host.subRead = (pos) => ({
         )
       : page([], { conv: "s1", start: pos.after, end: pos.after }),
 });
-host.replies.push({ state: "ok", page: page(query.get("lang") === "ko" ? ko : items, { start: 0, end: line + 1, older: true }) });
+const shown = query.get("lang") === "ko" ? ko : items;
+const history = FIRST > 0;
+const HOUR = 3_600_000;
+const olderPages: ChatItem[][] = [];
+if (history) {
+  const turn = (role: "user" | "assistant" | "tool", text: string, ago: number, at: number): ChatItem =>
+    role === "tool"
+      ? { ...tool(`h${at}`, "Bash", "shell", text), id: `${at}.0`, ts_ms: now - ago }
+      : { id: `${at}.0`, role, text, ts_ms: now - ago };
+  const calls = (from: number, ago: number): ChatItem[] =>
+    Array.from({ length: 30 }, (_, i) => turn("tool", `npx vitest run src/net/case-${from + i * 100}.test.ts`, ago, from + i * 100));
+  olderPages.push(
+    [
+      turn("user", "Yesterday's first ask: set up the reconnect tests.", 27 * HOUR, 1000),
+      turn("assistant", "Done. The harness is in `src/net/testing.ts`.", 27 * HOUR, 2000),
+      turn("user", "Now go through every socket test and make it deterministic.\nTake your time.", 26 * HOUR, 3000),
+    ],
+    calls(100_000, 25 * HOUR),
+    calls(200_000, 2 * HOUR),
+    calls(300_000, HOUR),
+  );
+}
+const startOf = (items: ChatItem[]): number => Number(items[0].id.split(".")[0]);
+host.idle = (pos) => {
+  if (pos.before === undefined) return { state: "ok", page: page([], { conv: "c1", start: pos.after, end: pos.after }) };
+  const found = [...olderPages].reverse().find((p) => startOf(p) < pos.before!);
+  const start = found ? startOf(found) : 0;
+  return {
+    state: "ok",
+    page: page(found ?? [], { start, end: pos.before, older: found !== undefined && found !== olderPages[0] }),
+  };
+};
+host.replies.push({
+  state: "ok",
+  page: page(shown, { start: FIRST, end: line + 1, older: true }),
+});
 const menu = query.get("state") === "menu";
 host.agentName = agent;
 const korean = query.get("lang") === "ko";

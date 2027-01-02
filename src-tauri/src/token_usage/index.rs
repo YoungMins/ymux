@@ -671,6 +671,37 @@ impl Index {
         self.migrator = migrator;
     }
 
+    /// Whether the figures would survive deleting this transcript: the held
+    /// summary is complete, matches the file as it is now (length and mtime),
+    /// is written to its shard, no re-parse is pending, and the retired store
+    /// that will take it over is usable. Anything else is "no".
+    pub fn covers(&self, path: &Path) -> bool {
+        let Ok(meta) = fs::symlink_metadata(path) else {
+            return false;
+        };
+        let stat = Stat::of(&meta);
+        meta.is_file()
+            && self.retired_usable()
+            && !self.superseded.contains_key(path)
+            && !self.dirty.contains(path)
+            && self
+                .files
+                .get(path)
+                .is_some_and(|s| s.is_complete() && s.len == stat.len && s.mtime == stat.mtime)
+    }
+
+    /// Write owed shards now (before a transcript is deleted).
+    pub fn persist_now(&mut self) {
+        self.persist(true);
+    }
+
+    /// List every root again on the next refresh, so a deletion is seen now.
+    pub fn expire_sweeps(&mut self) {
+        for state in self.roots.values_mut() {
+            state.last_sweep = None;
+        }
+    }
+
     /// The history of files that are gone.
     pub fn retired(&self) -> &Retired {
         &self.retired

@@ -249,6 +249,8 @@ export type Row =
   /// Output with no command before it (in what is loaded).
   | { type: "output"; key: string; item: ChatItem }
   | { type: "compact"; key: string; item: ChatItem }
+  /// A new local day begins (promptNav.ts `withDays`).
+  | { type: "day"; key: string; ts: number }
   /// `stale`: the agent is idle and the transcript went on without it.
   | { type: "pending"; key: string; pending: Pending; stale: boolean }
   /// A stopped prompt that could not go back into the message box.

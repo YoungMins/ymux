@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-2.10.0-7fdbca?style=flat-square" alt="version 2.10.0" />
+  <img src="https://img.shields.io/badge/version-2.11.0-7fdbca?style=flat-square" alt="version 2.11.0" />
 </p>
 
 <p align="center">
@@ -142,6 +142,8 @@ xattr -dr com.apple.quarantine /Applications/ymux.app
   Claude Code, Codex, Antigravity를 채팅으로 시작할 수 있습니다. 모델 목록과 추론 강도
   슬라이더, 서브에이전트와 그 대화, `/` 명령어 힌트, 색 조정을 제공합니다.
   `/resume`과 `/autocompact`는 고를 수 있는 카드를 열고, 대화가 압축된 자리도 표시합니다.
+  위로 조금 스크롤하면 내가 보낸 지시가 맨 위에 나타나며, 누르면 그 위치로 이동하고
+  이전 지시도 차례로 볼 수 있습니다. 지시마다 날짜와 시간이 표시됩니다.
 - **오른쪽 클릭 메뉴**: 터미널 메뉴 맨 위에는 복사 / 붙여넣기, 프롬프트 대기열,
   재시작, 계정 전환, 브로드캐스트, 분할이 있고 나머지는 하위 메뉴로 묶여 있습니다.
   **여기서 열기**(파일, 편집기, Git), **Git**(Git 패널, 변경 사항 검토, 워크트리),
@@ -639,6 +641,12 @@ yMux-Server 0.20.0이 필요합니다.
   그 외에는 마지막 결과를 보여줍니다). 로컬 합계에는 웹 채팅과 다른 기기가 포함되지
   않고 이전에 쓰던 계정이 포함될 수 있으므로, 구독 한도와 같지 않습니다. 한도를
   가져오지 못하면 기록된 스냅샷을 오래된 값이라고 표시해 보여줍니다.
+- **사용량 > 저장 공간**: Claude Code, Codex, Antigravity가 쓰는 디스크 용량을 도구,
+  종류, 워크스페이스별로 보여 줍니다. 오래된 Claude 대화, 하위 에이전트 기록, 도구 결과,
+  임시 파일을 영구 삭제할 수 있으며, 삭제 버튼을 누를 때만 지웁니다. 사용 중이거나 24시간
+  안에 바뀐 항목은 잠기고, 다른 곳에 없을 수 있는 git 작업이 든 폴더는 한 번 더 확인합니다.
+  Codex와 Antigravity는 용량만 표시합니다. 삭제해도 토큰 합계는 그대로입니다. 30GB를
+  넘으면 상태 표시줄에 경고가 나옵니다(설정 -> 일반, 0이면 끔).
 
 ### 내장 pane
 

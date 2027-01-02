@@ -2,7 +2,9 @@ import { listen as tauriListen } from "@tauri-apps/api/event";
 import { getLang, setLang, onLangChange, ALL_LANGS, type Lang } from "../i18n/i18n";
 import { t } from "../i18n/i18n";
 import { IS_MAC } from "../platform";
-import { onRemoteStatus, remoteApi } from "../ipc/bridge";
+import { onRemoteStatus, remoteApi, storageApi } from "../ipc/bridge";
+import { openStorageView } from "../sidepanel/SidePanel";
+import { overAlert } from "../storage/storageModel";
 import type { WorkspaceManager } from "../workspace/WorkspaceManager";
 import { openSettingsSection } from "../settings/SettingsOverlay";
 import { latestUpdate, onUpdateState } from "../update/updateState";
@@ -59,14 +61,18 @@ export async function mountStatusBar(parent: HTMLElement, manager: WorkspaceMana
   health.className = "status-bar__health";
   health.setAttribute("role", "group");
   let remote: Pick<RemoteStatus, "enabled" | "state" | "error"> | null = null;
+  let storageBytes = 0;
   const paintHealth = (): void => {
     const input: HealthInput = {
       trackingOn: manager.agentTrackingOn(),
       remote,
       updateVersion: latestUpdate()?.version ?? null,
+      storageOver: overAlert(storageBytes, manager.storageAlertGb),
     };
     health.setAttribute("aria-label", t("status.health.title"));
-    syncHealth(health, healthItems(input), t, (section) => openSettingsSection(section));
+    syncHealth(health, healthItems(input), t, (section) =>
+      section === "storage" ? openStorageView() : openSettingsSection(section),
+    );
   };
   const refreshRemote = (): void => {
     void remoteApi
@@ -77,6 +83,20 @@ export async function mountStatusBar(parent: HTMLElement, manager: WorkspaceMana
   };
   const offHealth: (() => void)[] = [manager.onTreeChange(paintHealth), onUpdateState(paintHealth)];
   let disposed = false;
+  // The last scan's size, for the warning; a new one announces itself.
+  const refreshStorage = (): void => {
+    void storageApi
+      .total()
+      .then((total) => (storageBytes = total ?? storageBytes))
+      .catch(() => {})
+      .finally(paintHealth);
+  };
+  void tauriListen("storage://changed", refreshStorage)
+    .then((off) => (disposed ? off() : offHealth.push(off)))
+    .catch((e) => console.warn("storage://changed listen failed:", e));
+  window.addEventListener("ymux:storage-alert", paintHealth);
+  offHealth.push(() => window.removeEventListener("ymux:storage-alert", paintHealth));
+  refreshStorage();
   void onRemoteStatus(refreshRemote)
     .then((off) => (disposed ? off() : offHealth.push(off)))
     .catch((e) => console.warn("remote://status listen failed:", e));

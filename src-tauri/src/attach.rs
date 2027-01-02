@@ -337,6 +337,27 @@ pub(crate) fn open_plain_leaf(p: &Path) -> std::io::Result<Option<File>> {
     }
 }
 
+/// How many names the file at `p` has (a link at the leaf is not followed).
+/// Only attributes are asked for: this runs for every temp file, and a read
+/// open would also set off a virus scan of each.
+#[cfg(windows)]
+pub(crate) fn link_count(p: &Path) -> Option<u64> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows::Win32::Storage::FileSystem::{FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES};
+    let f = std::fs::OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES.0)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+        .open(p)
+        .ok()?;
+    info_of(&f).ok().map(|i| i.nlink)
+}
+
+#[cfg(unix)]
+pub(crate) fn link_count(p: &Path) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::symlink_metadata(p).ok().map(|m| m.nlink())
+}
+
 /// Where an open handle really is now, spelled without the `\\?\` prefix.
 pub(crate) fn real_path_of(f: &File) -> std::io::Result<String> {
     handle_path(f).map(|s| plain_path(&s))

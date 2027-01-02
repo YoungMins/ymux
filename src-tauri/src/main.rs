@@ -235,6 +235,7 @@ fn main() {
         .manage(ymux_lib::manager::runtime::ManagerRuntime::default())
         .manage(ymux_lib::agent_chat::ChatPaths::default())
         .manage(ymux_lib::library_commands::LibraryState::default())
+        .manage(ymux_lib::storage_commands::StorageState::default())
         .manage(ymux_lib::agents::SharedAgents::default())
         .manage(ymux_lib::agent_scan::SharedLabels::default())
         .manage(ymux_lib::agent_sessions::SharedSessions(
@@ -293,6 +294,10 @@ fn main() {
             ymux_lib::commands::open_store_review,
             ymux_lib::commands::resolve_paths,
             ymux_lib::links::canvas_last_answer,
+            ymux_lib::storage_commands::storage_total,
+            ymux_lib::storage_commands::storage_get,
+            ymux_lib::storage_commands::storage_refresh,
+            ymux_lib::storage_commands::storage_delete,
             ymux_lib::library_commands::library_list,
             ymux_lib::library_commands::library_put,
             ymux_lib::library_commands::library_accept,
@@ -530,6 +535,7 @@ fn main() {
                     start_background(move || handle.state::<AppState>().config.snapshot().accounts);
                 }
             }
+            ymux_lib::storage_commands::start(app.handle().clone());
             ymux_lib::tray::build_tray(app.handle());
             Ok(())
         })

@@ -6,6 +6,7 @@ import type { TokenUsage } from "../tokenmonitor/model";
 import { invoke as tauriInvoke, Channel } from "@tauri-apps/api/core";
 import { listen as tauriListen, type UnlistenFn } from "@tauri-apps/api/event";
 
+import type { StorageReport, StorageViewData } from "../storage/storageModel";
 import type {
   CodexTurnEndedEvent,
   ActivityRecord,
@@ -878,6 +879,15 @@ export function onSyncStatus(handler: (s: SyncStatus) => void): Promise<Unlisten
 export function onSyncSettings(handler: (e: { values: Record<string, unknown> }) => void) {
   return safeListen<{ values: Record<string, unknown> }>("sync://settings", handler);
 }
+
+export const storageApi = {
+  get: (): Promise<StorageViewData> => call("storage_get"),
+  /// The size alone, for the status bar; `measure` also starts measuring it.
+  total: (measure = false): Promise<number | null> => call("storage_total", { measure }),
+  /// `force` false: only when the last scan is missing or old.
+  refresh: (force: boolean): Promise<void> => call("storage_refresh", { force }),
+  delete: (ids: string[], confirmWork: boolean): Promise<StorageReport> => call("storage_delete", { ids, confirmWork }),
+};
 
 export const remoteApi = {
   status: (): Promise<RemoteStatus> => call("remote_status"),

@@ -25,7 +25,7 @@ import type {
 } from "../types";
 import { defaultActivity, defaultSummarizer } from "../settings/activityModel";
 import { listen as tauriListen } from "@tauri-apps/api/event";
-import { api, canvasApi, chatApi, describeError, fsApi, gitApi } from "../ipc/bridge";
+import { storageApi, api, canvasApi, chatApi, describeError, fsApi, gitApi } from "../ipc/bridge";
 import { reportWriteFailure } from "../ipc/ipcFallback";
 import type { ChatCommand, ChatHost, ChatSubagent, ModelChange, ModelOutcome, ModelState, SendOutcome } from "../chat/host";
 import { mayBeInterrupted, screenInterrupted, screenRunning, settleInterrupted } from "./interrupted";
@@ -715,6 +715,12 @@ export class WorkspaceManager {
 
   /// 1-based position of workspace `id` in display order (0 if unknown). This
   /// is the number shown in the panel and typed with Ctrl+Alt+N.
+  /// A workspace as the sidebar names it.
+  workspaceLabel(id: number): string {
+    const name = this.config.workspaces.find((w) => w.id === id)?.name ?? null;
+    return formatWorkspaceLabel(id, name, this.workspacePosition(id));
+  }
+
   workspacePosition(id: number): number {
     return workspacePosition(this.config.workspaces, id);
   }
@@ -3161,6 +3167,20 @@ export class WorkspaceManager {
       }
     }
     this.persistDebounced();
+  }
+
+  /// Warn when the agents' files pass this many GB (0 = off).
+  get storageAlertGb(): number {
+    return this.config.storage_alert_gb ?? 30;
+  }
+
+  setStorageAlertGb(gb: number): void {
+    const off = this.storageAlertGb === 0;
+    this.config.storage_alert_gb = Number.isFinite(gb) ? Math.min(Math.max(Math.round(gb), 0), 100000) : 30;
+    this.persistDebounced();
+    window.dispatchEvent(new Event("ymux:storage-alert"));
+    // Nothing was measured while it was off.
+    if (off && this.storageAlertGb > 0) void storageApi.total(true).catch((e) => console.warn("storage:", e));
   }
 
   /// Show/hide the canvas minimap on every workspace canvas and persist it.

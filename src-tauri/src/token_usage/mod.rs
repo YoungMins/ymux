@@ -32,11 +32,16 @@ mod real_tests;
 mod retire_tests;
 mod retired;
 #[cfg(test)]
+mod storage_tests;
+#[cfg(test)]
 mod tests;
 
 pub use background::{
     allowed as background_allowed, shutdown as shutdown_background, start as start_background,
     DEV_ENV as BACKGROUND_DEV_ENV,
 };
-pub use collect::{collect, collect_from, collect_from_roots, scan_roots, ScanRoot};
+pub use collect::{
+    collect, collect_from, collect_from_roots, covers, refresh_after_delete, refresh_for_delete,
+    scan_roots, ScanRoot,
+};
 pub use model::{HourBucket, ProviderUsage, Quota, TokenSnapshot, TokenTotals, UsageRow};
